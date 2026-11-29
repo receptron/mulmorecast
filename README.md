@@ -11,15 +11,33 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: project base only. The CLI prints where each output will be written; the pipeline is not implemented yet.
+> Status: `video` works. podcast, thumbnail and blog are not implemented yet.
+
+## Requirements
+
+- Node.js 22+
+- ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
 
 ## Usage
 
 ```bash
 yarn install
 yarn build
-node lib/cli.js <input-video> [output-dir]   # output-dir defaults to ./output
+node lib/cli.js video <input-video> [output-dir] [--margin-db <dB>] [--min-cut <seconds>]
 ```
+
+`video` writes `<output-dir>/<name>.edited.mp4` (`output-dir` defaults to `./output`):
+
+1. measures the audio level every 50 ms
+2. cuts silence and parts too quiet to hear. "Too quiet" is relative to the video's own speech level, so it works for quiet and loud recordings alike. Pauses shorter than `--min-cut` (default 0.4 s) stay, and 0.1 s of padding keeps word edges intact.
+3. evens out the loudness of what remains (-14 LUFS, the level YouTube normalizes to)
+
+| Option        | Default | Meaning                                                                             |
+| ------------- | ------- | ----------------------------------------------------------------------------------- |
+| `--margin-db` | 20      | how many dB below the speech level a part counts as too quiet; raise it to cut less |
+| `--min-cut`   | 0.4     | shortest quiet part, in seconds, that is cut                                        |
+
+Only the volume is measured: speech that is loud enough but mumbled or noisy is kept.
 
 ## Development
 
