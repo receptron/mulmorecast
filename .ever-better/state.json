@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "tool": "ever-better",
+  "phase": "drain",
+  "updatedAt": "2026-11-29T08:34:59.113Z",
+  "frozenAt": "2026-11-29T08:34:59.111Z",
+  "diagnosedAt": "2026-11-29T08:32:12.677Z",
+  "diagnosedCommit": "a46d73a67b1d57560a91776c8b260784a140ad72",
+  "diagnosis": {
+    "packageManager": "yarn",
+    "language": "typescript",
+    "framework": "none",
+    "runtime": "node",
+    "typescriptFileRatio": 1,
+    "tooling": {
+      "eslint": "flat",
+      "prettier": true,
+      "testRunner": "vitest",
+      "knip": true,
+      "jscpd": true,
+      "secretScanning": true,
+      "agentInstructions": []
+    },
+    "scripts": {
+      "lint": true,
+      "format": true,
+      "build": false,
+      "typecheck": true,
+      "test": true
+    },
+    "ci": {
+      "present": true,
+      "runners": [
+        "macos-latest",
+        "ubuntu-latest",
+        "windows-latest"
+      ],
+      "runsLint": true,
+      "runsTest": true,
+      "runsBuild": false,
+      "runsTypecheck": true,
+      "runsEverBetterCheck": true
+    },
+    "sizes": {
+      "total": 2,
+      "overFileLimit": 0,
+      "largest": []
+    },
+    "generatedSources": 0,
+    "gaps": [
+      {
+        "id": "agent-instructions",
+        "title": "No CLAUDE.md / AGENTS.md",
+        "detail": "Draining is done by agents. Rules that live only in your head produce a different fix every session.",
+        "phase": "drain"
+      },
+      {
+        "id": "scripts",
+        "title": "Missing package scripts: build",
+        "detail": "CI runs scripts, not commands. A gate with no script behind it cannot be enforced.",
+        "phase": "bootstrap"
+      }
+    ]
+  },
+  "rules": {},
+  "counters": {
+    "eslint:warnings": {
+      "baseline": 0,
+      "current": 0
+    }
+  },
+  "log": []
+}
