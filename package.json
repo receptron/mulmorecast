@@ -1,0 +1,45 @@
+{
+  "name": "mulmorecast",
+  "version": "0.0.1",
+  "description": "Upload one video, get an edited video, a podcast, a thumbnail and a blog post",
+  "type": "module",
+  "main": "lib/outputs.js",
+  "types": "lib/outputs.d.ts",
+  "bin": {
+    "mulmorecast": "lib/cli.js"
+  },
+  "files": [
+    "lib"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": "https://github.com/receptron/mulmorecast.git",
+  "author": "isamu <isamu@to-kyo.to>",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "knip": "knip"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-prettier": "^5.5.7",
+    "eslint-plugin-security": "^4.2.1",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "globals": "^17.14.0",
+    "knip": "^6.49.0",
+    "prettier": "^3.10.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

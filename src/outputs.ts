@@ -1,0 +1,28 @@
+import path from "node:path";
+
+export const OUTPUT_KINDS = ["video", "podcast", "thumbnail", "blog"] as const;
+
+export type OutputKind = (typeof OUTPUT_KINDS)[number];
+
+export type OutputPaths = Record<OutputKind, string>;
+
+const OUTPUT_SUFFIXES: OutputPaths = {
+  video: ".edited.mp4",
+  podcast: ".podcast.mp3",
+  thumbnail: ".thumbnail.png",
+  blog: ".blog.md",
+};
+
+export const buildOutputPaths = (inputVideoPath: string, outputDir: string): OutputPaths => {
+  const baseName = path.parse(inputVideoPath.trim()).name;
+  if (baseName === "") {
+    throw new Error(`cannot derive a base name from input video path: "${inputVideoPath}"`);
+  }
+  const outputPathFor = (suffix: string): string => path.join(outputDir, `${baseName}${suffix}`);
+  return {
+    video: outputPathFor(OUTPUT_SUFFIXES.video),
+    podcast: outputPathFor(OUTPUT_SUFFIXES.podcast),
+    thumbnail: outputPathFor(OUTPUT_SUFFIXES.thumbnail),
+    blog: outputPathFor(OUTPUT_SUFFIXES.blog),
+  };
+};
