@@ -1,11 +1,13 @@
 import { joinWords } from "../transcript/join_words.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { findFillerWordIndices, type TimedWord, toTimedWords } from "../video/filler_words.js";
+import type { Speaker } from "./speaker.js";
 
 export interface Cue {
   start_s: number;
   end_s: number;
   text: string;
+  speaker?: Speaker;
 }
 
 export interface CueOptions {

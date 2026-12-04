@@ -18,6 +18,12 @@ describe("buildCaptionPrompt", () => {
     expect(prompt).toContain("[2] 0:40 ユー チューブの話");
     expect(prompt).toContain("今日はYouTubeの話");
   });
+
+  it("asks for each caption's speaker by role", () => {
+    const prompt = buildCaptionPrompt(cues, transcript);
+    expect(prompt).toContain('"speaker": "host"');
+    expect(prompt).toMatch(/"guest".*"host".*"other"/u);
+  });
 });
 
 describe("parseCaptionReply", () => {
@@ -71,6 +77,27 @@ describe("parseCaptionReply", () => {
     );
     expect(edit.cues.map((cue) => cue.text)).toEqual(["えー 今日は", "YouTubeの話", "最後に"]);
     expect(edit.telops).toEqual([]);
+  });
+
+  it("takes each caption's speaker when it is a role, even where the text is unusable", () => {
+    const edit = parseCaptionReply(
+      reply({
+        captions: [
+          { id: 1, text: "今日は", speaker: "host" },
+          { id: 2, text: "", speaker: "guest" },
+          { id: 3, text: "最後に", speaker: "narrator" },
+        ],
+      }),
+      cues,
+    );
+    expect(edit.cues.map((cue) => cue.speaker)).toEqual(["host", "guest", undefined]);
+    expect(edit.cues.map((cue) => cue.text)).toEqual(["今日は", "ユー チューブの話", "最後に"]);
+    expect(edit.unchanged).toBe(1);
+  });
+
+  it("leaves the speaker out when the answer has none", () => {
+    const edit = parseCaptionReply(reply({ captions: [{ id: 1, text: "今日は" }] }), cues);
+    expect(edit.cues.every((cue) => !("speaker" in cue))).toBe(true);
   });
 
   it("collapses whitespace in the answer", () => {
