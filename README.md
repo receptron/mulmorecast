@@ -45,6 +45,12 @@ Only the volume is measured: speech that is loud enough but mumbled or noisy is 
 
 **Fillers**: if `<output-dir>/<name>.transcript.json` exists (run `transcribe` on the same input first), `video` also cuts Japanese fillers (えー, えーと, あのー, そのー, and まあ / あの / その when set apart by pauses; replies such as はい / ええ stay). Each cut runs between the words around the filler, moved to the quietest point near them so word edges are not clipped. It then writes `<name>.edited.transcript.json`, the transcript on the edited video's clock, which `blog` reads when given the edited video.
 
+**Hand cuts**: if `<output-dir>/<name>.edits.json` exists, `video` also takes out the stretches it lists. Times are on the **original** recording's clock (`m:ss`, `h:mm:ss`, either with a fraction, or seconds), so they stay put when the automatic cuts change. The other outputs follow, because they are made from the edited video:
+
+```json
+{ "cuts": [{ "start": "0:00", "end": "2:02", "note": "before the greeting" }] }
+```
+
 ```bash
 node lib/cli.js transcribe talk.mp4          # output/talk.transcript.json
 node lib/cli.js video talk.mp4               # output/talk.edited.mp4 + output/talk.edited.transcript.json

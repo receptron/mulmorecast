@@ -13,6 +13,7 @@ describe("buildOutputPaths", () => {
       blog: path.join("out", "talk.blog.md"),
       captions: path.join("out", "talk.srt"),
       captionedVideo: path.join("out", "talk.captioned.mp4"),
+      edits: path.join("out", "talk.edits.json"),
     });
   });
 

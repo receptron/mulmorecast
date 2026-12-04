@@ -27,6 +27,7 @@ import { checkTranscript, type GapReport, transcribe } from "./transcript/transc
 import { DEFAULT_GAP_OPTIONS, type TranscriptGap } from "./transcript/transcript_gaps.js";
 import { parseTranscriptJson, type Transcript } from "./transcript/transcript.js";
 import { type EditVideoResult, editVideo } from "./video/edit_video.js";
+import { type HandEdits, parseHandEdits } from "./video/hand_edits.js";
 import { totalDuration_s } from "./video/plan_cuts.js";
 
 const readTranscriptIfPresent = async (transcriptPath: string): Promise<Transcript | undefined> => {
@@ -47,10 +48,25 @@ const writeEditedTranscript = async (transcript: Transcript, result: EditVideoRe
   return editedTranscriptPath;
 };
 
+const readHandEditsIfPresent = async (editsPath: string): Promise<HandEdits | undefined> => {
+  try {
+    return parseHandEdits(await readFile(editsPath, "utf8"));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw new Error(`cannot use ${editsPath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+};
+
 const runVideo = async (command: VideoCommand): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
   const transcript = await readTranscriptIfPresent(outputPaths.transcript);
-  const result = await editVideo(command.inputPath, outputPaths.video, command.cutOptions, transcript);
+  const handCuts = (await readHandEditsIfPresent(outputPaths.edits))?.cuts ?? [];
+  const result = await editVideo(command.inputPath, outputPaths.video, command.cutOptions, transcript, handCuts);
+  if (handCuts.length > 0) {
+    console.log(`hand cuts from ${outputPaths.edits}: ${String(handCuts.length)}, ${totalDuration_s(handCuts).toFixed(1)}s`);
+  }
   const kept_s =
     result.frameRanges.reduce((sum, range) => sum + range.last - range.first + 1, 0) *
     (result.timeline.frameRate.denominator / result.timeline.frameRate.numerator);
