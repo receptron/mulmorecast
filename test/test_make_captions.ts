@@ -1,3 +1,4 @@
+import { parseCaptionsFile } from "../src/captions/captions_file.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -75,7 +76,11 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
     async () => {
       const inputPath = path.join(workDir, "talk.mp4");
       const transcriptPath = path.join(workDir, "talk.transcript.json");
-      const paths = { srtPath: path.join(workDir, "out", "talk.srt"), videoPath: path.join(workDir, "out", "talk.captioned.mp4") };
+      const paths = {
+        srtPath: path.join(workDir, "out", "talk.srt"),
+        videoPath: path.join(workDir, "out", "talk.captioned.mp4"),
+        dataPath: path.join(workDir, "out", "talk.captions.json"),
+      };
       await makeBlackVideo(inputPath);
       writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
       const prompts: string[] = [];
@@ -93,6 +98,7 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
       const srt = readFileSync(paths.srtPath, "utf8");
       expect(srt).toContain("00:00:00,500 --> ");
       expect(srt).toContain("今日は晴れです");
+      expect(parseCaptionsFile(readFileSync(paths.dataPath, "utf8"))).toEqual(edit.cues);
       expect(await maxLuma(paths.videoPath, 1.5, "bottom")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 1.5, "top")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 7.5, "bottom")).toBeLessThanOrEqual(BLACK_LUMA_MAX);
@@ -148,7 +154,11 @@ describe.skipIf(!libassReady || !browserReady)("makeCaptions with HTML telops, e
       const name = `html${String(start_s)}`;
       const inputPath = path.join(workDir, `${name}.mp4`);
       const transcriptPath = path.join(workDir, `${name}.transcript.json`);
-      const paths = { srtPath: path.join(workDir, "out", `${name}.srt`), videoPath: path.join(workDir, "out", `${name}.captioned.mp4`) };
+      const paths = {
+        srtPath: path.join(workDir, "out", `${name}.srt`),
+        videoPath: path.join(workDir, "out", `${name}.captioned.mp4`),
+        dataPath: path.join(workDir, "out", `${name}.captions.json`),
+      };
       await makeBlackVideo(inputPath, start_s);
       writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
 
@@ -185,7 +195,11 @@ describe("makeCaptions with HTML telops, before rendering", () => {
       rendered.push({ pages, size });
       return Promise.resolve(pages.map((_, index) => path.join(outputDir, `page-${String(index)}.png`)));
     };
-    const paths = { srtPath: path.join(workDir, `${name}.srt`), videoPath: path.join(workDir, `${name}.mp4`) };
+    const paths = {
+      srtPath: path.join(workDir, `${name}.srt`),
+      videoPath: path.join(workDir, `${name}.mp4`),
+      dataPath: path.join(workDir, `${name}.captions.json`),
+    };
     const options = { ...DEFAULT_CAPTION_OPTIONS, style: HTML_STYLE, handTelops };
     await makeCaptions("talk.mp4", transcriptPath, paths, options, builtinToolkit(run), renderPages);
     return { calls, rendered };
@@ -218,7 +232,11 @@ describe("makeCaptions with HTML telops, before rendering", () => {
       return Promise.resolve(command === "claude" ? JSON.stringify({ captions: [{ id: 1, text: "今日は晴れです" }], telops: [] }) : "");
     };
     const renderPages: RenderPages = () => Promise.reject(new Error("the browser should not start"));
-    const paths = { srtPath: path.join(workDir, "htmlnone.srt"), videoPath: path.join(workDir, "htmlnone.mp4") };
+    const paths = {
+      srtPath: path.join(workDir, "htmlnone.srt"),
+      videoPath: path.join(workDir, "htmlnone.mp4"),
+      dataPath: path.join(workDir, "htmlnone.captions.json"),
+    };
     await makeCaptions("talk.mp4", transcriptPath, paths, { ...DEFAULT_CAPTION_OPTIONS, style: HTML_STYLE }, builtinToolkit(run), renderPages);
     expect(commands.filter((command) => command !== "claude")).toEqual(["ffmpeg"]);
   });
@@ -229,7 +247,11 @@ describe("makeCaptions with hand telops", () => {
     const transcriptPath = path.join(workDir, `${name}.json`);
     writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
     const run: CommandRunner = (command) => Promise.resolve(command === "claude" ? REPLY : "");
-    const paths = { srtPath: path.join(workDir, `${name}.srt`), videoPath: path.join(workDir, `${name}.mp4`) };
+    const paths = {
+      srtPath: path.join(workDir, `${name}.srt`),
+      videoPath: path.join(workDir, `${name}.mp4`),
+      dataPath: path.join(workDir, `${name}.captions.json`),
+    };
     return makeCaptions("talk.mp4", transcriptPath, paths, { ...DEFAULT_CAPTION_OPTIONS, handTelops }, builtinToolkit(run));
   };
 
@@ -253,7 +275,11 @@ describe("makeCaptions before rendering", () => {
       calls.push(command);
       return Promise.resolve("");
     };
-    const paths = { srtPath: path.join(workDir, `${name}.srt`), videoPath: path.join(workDir, `${name}.mp4`) };
+    const paths = {
+      srtPath: path.join(workDir, `${name}.srt`),
+      videoPath: path.join(workDir, `${name}.mp4`),
+      dataPath: path.join(workDir, `${name}.captions.json`),
+    };
     await expect(makeCaptions("talk.mp4", transcriptPath, paths, undefined, builtinToolkit(run))).rejects.toThrow(message);
     expect(calls).toEqual([]);
   };

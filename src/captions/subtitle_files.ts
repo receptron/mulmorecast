@@ -1,6 +1,6 @@
 import type { Cue } from "./cues.js";
 import { breakLines } from "./line_breaks.js";
-import { ALIGN_BOTTOM_CENTRE, ALIGN_TOP_CENTRE, buildAssDocument, dialogue } from "./ass.js";
+import { ALIGN_BOTTOM_CENTRE, ALIGN_TOP_CENTRE, type AssStyle, buildAssDocument, dialogue } from "./ass.js";
 import { type Speaker, SPEAKERS } from "./speaker.js";
 import { type CaptionStyle, captionColor } from "./style.js";
 import { clockParts, MS_PER_S, pad } from "./subtitle_clock.js";
@@ -32,22 +32,27 @@ const COLOURED_SPEAKERS: readonly Speaker[] = SPEAKERS.filter((speaker) => speak
 const speakerStyleName = (speaker: Speaker | undefined): string =>
   speaker === undefined || speaker === "guest" ? CAPTION_STYLE_NAME : `${CAPTION_STYLE_NAME}-${speaker}`;
 
+// One style per speaker colour; the guest takes the plain caption style.
+export const captionAssStyles = (style: CaptionStyle): AssStyle[] => [
+  { name: CAPTION_STYLE_NAME, style: style.caption, alignment: ALIGN_BOTTOM_CENTRE },
+  ...COLOURED_SPEAKERS.map((speaker) => ({
+    name: speakerStyleName(speaker),
+    style: { ...style.caption, color: captionColor(style, speaker) },
+    alignment: ALIGN_BOTTOM_CENTRE,
+  })),
+];
+
+export const captionDialogue = (cue: Cue, maxLineChars: number): string =>
+  dialogue(speakerStyleName(cue.speaker), cue.start_s, cue.end_s, breakLines(cue.text, maxLineChars));
+
 // Sizes and margins in the style are for 1080p.
 export const buildAss = (cues: readonly Cue[], telops: readonly Telop[], style: CaptionStyle, maxLineChars: number): string =>
   buildAssDocument({
     width: CAPTION_WIDTH,
     height: CAPTION_HEIGHT,
-    styles: [
-      { name: CAPTION_STYLE_NAME, style: style.caption, alignment: ALIGN_BOTTOM_CENTRE },
-      ...COLOURED_SPEAKERS.map((speaker) => ({
-        name: speakerStyleName(speaker),
-        style: { ...style.caption, color: captionColor(style, speaker) },
-        alignment: ALIGN_BOTTOM_CENTRE,
-      })),
-      { name: "Telop", style: style.telop, alignment: ALIGN_TOP_CENTRE },
-    ],
+    styles: [...captionAssStyles(style), { name: "Telop", style: style.telop, alignment: ALIGN_TOP_CENTRE }],
     events: [
-      ...cues.map((cue) => dialogue(speakerStyleName(cue.speaker), cue.start_s, cue.end_s, breakLines(cue.text, maxLineChars))),
+      ...cues.map((cue) => captionDialogue(cue, maxLineChars)),
       ...telops.map((telop) => dialogue("Telop", telop.start_s, telop.start_s + style.telopDuration_s, [telop.text])),
     ],
   });

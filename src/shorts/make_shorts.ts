@@ -1,0 +1,125 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseCaptionsFile } from "../captions/captions_file.js";
+import { buildCues, type Cue } from "../captions/cues.js";
+import { buildFrameSizeArgs, type FrameSize, parseFrameSize } from "../captions/frame_size.js";
+import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "../captions/style.js";
+import { builtinToolkit } from "../providers/load_toolkit.js";
+import type { Toolkit } from "../providers/types.js";
+import type { CommandRunner } from "../run_command.js";
+import { readIfPresent } from "../side_files.js";
+import { createFaceDetector, type FaceDetector } from "../thumbnail/face_detector.js";
+import type { FrameBox } from "../thumbnail/face_measure.js";
+import { buildFaceGrabArgs, FACE_HEIGHT, FACE_WIDTH } from "../thumbnail/thumbnail_render.js";
+import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
+import { type ClipPlan, planClips, type ShortClip } from "./clip_plan.js";
+import { buildShortArgs } from "./short_args.js";
+import { buildShortAss, DEFAULT_SHORT_LAYOUT, type ShortLayout } from "./short_subtitles.js";
+import { buildShortsPrompt, DEFAULT_SHORT_LIMITS, parseShortsReply, type ShortLimits } from "./shorts_prompt.js";
+import { type RenderedShort, serializeShortsList } from "./shorts_list.js";
+import { faceCentre, verticalCrop } from "./vertical_crop.js";
+
+export interface ShortsPaths {
+  transcriptPath: string;
+  // Worded captions written by `captions`; without them the transcript's own words are shown.
+  captionsDataPath: string;
+  listPath: string;
+  clipPath: (number: number) => string;
+}
+
+export interface ShortsOptions {
+  style: CaptionStyle;
+  limits: ShortLimits;
+  layout: ShortLayout;
+}
+
+export const DEFAULT_SHORTS_OPTIONS: ShortsOptions = { style: DEFAULT_CAPTION_STYLE, limits: DEFAULT_SHORT_LIMITS, layout: DEFAULT_SHORT_LAYOUT };
+
+export interface ShortsResult {
+  shorts: RenderedShort[];
+  rejected: ClipPlan["rejected"];
+  wordedCaptions: boolean;
+}
+
+// Frames looked at per clip to place the 9:16 window; the median face position ignores a stray detection.
+const FACE_SAMPLES_PER_CLIP = 5;
+
+const sampleTimes = (clip: ShortClip): number[] =>
+  Array.from({ length: FACE_SAMPLES_PER_CLIP }, (_unused, index) => clip.start_s + ((index + 0.5) * (clip.end_s - clip.start_s)) / FACE_SAMPLES_PER_CLIP);
+
+interface ClipRenderer {
+  inputPath: string;
+  workDir: string;
+  size: FrameSize;
+  cues: readonly Cue[];
+  options: ShortsOptions;
+  detectFace: FaceDetector;
+  run: CommandRunner;
+}
+
+const faceAt = async (renderer: ClipRenderer, time_s: number): Promise<FrameBox | undefined> => {
+  const rawPath = path.join(renderer.workDir, "face.raw");
+  await renderer.run("ffmpeg", buildFaceGrabArgs(renderer.inputPath, time_s, rawPath));
+  const pixels = new Uint8Array(await readFile(rawPath));
+  return pixels.length >= FACE_WIDTH * FACE_HEIGHT * 3 ? (await renderer.detectFace({ width: FACE_WIDTH, height: FACE_HEIGHT, pixels }))?.box : undefined;
+};
+
+const facesIn = async (renderer: ClipRenderer, clip: ShortClip): Promise<FrameBox[]> => {
+  const boxes: FrameBox[] = [];
+  for (const time_s of sampleTimes(clip)) {
+    const box = await faceAt(renderer, time_s);
+    if (box !== undefined) {
+      boxes.push(box);
+    }
+  }
+  return boxes;
+};
+
+const renderClip = async (renderer: ClipRenderer, clip: ShortClip, outputPath: string): Promise<void> => {
+  const crop = verticalCrop(renderer.size, faceCentre(await facesIn(renderer, clip)));
+  const assPath = path.join(renderer.workDir, "short.ass");
+  await writeFile(assPath, buildShortAss(clip, renderer.cues, renderer.options.style, renderer.options.layout));
+  await renderer.run("ffmpeg", buildShortArgs(renderer.inputPath, clip, crop, assPath, outputPath));
+};
+
+const readCues = async (paths: ShortsPaths, fallback: () => Cue[]): Promise<{ cues: readonly Cue[]; worded: boolean }> => {
+  const worded = await readIfPresent(paths.captionsDataPath, parseCaptionsFile);
+  return worded === undefined ? { cues: fallback(), worded: false } : { cues: worded, worded: true };
+};
+
+const renderAll = async (renderer: ClipRenderer, clips: readonly ShortClip[], paths: ShortsPaths): Promise<RenderedShort[]> => {
+  const rendered: RenderedShort[] = [];
+  for (const [index, clip] of clips.entries()) {
+    const filePath = paths.clipPath(index + 1);
+    await renderClip(renderer, clip, filePath);
+    rendered.push({ ...clip, filePath });
+  }
+  return rendered;
+};
+
+export const makeShorts = async (
+  inputPath: string,
+  paths: ShortsPaths,
+  options: ShortsOptions = DEFAULT_SHORTS_OPTIONS,
+  tools: Toolkit = builtinToolkit(),
+  detectFace?: FaceDetector,
+): Promise<ShortsResult> => {
+  const transcript = await readTranscript(paths.transcriptPath);
+  if (!hasSpeech(transcript)) {
+    throw new Error(`${paths.transcriptPath} has no speech to cut shorts from`);
+  }
+  const plan = planClips(parseShortsReply(await tools.text.ask(buildShortsPrompt(transcript, options.limits))), transcript, options.limits);
+  const { cues, worded } = await readCues(paths, () => buildCues(transcript));
+  await mkdir(path.dirname(paths.listPath), { recursive: true });
+  const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-shorts-"));
+  try {
+    const size = parseFrameSize(await tools.run("ffprobe", buildFrameSizeArgs(inputPath)));
+    const detector = plan.clips.length === 0 ? () => Promise.resolve(undefined) : (detectFace ?? (await createFaceDetector()));
+    const shorts = await renderAll({ inputPath, workDir, size, cues, options, detectFace: detector, run: tools.run }, plan.clips, paths);
+    await writeFile(paths.listPath, serializeShortsList(shorts));
+    return { shorts, rejected: plan.rejected, wordedCaptions: worded };
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+};

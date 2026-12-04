@@ -1,3 +1,4 @@
+import { DEFAULT_SHORT_LIMITS } from "../src/shorts/shorts_prompt.js";
 import { describe, expect, it } from "vitest";
 import { parseCli, type ProviderCommand, toolkitChoiceFor } from "../src/cli_args.js";
 import { DEFAULT_CUT_OPTIONS } from "../src/video/plan_cuts.js";
@@ -167,6 +168,30 @@ describe("parseCli", () => {
     });
   });
 
+  it("parses the shorts command with its style and length range", () => {
+    expect(parseCli(["shorts", "talk.mp4"])).toEqual({
+      ok: true,
+      command: { kind: "shorts", inputPath: "talk.mp4", outputDir: "output", limits: DEFAULT_SHORT_LIMITS },
+      configPath: undefined,
+    });
+    expect(parseCli(["shorts", "talk.mp4", "out", "--style", "s.json", "--min-length", "20", "--max-length", "60"])).toEqual({
+      ok: true,
+      command: {
+        kind: "shorts",
+        inputPath: "talk.mp4",
+        outputDir: "out",
+        stylePath: "s.json",
+        limits: { ...DEFAULT_SHORT_LIMITS, minLength_s: 20, maxLength_s: 60 },
+      },
+      configPath: undefined,
+    });
+  });
+
+  it("rejects a shorts length range that is empty or not positive", () => {
+    expect(failureMessage(["shorts", "talk.mp4", "--min-length", "80", "--max-length", "40"])).toContain("shorter than --min-length");
+    expect(failureMessage(["shorts", "talk.mp4", "--max-length", "0"])).toContain("--max-length must be a positive number");
+  });
+
   it("rejects other options on captions", () => {
     expect(failureMessage(["captions", "talk.mp4", "--model", "x"])).toContain("--model");
   });
@@ -185,7 +210,7 @@ describe("toolkitChoiceFor", () => {
     return { command: parsed.command, configPath: parsed.configPath };
   };
 
-  it.each(["blog", "podcast", "captions", "thumbnail"])("gives %s the config and no transcriber flags", (kind) => {
+  it.each(["blog", "podcast", "captions", "thumbnail", "shorts"])("gives %s the config and no transcriber flags", (kind) => {
     const { command, configPath } = providerCommand([kind, "talk.mp4", "--config", "my.json"]);
     expect(toolkitChoiceFor(command, configPath)).toStrictEqual({ configPath: "my.json", transcriberOptions: {} });
   });

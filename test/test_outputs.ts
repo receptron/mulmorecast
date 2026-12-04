@@ -16,6 +16,8 @@ describe("buildOutputPaths", () => {
       edits: path.join("out", "talk.edits.json"),
       telops: path.join("out", "talk.telops.json"),
       editMap: path.join("out", "talk.map.json"),
+      captionsData: path.join("out", "talk.captions.json"),
+      shorts: path.join("out", "talk.shorts.json"),
     });
   });
 

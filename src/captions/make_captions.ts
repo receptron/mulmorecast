@@ -7,6 +7,7 @@ import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
+import { serializeCaptions } from "./captions_file.js";
 import { DEFAULT_CUES_PER_BATCH, splitIntoBatches, transcriptForBatch } from "./caption_batches.js";
 import { buildCaptionPrompt, type CaptionEdit, DEFAULT_CAPTION_REPLY_LIMITS, parseCaptionReply, spaceOutTelops } from "./caption_prompt.js";
 import { buildCues, type Cue, DEFAULT_CUE_OPTIONS } from "./cues.js";
@@ -21,6 +22,8 @@ import { buildOverlayBurnArgs, buildTelopConcat, buildTelopSchedule } from "./te
 export interface CaptionPaths {
   srtPath: string;
   videoPath: string;
+  // The worded captions with speakers, for steps that lay them out again (shorts).
+  dataPath: string;
 }
 
 export interface CaptionOptions {
@@ -122,6 +125,7 @@ export const makeCaptions = async (
   const maxLineChars = DEFAULT_CUE_OPTIONS.maxLineChars;
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, maxLineChars));
+  await writeFile(paths.dataPath, serializeCaptions(edit.cues));
   await burnIn({ inputPath, outputPath: paths.videoPath, cues: edit.cues, telops: edit.telops, style: options.style }, tools.run, renderPages);
   return edit;
 };
