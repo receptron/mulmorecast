@@ -45,7 +45,7 @@ Because the page can write a file, it only answers requests addressed to its own
 1. **Cues from word timings.** Fillers are dropped, and a caption ends at a pause, within two lines of 16 characters and six seconds.
 2. **The text model** tidies each caption against the sentence-level transcript (fillers, misheard and dropped words), says who is speaking (`guest`: the person interviewed or the main speaker; `host`: the interviewer; `other`), and picks telops: short phrases shown large at the top for a few seconds, spaced out so they stay rare. Long talks are sent in batches. Where its answer for a caption is unusable, the caption keeps the transcribed words.
 3. **Hand telops** from `<name>.telops.json` are merged in; the model's own telops that come too close to a hand one are dropped.
-4. **Output.** The SRT is written for YouTube's caption track, and captions and telops are burned in through an ASS subtitle file (audio copied as is). Burned-in captions are coloured by speaker.
+4. **Output.** The worded captions with their speakers are kept in `<name>.captions.json` for `shorts`. The SRT is written for YouTube's caption track, and captions and telops are burned in through an ASS subtitle file (audio copied as is). Burned-in captions are coloured by speaker.
 
 **HTML telops.** With `"telopRenderer": "html"`, each telop is an HTML page (a slanted banner with a border and a drop shade, and an optional corner tag) rendered to a transparent PNG at the video's size by a local headless Chromium. Sizes are designed on a 1920-wide frame and zoomed to the real width. The PNGs are joined into one image stream by ffmpeg's concat demuxer, with a blank image between telops, and laid over the captioned picture in the same pass, so even a long talk burns in once. Telops that would overlap are cut short where the next one starts.
 
@@ -54,6 +54,14 @@ Because the page can write a file, it only answers requests addressed to its own
 1. The text model reads the transcript and answers with a catch line of up to 16 characters and up to three moments where it is said. A line that comes back too long is sent back once.
 2. Candidate frames are taken around those moments and across the whole video, and scored on this machine. A face detector ([Human](https://github.com/vladmandic/human), WebAssembly, models shipped in the package) finds the speaker's face, how far it is turned, and whether the eyes are shut or looking down; sharpness, stillness (little change a fifth of a second either side) and exposure break ties.
 3. The picture is cropped towards the face (up to `maxZoom`), the catch line is drawn large on the side away from the face over a dark band, and the result is saved as a 1280x720 JPEG.
+
+## shorts
+
+1. **Picking.** The text model reads the timed transcript and answers with moments that stand on their own (a question and its answer, one story, one claim): the first and last line of each, a title of up to 20 characters, and why it stands alone. There is no fixed count.
+2. **Edges.** Each start and end moves to the nearest spoken line, and the clip runs from the first word to the last, with a little room before the first word and after the last (Japanese sentence endings trail off) but never past the middle of the pause to the next line. A clip outside the length range, with a title that is too long, or overlapping an earlier clip is left out and reported, as are answers without readable times.
+3. **Framing.** Five frames of each clip go through the thumbnail's face detector on this machine. The tallest 9:16 window of the frame is slid sideways so the face's median position is in its middle (the middle of the frame when no face is found), and stays put for the whole clip.
+4. **Text.** Captions come from `<name>.captions.json` when `captions` wrote it (worded, coloured by speaker), otherwise from the transcript's own words. They are laid out again for the narrow frame, above the area where Shorts players draw their buttons; the title stays at the top for the whole clip. Fonts, sizes and colours are the caption style's `caption` and `telop`.
+5. **Output.** Each clip is cropped, scaled to 1080x1920 and burned in one ffmpeg pass, with the audio faded over a few milliseconds at both ends so the cut does not click. `<name>.shorts.json` lists them. A new run first removes the clips the previous list named and the list itself.
 
 ## podcast
 

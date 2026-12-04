@@ -10,6 +10,7 @@
 | 字幕           | SRT の字幕ファイルと、字幕とテロップを焼き込んだ動画                       |
 | ポッドキャスト | 音声だけの番組。チャプター、ジングル、音量の調整つき                       |
 | サムネイル     | 話し手がよく写ったコマにキャッチコピーを載せた画像                         |
+| ショート動画   | 単独で成り立つ場面を切り出した縦長の短い動画。字幕と見出しつき             |
 | ブログ         | 文字起こしから書いた記事。YouTube のチャプター一覧つき                     |
 
 文字起こし（手元の Whisper）、カット、顔の検出、書き出しはすべてこのマシンの上で動きます。文章を作るモデル（既定は Claude Code）に送るのは文字起こしだけで、映像のコマは外に出ません。
@@ -25,8 +26,8 @@
 ## 必要なもの
 
 - Node.js 24 以上
-- ffmpeg / ffprobe **7.0 以上**が `PATH` にあること。libass 入りでビルドされたもの（`captions` と `thumbnail` が `ass` フィルタを使います）
-- `blog`、`podcast`、`captions`、`thumbnail` を既定の文章モデルで使うとき: Claude Code（`claude` が `PATH` にあり、ログイン済み）
+- ffmpeg / ffprobe **7.0 以上**が `PATH` にあること。libass 入りでビルドされたもの（`captions`、`thumbnail`、`shorts` が `ass` フィルタを使います）
+- `blog`、`podcast`、`captions`、`thumbnail`、`shorts` を既定の文章モデルで使うとき: Claude Code（`claude` が `PATH` にあり、ログイン済み）
 - `transcribe` と `check --fill` を既定の文字起こしで使うとき: [openai-whisper](https://github.com/openai/whisper) の `whisper` コマンドが `PATH` にあること（例: `pipx install openai-whisper`）。モデルは初回に取得されます。Windows では pip か pipx で入れてください（`whisper.exe` ができます）。`.cmd` の包み込みは起動しません
 - `captions` で `"telopRenderer": "html"` を使うとき: Playwright の画面なし Chromium（`npx playwright-core install chromium-headless-shell`）
 
@@ -40,6 +41,7 @@ node lib/cli.js transcribe talk.mp4                 # output/talk.transcript.jso
 node lib/cli.js video talk.mp4                      # output/talk.edited.mp4（とその文字起こし、テロップ、対応表）
 node lib/cli.js captions output/talk.edited.mp4     # output/talk.edited.srt と talk.edited.captioned.mp4
 node lib/cli.js thumbnail output/talk.edited.mp4    # output/talk.edited.thumbnail.jpg
+node lib/cli.js shorts output/talk.edited.mp4       # output/talk.edited.short-01.mp4 など と talk.edited.shorts.json
 node lib/cli.js podcast output/talk.edited.mp4      # output/talk.edited.podcast.mp3
 node lib/cli.js blog output/talk.edited.mp4         # output/talk.edited.blog.md
 ```
@@ -110,7 +112,7 @@ node lib/cli.js review <input-video> [output-dir] [--port <port>]
 node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>]
 ```
 
-`<name>.srt` と `<name>.captioned.mp4` を書きます。文章モデルが字幕を整え、誰が話しているかを判定し（字幕は話し手ごとに色が変わります）、テロップを選びます。手で書いたテロップも加わります。`--style` でフォント、文字の大きさ、色、テロップの見た目を変えられます。テレビ番組風の HTML の帯（`"telopRenderer": "html"`）も選べます。[字幕の見た目](docs/ja/configuration.md#字幕の見た目-captions---style)を参照してください。
+`<name>.srt`、`<name>.captioned.mp4`、`<name>.captions.json`（整えた字幕。`shorts` が使い回します）を書きます。文章モデルが字幕を整え、誰が話しているかを判定し（字幕は話し手ごとに色が変わります）、テロップを選びます。手で書いたテロップも加わります。`--style` でフォント、文字の大きさ、色、テロップの見た目を変えられます。テレビ番組風の HTML の帯（`"telopRenderer": "html"`）も選べます。[字幕の見た目](docs/ja/configuration.md#字幕の見た目-captions---style)を参照してください。
 
 ### thumbnail
 
@@ -119,6 +121,14 @@ node lib/cli.js thumbnail <edited-video> [output-dir] [--style <style.json>]
 ```
 
 1280x720 の `<name>.thumbnail.jpg` を書きます。文章モデルがキャッチコピーとそれが話された時刻を選び、その付近のコマをこのマシンの上で、話し手の顔、くっきりさ、動きの少なさで採点します。[サムネイルの見た目](docs/ja/configuration.md#サムネイルの見た目-thumbnail---style)を参照してください。
+
+### shorts
+
+```bash
+node lib/cli.js shorts <edited-video> [output-dir] [--style <style.json>] [--min-length <秒>] [--max-length <秒>]
+```
+
+`<name>.short-01.mp4`、`<name>.short-02.mp4`、… と一覧の `<name>.shorts.json` を書きます。文章モデルが、前後を見なくても意味が通る場面を選び（数は決めず、長さは既定で 30〜90 秒の範囲）、一つずつを縦長 1080x1920 の動画にします。画面はこのマシンの上で見つけた話し手の顔に合わせて切り抜き、字幕と上部の見出しを載せます。先に `captions` を実行しておくと、整えた字幕が使われます。`--style` は `captions` と同じファイルです。[仕組み](docs/ja/how-it-works.md#shorts)を参照してください。
 
 ### podcast
 

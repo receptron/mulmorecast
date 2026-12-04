@@ -15,9 +15,11 @@ import {
   type PodcastCommand,
   type TranscribeCommand,
   type ReviewCommand,
+  type ShortsCommand,
   type VideoCommand,
 } from "./cli_args.js";
-import { buildOutputPaths } from "./outputs.js";
+import { buildOutputPaths, buildShortClipPath } from "./outputs.js";
+import { DEFAULT_SHORTS_OPTIONS, makeShorts } from "./shorts/make_shorts.js";
 import { DEFAULT_PODCAST_OPTIONS, makePodcast } from "./podcast/make_podcast.js";
 import { loadToolkit } from "./providers/load_toolkit.js";
 import type { Toolkit } from "./providers/types.js";
@@ -143,11 +145,12 @@ const readStyle = async <Style>(stylePath: string | undefined, fallback: Style, 
 const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
   const style: CaptionStyle = await readStyle(command.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
-  const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo };
+  const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo, dataPath: outputPaths.captionsData };
   const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
   const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style, handTelops }, tools);
   console.log(`${String(edit.cues.length)} captions (${String(edit.unchanged)} kept as transcribed), ${String(edit.telops.length)} telops`);
   console.log(outputPaths.captions);
+  console.log(outputPaths.captionsData);
   console.log(outputPaths.captionedVideo);
 };
 
@@ -158,6 +161,32 @@ const runThumbnail = async (command: ThumbnailCommand, tools: Toolkit): Promise<
   const face = result.faceFound ? "" : ", no face found in any candidate";
   console.log(`"${result.catchLine}" on the frame at ${formatTimestamp(result.time_s)} (best of ${String(result.candidateCount)}${face})`);
   console.log(outputPaths.thumbnail);
+};
+
+const runShorts = async (command: ShortsCommand, tools: Toolkit): Promise<void> => {
+  const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
+  const style: CaptionStyle = await readStyle(command.stylePath, DEFAULT_SHORTS_OPTIONS.style, parseCaptionStyle);
+  const paths = {
+    transcriptPath: outputPaths.transcript,
+    captionsDataPath: outputPaths.captionsData,
+    listPath: outputPaths.shorts,
+    clipPath: (number: number) => buildShortClipPath(command.inputPath, command.outputDir, number),
+  };
+  const result = await makeShorts(command.inputPath, paths, { ...DEFAULT_SHORTS_OPTIONS, style, limits: command.limits }, tools);
+  if (!result.wordedCaptions) {
+    console.log(`no ${outputPaths.captionsData}: captions show the transcript's words (run "mulmorecast captions" first to word them)`);
+  }
+  if (result.unreadable > 0) {
+    console.log(`${String(result.unreadable)} of the model's picks had no usable times or title and were skipped`);
+  }
+  result.rejected.forEach(({ pick, why }) => {
+    console.log(`left out "${pick.title}" (${formatTimestamp(pick.firstLine_s)}-${formatTimestamp(pick.lastLine_s)}): ${why}`);
+  });
+  result.shorts.forEach((short) => {
+    console.log(`${formatTimestamp(short.start_s)}-${formatTimestamp(short.end_s)} ${short.title}`);
+    console.log(short.filePath);
+  });
+  console.log(outputPaths.shorts);
 };
 
 const runReview = async (command: ReviewCommand): Promise<void> => {
@@ -189,6 +218,8 @@ const runCommand = async (command: Command, configPath: string | undefined): Pro
       return runCaptions(command, tools);
     case "thumbnail":
       return runThumbnail(command, tools);
+    case "shorts":
+      return runShorts(command, tools);
   }
 };
 

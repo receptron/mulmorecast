@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { DEFAULT_SHORT_LIMITS, type ShortLimits } from "./shorts/shorts_prompt.js";
 import { DEFAULT_WHISPER_OPTIONS } from "./transcript/whisper_args.js";
 import { type CutOptions, DEFAULT_CUT_OPTIONS } from "./video/plan_cuts.js";
 
@@ -25,6 +26,11 @@ const USAGE = [
   "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
   "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
+  "  shorts       cut <name>.short-01.mp4, ... (vertical 9:16, captions and a title) from moments the text model picks",
+  "               as stand-alone, listed in <name>.shorts.json; uses <name>.captions.json from captions when present",
+  "    --style           the captions style JSON (fonts, sizes, colours of the captions and of the title)",
+  `    --min-length      shortest short in seconds (default ${String(DEFAULT_SHORT_LIMITS.minLength_s)})`,
+  `    --max-length      longest short in seconds (default ${String(DEFAULT_SHORT_LIMITS.maxLength_s)})`,
   "  review       open a local page (127.0.0.1 only) to watch <name>.edited.mp4 with its transcript, mark cuts and telops,",
   "               and add them to <name>.edits.json; give it the same input as video, and run video then captions to apply",
   `    --port            port to listen on (default ${String(DEFAULT_REVIEW_PORT)})`,
@@ -78,12 +84,18 @@ export interface ThumbnailCommand extends StyledCommand {
   kind: "thumbnail";
 }
 
+export interface ShortsCommand extends StyledCommand {
+  kind: "shorts";
+  limits: ShortLimits;
+}
+
 export interface ReviewCommand extends InputAndOutput {
   kind: "review";
   port: number;
 }
 
-export type Command = VideoCommand | ReviewCommand | TranscribeCommand | CheckCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand;
+export type Command =
+  VideoCommand | ReviewCommand | TranscribeCommand | CheckCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand | ShortsCommand;
 
 export type ParsedCli = { ok: true; command: Command; configPath: string | undefined } | { ok: false; message: string };
 
@@ -196,7 +208,20 @@ const parseStyledCommand = (kind: "captions" | "thumbnail", argv: readonly strin
   return { command: { kind, ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
 };
 
-const COMMAND_KINDS: readonly Command["kind"][] = ["video", "review", "transcribe", "check", "blog", "podcast", "captions", "thumbnail"];
+const parseShortsCommand = (argv: readonly string[]): ParsedCommand => {
+  const options = { ...CONFIG_OPTION, style: { type: "string" }, "min-length": { type: "string" }, "max-length": { type: "string" } } as const;
+  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, options)));
+  const minLength_s = parsePositiveNumber("min-length", values["min-length"], DEFAULT_SHORT_LIMITS.minLength_s);
+  const maxLength_s = parsePositiveNumber("max-length", values["max-length"], DEFAULT_SHORT_LIMITS.maxLength_s);
+  if (maxLength_s < minLength_s) {
+    throw new Error(`--max-length (${String(maxLength_s)}) is shorter than --min-length (${String(minLength_s)})`);
+  }
+  const stylePath = values.style;
+  const limits = { ...DEFAULT_SHORT_LIMITS, minLength_s, maxLength_s };
+  return { command: { kind: "shorts", ...readInputAndOutput(positionals), limits, ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
+};
+
+const COMMAND_KINDS: readonly Command["kind"][] = ["video", "review", "transcribe", "check", "blog", "podcast", "captions", "thumbnail", "shorts"];
 
 const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
 
@@ -216,6 +241,8 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): ParsedCom
     case "captions":
     case "thumbnail":
       return parseStyledCommand(kind, argv);
+    case "shorts":
+      return parseShortsCommand(argv);
   }
 };
 
@@ -274,6 +301,7 @@ export const toolkitChoiceFor = (command: ProviderCommand, configPath: string | 
     case "podcast":
     case "captions":
     case "thumbnail":
+    case "shorts":
       return { configPath, transcriberOptions: {} };
   }
 };

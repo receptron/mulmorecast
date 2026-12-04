@@ -1,6 +1,19 @@
 import path from "node:path";
 
-export const OUTPUT_KINDS = ["video", "transcript", "podcast", "thumbnail", "blog", "captions", "captionedVideo", "edits", "telops", "editMap"] as const;
+export const OUTPUT_KINDS = [
+  "video",
+  "transcript",
+  "podcast",
+  "thumbnail",
+  "blog",
+  "captions",
+  "captionedVideo",
+  "edits",
+  "telops",
+  "editMap",
+  "captionsData",
+  "shorts",
+] as const;
 
 export type OutputKind = (typeof OUTPUT_KINDS)[number];
 
@@ -17,6 +30,8 @@ const OUTPUT_SUFFIXES: OutputPaths = {
   edits: ".edits.json",
   telops: ".telops.json",
   editMap: ".map.json",
+  captionsData: ".captions.json",
+  shorts: ".shorts.json",
 };
 
 export const buildOutputPaths = (inputVideoPath: string, outputDir: string): OutputPaths => {
@@ -36,5 +51,15 @@ export const buildOutputPaths = (inputVideoPath: string, outputDir: string): Out
     edits: outputPathFor(OUTPUT_SUFFIXES.edits),
     telops: outputPathFor(OUTPUT_SUFFIXES.telops),
     editMap: outputPathFor(OUTPUT_SUFFIXES.editMap),
+    captionsData: outputPathFor(OUTPUT_SUFFIXES.captionsData),
+    shorts: outputPathFor(OUTPUT_SUFFIXES.shorts),
   };
+};
+
+const SHORT_NUMBER_DIGITS = 2;
+
+// <name>.short-01.mp4, <name>.short-02.mp4, ... next to the list in <name>.shorts.json.
+export const buildShortClipPath = (inputVideoPath: string, outputDir: string, number: number): string => {
+  const listPath = buildOutputPaths(inputVideoPath, outputDir).shorts;
+  return listPath.replace(/\.shorts\.json$/u, `.short-${String(number).padStart(SHORT_NUMBER_DIGITS, "0")}.mp4`);
 };

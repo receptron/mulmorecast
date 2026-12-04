@@ -1,6 +1,6 @@
 # CLAUDE.md — mulmorecast
 
-Upload one video and get its outputs: an edited video, captions (an SRT and a captioned video), a podcast, a thumbnail, and a blog post.
+Upload one video and get its outputs: an edited video, captions (an SRT and a captioned video), a podcast, a thumbnail, a blog post, and vertical shorts.
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
 ## Gate (run in this order, judge each by its own exit code — never through a pipe)
