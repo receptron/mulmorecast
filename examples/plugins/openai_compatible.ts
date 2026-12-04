@@ -10,9 +10,9 @@ const DEFAULT_API_KEY_ENV = "OPENAI_API_KEY";
 const DEFAULT_TIMEOUT_MS = 600_000;
 
 interface Settings {
-  baseUrl: string;
+  endpoint: string;
   // For error messages: a base URL can carry a user:password or a signed query, which must not be printed.
-  shownUrl: string;
+  shownEndpoint: string;
   model: string;
   apiKeyEnv: string;
   timeout_ms: number;
@@ -38,13 +38,20 @@ const readTimeout = (options: ProviderOptions): number => {
 
 const trimTrailingSlashes = (url: string): string => (url.endsWith("/") ? trimTrailingSlashes(url.slice(0, -1)) : url);
 
-const withoutSecrets = (url: string): string => {
+const parseBaseUrl = (text: string): URL => {
   try {
-    const parsed = new URL(url);
-    return parsed.origin + parsed.pathname;
+    return new URL(text);
   } catch (error) {
     throw new Error(NAME + ': option "baseUrl" must be a URL', { cause: error });
   }
+};
+
+// The endpoint goes on the path, so a query in baseUrl (a signed URL, an api-version) is kept as a query.
+const chatEndpoint = (baseUrl: string): URL => {
+  const endpoint = parseBaseUrl(baseUrl);
+  endpoint.pathname = trimTrailingSlashes(endpoint.pathname) + "/chat/completions";
+  endpoint.hash = "";
+  return endpoint;
 };
 
 const readSettings = (options: ProviderOptions): Settings => {
@@ -52,10 +59,10 @@ const readSettings = (options: ProviderOptions): Settings => {
   if (model === undefined) {
     throw new Error(NAME + ': option "model" is required');
   }
-  const baseUrl = trimTrailingSlashes(optionalText(options, "baseUrl") ?? DEFAULT_BASE_URL);
+  const endpoint = chatEndpoint(optionalText(options, "baseUrl") ?? DEFAULT_BASE_URL);
   return {
-    baseUrl,
-    shownUrl: withoutSecrets(baseUrl),
+    endpoint: endpoint.href,
+    shownEndpoint: endpoint.origin + endpoint.pathname,
     model,
     apiKeyEnv: optionalText(options, "apiKeyEnv") ?? DEFAULT_API_KEY_ENV,
     timeout_ms: readTimeout(options),
@@ -71,7 +78,7 @@ const firstAnswer = (json: unknown): string | undefined => {
 };
 
 const postChat = async (settings: Settings, prompt: string): Promise<unknown> => {
-  const url = settings.baseUrl + "/chat/completions";
+  const url = settings.endpoint;
   const apiKey = process.env[settings.apiKeyEnv];
   const controller = new AbortController();
   const timer = setTimeout(() => {
@@ -90,7 +97,7 @@ const postChat = async (settings: Settings, prompt: string): Promise<unknown> =>
     }
     return await response.json();
   } catch (error) {
-    throw new Error(NAME + ": " + settings.shownUrl + "/chat/completions: " + (error instanceof Error ? error.message : String(error)), { cause: error });
+    throw new Error(NAME + ": " + settings.shownEndpoint + ": " + (error instanceof Error ? error.message : String(error)), { cause: error });
   } finally {
     clearTimeout(timer);
   }
@@ -103,7 +110,7 @@ const createModel = (options: ProviderOptions): TextModel => {
     ask: async (prompt) => {
       const answer = firstAnswer(await postChat(settings, prompt));
       if (answer === undefined) {
-        throw new Error(NAME + ": " + settings.shownUrl + " answered without choices[0].message.content");
+        throw new Error(NAME + ": " + settings.shownEndpoint + " answered without choices[0].message.content");
       }
       return answer;
     },

@@ -46,8 +46,15 @@ describe("the example openai-compatible plugin", () => {
   ])("keeps credentials and a query in baseUrl out of the error (status %i)", async (status, body) => {
     vi.stubGlobal("fetch", answerWith(body, status));
     const failure = createModel({ model: "m1", baseUrl: "https://user:pa55@api.example.test/v1?sig=s3cret#frag" }).ask("hi");
-    await expect(failure).rejects.toThrow("https://api.example.test/v1");
+    await expect(failure).rejects.toThrow("https://api.example.test/v1/chat/completions");
     await expect(failure).rejects.not.toThrow(/pa55|s3cret|user:/);
+  });
+
+  it("puts the endpoint on the path and keeps a query in baseUrl as a query", async () => {
+    const fetchMock = answerWith({ choices: [{ message: { content: "ok" } }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await createModel({ model: "m1", baseUrl: "https://api.example.test/v1/?api-version=2024#frag" }).ask("hi");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.example.test/v1/chat/completions?api-version=2024");
   });
 
   it("rejects an answer without content", async () => {
