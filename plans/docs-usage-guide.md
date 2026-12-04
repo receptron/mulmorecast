@@ -1,6 +1,6 @@
 # docs: a usage guide for anyone who clones the repo
 
-Part of #41.
+For #41, plus SPEC.ja.md (asked for in the same conversation).
 
 ## Goal
 

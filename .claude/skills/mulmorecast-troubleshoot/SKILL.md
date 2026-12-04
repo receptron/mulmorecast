@@ -23,7 +23,7 @@ Every command prints one error line and exits 1. Read that line, match it below,
 | `unknown key` / `must be m:ss, h:mm:ss or seconds` / `ends before it starts` | A mistake in `<name>.edits.json`; the message says where.                                                                          |
 | `no …edited.mp4` or `no …edited.map.json` from `review`                      | Run `video` first (this version writes the map).                                                                                   |
 | `cannot start the headless browser for HTML telops`                          | `npx playwright-core install chromium-headless-shell`.                                                                             |
-| `--translate takes a language tag such as en or zh-TW`                       | Give a tag like `en`.                                                                                                              |
+| `--translate takes a language tag such as en, zh-TW or zh-Hant-TW`           | Give a tag like `en`.                                                                                                              |
 | `no usable … translation for the lines at … (asked twice)`                   | The model missed those lines twice; run again.                                                                                     |
 | `the model returned no …`                                                    | The text model's answer could not be read. Run again; if it repeats, check the provider in `mulmorecast.config.json`.              |
 

@@ -7,7 +7,7 @@ description: Make a translated caption track (SRT) and captioned video in anothe
 
 ## Ask first
 
-- The language, as a tag: `en`, `zh-TW`, `ko`, …
+- The language, as a tag: `en`, `zh-TW`, `zh-Hant-TW`, `ko`, … (written in its standard form in the file names: `EN` becomes `en`)
 - That `captions` has already run on the edited video: translation reads `out/<name>.edited.captions.json`. If it is missing, run `captions` first.
 - Whether they need the burned-in video too, or only the SRT (both are always written; the video takes as long as a normal `captions` run).
 
