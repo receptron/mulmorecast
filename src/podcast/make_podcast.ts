@@ -42,10 +42,10 @@ const renderJingle = async (name: JingleName, workDir: string): Promise<Rendered
 
 const readSpeechDuration_s = async (inputPath: string, run: CommandRunner): Promise<number> => {
   const probe = parseProbe(await run("ffprobe", buildProbeArgs(inputPath)));
-  if (!probe.hasAudio) {
+  if (probe.audioDuration_s === undefined) {
     throw new Error(`no audio track in ${inputPath}: nothing to make a podcast from`);
   }
-  return probe.videoDuration_s;
+  return probe.audioDuration_s;
 };
 
 const outline = async (transcriptPath: string, minChapter_s: number, run: CommandRunner): Promise<PodcastOutline> => {

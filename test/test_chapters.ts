@@ -40,6 +40,45 @@ describe("parseOutlineReply", () => {
     });
   });
 
+  it("drops a chapter that starts after the speech ends instead of moving it onto the last line", () => {
+    const outline = parseOutlineReply(
+      reply([
+        { start: "0:00", title: "a" },
+        { start: "1:03", title: "b" },
+        { start: "99:59", title: "c" },
+      ]),
+      transcript,
+    );
+    expect(outline.chapters.map((chapter) => chapter.title)).toEqual(["a", "b"]);
+  });
+
+  it("ends the speech at the last spoken segment, not at a silent one after it", () => {
+    const trailingSilence: Transcript = {
+      language: "ja",
+      segments: [
+        { ...segment(0, "話"), end_s: 10 },
+        { ...segment(100, ""), end_s: 200 },
+      ],
+    };
+    expect(() => parseOutlineReply(reply([{ start: "1:30", title: "after speech" }]), trailingSilence)).toThrow(/no usable chapters/);
+  });
+
+  it("drops a chapter that starts exactly where the speech ends", () => {
+    const outline = parseOutlineReply(
+      reply([
+        { start: "0:00", title: "a" },
+        { start: "5:00", title: "at the end" },
+      ]),
+      transcript,
+      1,
+    );
+    expect(outline.chapters.map((chapter) => chapter.title)).toEqual(["a"]);
+  });
+
+  it("rejects a reply whose chapters all start after the speech", () => {
+    expect(() => parseOutlineReply(reply([{ start: "99:59", title: "a" }]), transcript)).toThrow(/no usable chapters/);
+  });
+
   it("never snaps to a silent segment", () => {
     const outline = parseOutlineReply(
       reply([

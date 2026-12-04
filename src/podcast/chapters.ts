@@ -1,7 +1,7 @@
 import { isRecord } from "../is_record.js";
 import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTranscriptLines, parseTimestamp } from "../transcript/timestamps.js";
-import type { Transcript } from "../transcript/transcript.js";
+import type { Transcript, TranscriptSegment } from "../transcript/transcript.js";
 
 export interface Chapter {
   start_s: number;
@@ -53,8 +53,9 @@ const toChapter = (entry: unknown): Chapter | undefined => {
   return start_s === undefined || title === undefined ? undefined : { start_s, title };
 };
 
-const segmentStarts = (transcript: Transcript): number[] =>
-  transcript.segments.filter((segment) => segment.text.trim() !== "").map((segment) => segment.start_s);
+const spokenSegments = (transcript: Transcript): TranscriptSegment[] => transcript.segments.filter((segment) => segment.text.trim() !== "");
+
+const segmentStarts = (transcript: Transcript): number[] => spokenSegments(transcript).map((segment) => segment.start_s);
 
 // The model reads times rounded to the second; the break moves to the start of the nearest sentence.
 const snapToNearest = (time_s: number, starts: readonly number[]): number =>
@@ -66,7 +67,8 @@ const spaceOut = (chapters: readonly Chapter[], minChapter_s: number): Chapter[]
     return previous === undefined || chapter.start_s - previous.start_s >= minChapter_s ? [...kept, chapter] : kept;
   }, []);
 
-const speechEnd_s = (transcript: Transcript): number => Math.max(0, ...transcript.segments.map((segment) => segment.end_s));
+// A silent segment after the last words is not speech, so it neither admits a chapter nor lengthens the last one.
+const speechEnd_s = (transcript: Transcript): number => Math.max(0, ...spokenSegments(transcript).map((segment) => segment.end_s));
 
 // The last chapter runs to the end of the speech; when that is shorter than the minimum it joins the one before.
 const dropShortLast = (chapters: readonly Chapter[], end_s: number, minChapter_s: number): Chapter[] => {
@@ -82,13 +84,15 @@ export const parseOutlineReply = (reply: string, transcript: Transcript, minChap
   const title = isRecord(json) ? readTitle(json["title"]) : undefined;
   const entries = isRecord(json) && Array.isArray(json["chapters"]) ? json["chapters"] : [];
   const starts = segmentStarts(transcript);
+  const end_s = speechEnd_s(transcript);
   const chapters = entries
     .map(toChapter)
     .filter((chapter) => chapter !== undefined)
+    .filter((chapter) => chapter.start_s < end_s)
     .map((chapter) => ({ ...chapter, start_s: snapToNearest(chapter.start_s, starts) }))
     .toSorted((first, second) => first.start_s - second.start_s);
   if (title === undefined || chapters.length === 0) {
     throw new Error("the model's outline has no title or no usable chapters");
   }
-  return { title, chapters: dropShortLast(spaceOut(startAtZero(chapters), minChapter_s), speechEnd_s(transcript), minChapter_s) };
+  return { title, chapters: dropShortLast(spaceOut(startAtZero(chapters), minChapter_s), end_s, minChapter_s) };
 };
