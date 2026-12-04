@@ -123,6 +123,18 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
 });
 
 describe("makeCaptions before rendering", () => {
+  it("refuses a transcript whose speech has no word timings before asking Claude", async () => {
+    const calls: string[] = [];
+    const transcriptPath = path.join(workDir, "textonly.json");
+    writeFileSync(transcriptPath, JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 1, text: "話した", words: [] }] }));
+    const run: CommandRunner = (command) => {
+      calls.push(command);
+      return Promise.resolve("");
+    };
+    await expect(makeCaptions("talk.mp4", transcriptPath, { srtPath: "b.srt", videoPath: "b.mp4" }, undefined, run)).rejects.toThrow(/no word timings/);
+    expect(calls).toEqual([]);
+  });
+
   it("refuses a transcript with no speech before asking Claude", async () => {
     const calls: string[] = [];
     const transcriptPath = path.join(workDir, "silent.json");

@@ -59,7 +59,12 @@ const toEntry = (entry: unknown): [number, string][] =>
     ? [[entry["id"], entry["text"].replaceAll(/\s+/gu, " ").trim()]]
     : [];
 
-const readEntries = (value: unknown): ReadonlyMap<number, string> => new Map((Array.isArray(value) ? value : []).flatMap(toEntry));
+// An id given twice is ambiguous, so neither answer is used for it.
+const readEntries = (value: unknown): ReadonlyMap<number, string> => {
+  const entries = (Array.isArray(value) ? value : []).flatMap(toEntry);
+  const counts = entries.reduce((seen, [id]) => seen.set(id, (seen.get(id) ?? 0) + 1), new Map<number, number>());
+  return new Map(entries.filter(([id]) => counts.get(id) === 1));
+};
 
 const fits = (text: string | undefined, maxChars: number): text is string => text !== undefined && text !== "" && Array.from(text).length <= maxChars;
 

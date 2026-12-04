@@ -54,6 +54,25 @@ describe("parseCaptionReply", () => {
     expect(edit.unchanged).toBe(3);
   });
 
+  it("uses neither answer for an id given twice", () => {
+    const edit = parseCaptionReply(
+      reply({
+        captions: [
+          { id: 1, text: "一" },
+          { id: 1, text: "二" },
+          { id: 2, text: "YouTubeの話" },
+        ],
+        telops: [
+          { id: 3, text: "甲" },
+          { id: 3, text: "乙" },
+        ],
+      }),
+      cues,
+    );
+    expect(edit.cues.map((cue) => cue.text)).toEqual(["えー 今日は", "YouTubeの話", "最後に"]);
+    expect(edit.telops).toEqual([]);
+  });
+
   it("collapses whitespace in the answer", () => {
     expect(parseCaptionReply(reply({ captions: [{ id: 1, text: " 今日は\n いい天気 " }] }), cues).cues[0]?.text).toBe("今日は いい天気");
   });

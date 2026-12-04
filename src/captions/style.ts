@@ -36,6 +36,15 @@ const readString = (value: unknown, fallback: string, name: string): string => {
   return value;
 };
 
+// An ASS style line is comma-separated and ends at a line break, so a font name may hold neither.
+const readFont = (value: unknown, fallback: string, name: string): string => {
+  const font = readString(value, fallback, name);
+  if (/[,\r\n]/u.test(font)) {
+    throw new Error(`style: ${name} must not contain a comma or a line break, got "${font}"`);
+  }
+  return font;
+};
+
 const readColor = (value: unknown, fallback: string, name: string): string => {
   const color = readString(value, fallback, name);
   if (!HEX_COLOR.test(color)) {
@@ -72,7 +81,7 @@ const readTextStyle = (value: unknown, fallback: TextStyle, name: string): TextS
     throw new Error(`style: ${name} must be an object`);
   }
   return {
-    font: readString(value["font"], fallback.font, `${name}.font`),
+    font: readFont(value["font"], fallback.font, `${name}.font`),
     size: readNumber(value["size"], fallback.size, `${name}.size`),
     color: readColor(value["color"], fallback.color, `${name}.color`),
     outlineColor: readColor(value["outlineColor"], fallback.outlineColor, `${name}.outlineColor`),
