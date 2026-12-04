@@ -15,7 +15,7 @@ Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output
 
 ## Requirements
 
-- Node.js 22+
+- Node.js 24+
 - ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
 - for `blog`: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe`: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
