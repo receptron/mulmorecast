@@ -58,9 +58,11 @@ describe("transcribe", () => {
   it("extracts audio, runs Whisper on it, writes the parsed transcript and removes its work dir", async () => {
     const fake = fakeRunner(WHISPER_JSON);
     const outputPath = path.join(testDir, "nested", "talk.transcript.json");
-    const transcript = await transcribe("talk.mp4", outputPath, DEFAULT_WHISPER_OPTIONS, fake.run);
-    expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffmpeg", "whisper"]);
-    expect(fake.calls[2]?.args[0]).toBe(fake.calls[1]?.args.at(-1));
+    const { transcript, filled, remaining } = await transcribe("talk.mp4", outputPath, DEFAULT_WHISPER_OPTIONS, fake.run);
+    expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
+    expect(fake.calls[3]?.args[0]).toBe(fake.calls[1]?.args.at(-1));
+    expect(filled).toEqual([]);
+    expect(remaining).toEqual([]);
     expect(fake.calls[1]?.args.join(" ")).toContain("apad=whole_dur=2");
     expect(transcript.segments[0]?.text).toBe("はい");
     expect(JSON.parse(readFileSync(outputPath, "utf8"))).toEqual(transcript);

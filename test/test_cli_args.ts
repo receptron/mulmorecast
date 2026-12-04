@@ -91,6 +91,23 @@ describe("parseCli", () => {
     expect(failureMessage(["transcribe"])).toContain("expected <input-video>");
   });
 
+  it("parses the check command, with --fill and the transcribe options", () => {
+    const whisperOptions = { ...DEFAULT_WHISPER_OPTIONS, initialPrompt: defaultInitialPrompt("ja") };
+    expect(parseCli(["check", "talk.mp4"])).toEqual({
+      ok: true,
+      command: { kind: "check", inputPath: "talk.mp4", outputDir: "output", fill: false, whisperOptions },
+    });
+    expect(parseCli(["check", "talk.mp4", "out", "--fill", "--model", "small"])).toEqual({
+      ok: true,
+      command: { kind: "check", inputPath: "talk.mp4", outputDir: "out", fill: true, whisperOptions: { ...whisperOptions, model: "small" } },
+    });
+  });
+
+  it("rejects a value given to --fill and a video option on check", () => {
+    expect(failureMessage(["check", "talk.mp4", "--fill=yes"])).toContain("--fill");
+    expect(failureMessage(["check", "talk.mp4", "--margin-db", "10"])).toContain("--margin-db");
+  });
+
   it.each(POSITIONAL_ONLY_KINDS)("parses the %s command", (kind) => {
     expect(parseCli([kind, "talk.mp4", "out"])).toEqual({ ok: true, command: { kind, inputPath: "talk.mp4", outputDir: "out" } });
   });

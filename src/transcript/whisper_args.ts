@@ -1,4 +1,5 @@
 import { buildAlignedAudioFilters, type RenderTimeline } from "../video/render_filter.js";
+import type { TimeRange } from "../video/plan_cuts.js";
 
 export interface WhisperOptions {
   model: string;
@@ -32,4 +33,11 @@ export const buildWhisperArgs = (wavPath: string, outputDir: string, options: Wh
   ...["--model", options.model, "--language", options.language],
   ...["--word_timestamps", "True", "--output_format", "json", "--output_dir", outputDir, "--fp16", "False", "--verbose", "False"],
   ...(options.initialPrompt === undefined ? [] : ["--initial_prompt", options.initialPrompt, "--carry_initial_prompt", "True"]),
+];
+
+// Decoded rather than copied, so the piece starts and ends at the sample (a copy ends on a packet boundary);
+// its times then only need the gap's start added.
+export const buildGapAudioArgs = (wavPath: string, gap: TimeRange, gapWavPath: string): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-y"],
+  ...["-ss", gap.start_s.toFixed(3), "-to", gap.end_s.toFixed(3), "-i", wavPath, "-c:a", "pcm_s16le", gapWavPath],
 ];
