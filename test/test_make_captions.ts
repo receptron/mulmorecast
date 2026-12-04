@@ -7,6 +7,9 @@ import { buildBurnArgs } from "../src/captions/burn_args.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { libassReady } from "./ffmpeg_ready.js";
+import { browserReady } from "./browser_ready.js";
+import { parseCaptionStyle } from "../src/captions/style.js";
+import type { RenderPages } from "../src/captions/render_pages.js";
 
 const E2E_TIMEOUT_MS = 120_000;
 const DURATION_S = 8;
@@ -40,23 +43,28 @@ const withFakeClaude = (prompts: string[]): CommandRunner => {
   };
 };
 
-const makeBlackVideo = async (outputPath: string): Promise<void> => {
+// start_s moves the file's timestamps, as a recording cut from a longer one may have.
+const makeBlackVideo = async (outputPath: string, start_s = 0): Promise<void> => {
   await runCommand("ffmpeg", [
     ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=640x360:r=25:d=${String(DURATION_S)}`],
     ...["-f", "lavfi", "-i", `sine=frequency=330:sample_rate=48000:duration=${String(DURATION_S)}`],
-    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", outputPath],
+    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-output_ts_offset", String(start_s), outputPath],
   ]);
 };
 
-// The brightest luma in one band of the frame at a time: the band holds text exactly when it is bright.
-const maxLuma = async (videoPath: string, time_s: number, band: "top" | "bottom"): Promise<number> => {
+// The highest value of one signal (Y: brightness, V: redness) in one band of the frame at a time.
+const maxSignal = async (videoPath: string, time_s: number, band: "top" | "bottom", key: "YMAX" | "VMAX"): Promise<number> => {
   const crop = band === "top" ? "crop=iw:ih/4:0:0" : "crop=iw:ih/4:0:ih*3/4";
   const stdout = await runCommand("ffmpeg", [
     ...["-hide_banner", "-loglevel", "error", "-ss", String(time_s), "-i", videoPath, "-frames:v", "1"],
-    ...["-vf", `${crop},signalstats,metadata=mode=print:key=lavfi.signalstats.YMAX:file=-`, "-f", "null", "-"],
+    ...["-vf", `${crop},signalstats,metadata=mode=print:key=lavfi.signalstats.${key}:file=-`, "-f", "null", "-"],
   ]);
-  return Number(/lavfi\.signalstats\.YMAX=(\d+)/u.exec(stdout)?.[1] ?? Number.NaN);
+  const match = key === "YMAX" ? /lavfi\.signalstats\.YMAX=(\d+)/u.exec(stdout) : /lavfi\.signalstats\.VMAX=(\d+)/u.exec(stdout);
+  return Number(match?.[1] ?? Number.NaN);
 };
+
+// The band holds text exactly when it is bright.
+const maxLuma = async (videoPath: string, time_s: number, band: "top" | "bottom"): Promise<number> => maxSignal(videoPath, time_s, band, "YMAX");
 
 const probeStreams = async (videoPath: string): Promise<string> =>
   runCommand("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name:format=duration", "-of", "json", videoPath]);
@@ -127,6 +135,93 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
     },
     E2E_TIMEOUT_MS,
   );
+});
+
+// Black and the yellow ASS telop stay below this V; the default magenta banner is far above it.
+const NOT_MAGENTA_V_MAX = 170;
+const HTML_STYLE = parseCaptionStyle(JSON.stringify({ telopRenderer: "html" }));
+
+describe.skipIf(!libassReady || !browserReady)("makeCaptions with HTML telops, end to end (needs ffmpeg 7+ with libass and Playwright's browser)", () => {
+  it.each([[0], [5]])(
+    "lays the designed banner over the video only while the telop is on (input timestamps starting at %f s)",
+    async (start_s) => {
+      const name = `html${String(start_s)}`;
+      const inputPath = path.join(workDir, `${name}.mp4`);
+      const transcriptPath = path.join(workDir, `${name}.transcript.json`);
+      const paths = { srtPath: path.join(workDir, "out", `${name}.srt`), videoPath: path.join(workDir, "out", `${name}.captioned.mp4`) };
+      await makeBlackVideo(inputPath, start_s);
+      writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+
+      const edit = await makeCaptions(inputPath, transcriptPath, paths, { ...DEFAULT_CAPTION_OPTIONS, style: HTML_STYLE }, builtinToolkit(withFakeClaude([])));
+
+      expect(edit.telops).toEqual([{ start_s: 0.5, text: "天気の話" }]);
+      expect(await maxSignal(paths.videoPath, 0.2, "top", "VMAX")).toBeLessThan(NOT_MAGENTA_V_MAX);
+      expect(await maxSignal(paths.videoPath, 2, "top", "VMAX")).toBeGreaterThan(NOT_MAGENTA_V_MAX);
+      expect(await maxLuma(paths.videoPath, 2, "top")).toBeGreaterThan(BLACK_LUMA_MAX);
+      expect(await maxLuma(paths.videoPath, 2, "bottom")).toBeGreaterThan(BLACK_LUMA_MAX);
+      expect(await maxLuma(paths.videoPath, 6, "top")).toBeLessThanOrEqual(BLACK_LUMA_MAX);
+      expect(await probeStreams(paths.videoPath)).toContain(`"duration": "${String(DURATION_S)}`);
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
+describe("makeCaptions with HTML telops, before rendering", () => {
+  const captionHtml = async (name: string, handTelops: readonly { start_s: number; text: string }[]) => {
+    const transcriptPath = path.join(workDir, `${name}.json`);
+    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    const calls: { command: string; args: readonly string[]; concat?: string }[] = [];
+    const run: CommandRunner = (command, args) => {
+      const concatIndex = args.indexOf("concat");
+      const concatPath = concatIndex < 0 ? undefined : args.at(concatIndex + 4);
+      calls.push({ command, args, ...(concatPath === undefined ? {} : { concat: readFileSync(concatPath, "utf8") }) });
+      if (command === "claude") {
+        return Promise.resolve(REPLY);
+      }
+      return Promise.resolve(command === "ffprobe" ? '{"streams": [{"width": 1280, "height": 720}]}' : "");
+    };
+    const rendered: { pages: readonly string[]; size: unknown }[] = [];
+    const renderPages: RenderPages = (pages, size, outputDir) => {
+      rendered.push({ pages, size });
+      return Promise.resolve(pages.map((_, index) => path.join(outputDir, `page-${String(index)}.png`)));
+    };
+    const paths = { srtPath: path.join(workDir, `${name}.srt`), videoPath: path.join(workDir, `${name}.mp4`) };
+    const options = { ...DEFAULT_CAPTION_OPTIONS, style: HTML_STYLE, handTelops };
+    await makeCaptions("talk.mp4", transcriptPath, paths, options, builtinToolkit(run), renderPages);
+    return { calls, rendered };
+  };
+
+  it("renders a blank page and one page per telop at the video's size, then overlays them", async () => {
+    const { calls, rendered } = await captionHtml("htmlfake", [{ start_s: 100, text: "手動" }]);
+    expect(rendered).toHaveLength(1);
+    expect(rendered[0]?.size).toStrictEqual({ width: 1280, height: 720 });
+    expect(rendered[0]?.pages).toHaveLength(3);
+    expect(rendered[0]?.pages[0]).toContain("<body></body>");
+    expect(rendered[0]?.pages[1]).toContain("天気の話");
+    expect(rendered[0]?.pages[2]).toContain("手動");
+    const ffmpeg = calls.find((call) => call.command === "ffmpeg");
+    expect(ffmpeg?.args).toContain("-filter_complex");
+    expect(ffmpeg?.concat?.split("\n").filter((line) => line.startsWith("duration"))).toEqual([
+      "duration 0.500000",
+      "duration 4.000000",
+      "duration 95.500000",
+      "duration 4.000000",
+    ]);
+  });
+
+  it("burns with libass alone and starts no browser when there are no telops", async () => {
+    const transcriptPath = path.join(workDir, "htmlnone.json");
+    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    const commands: string[] = [];
+    const run: CommandRunner = (command) => {
+      commands.push(command);
+      return Promise.resolve(command === "claude" ? JSON.stringify({ captions: [{ id: 1, text: "今日は晴れです" }], telops: [] }) : "");
+    };
+    const renderPages: RenderPages = () => Promise.reject(new Error("the browser should not start"));
+    const paths = { srtPath: path.join(workDir, "htmlnone.srt"), videoPath: path.join(workDir, "htmlnone.mp4") };
+    await makeCaptions("talk.mp4", transcriptPath, paths, { ...DEFAULT_CAPTION_OPTIONS, style: HTML_STYLE }, builtinToolkit(run), renderPages);
+    expect(commands.filter((command) => command !== "claude")).toEqual(["ffmpeg"]);
+  });
 });
 
 describe("makeCaptions with hand telops", () => {

@@ -15,12 +15,27 @@ export interface TextStyle {
 // The guest, who does most of the talking, is shown in caption.color; the others get their own colour.
 export type SpeakerColors = Record<Exclude<Speaker, "guest">, string>;
 
+const TELOP_RENDERERS = ["ass", "html"] as const;
+type TelopRenderer = (typeof TELOP_RENDERERS)[number];
+
+// The banner behind an HTML telop; its text takes telop.font, size, color and outlineColor.
+interface HtmlTelopStyle {
+  band: string;
+  bandShade: string;
+  border: string;
+  // A small tag on the banner's corner, such as "POINT"; empty for none.
+  label: string;
+}
+
 export interface CaptionStyle {
   caption: TextStyle;
   speakerColors: SpeakerColors;
   telop: TextStyle;
   // How long a telop stays on screen.
   telopDuration_s: number;
+  // "html" draws telops as designed banners in a headless browser; "ass" as outlined text with the captions.
+  telopRenderer: TelopRenderer;
+  htmlTelop: HtmlTelopStyle;
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
@@ -28,6 +43,8 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   speakerColors: { host: "#8FD8FF", other: "#B9F5A0" },
   telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 60 },
   telopDuration_s: 4,
+  telopRenderer: "ass",
+  htmlTelop: { band: "#E8175D", bandShade: "#7A002C", border: "#FFFFFF", label: "" },
 };
 
 const HEX_COLOR = /^#[\dA-Fa-f]{6}$/u;
@@ -42,11 +59,11 @@ const readString = (value: unknown, fallback: string, name: string): string => {
   return value;
 };
 
-// An ASS style line is comma-separated and ends at a line break, so a font name may hold neither.
+// No font name needs these: ASS splits on commas and line breaks, and HTML telops quote the font inside <style>.
 const readFont = (value: unknown, fallback: string, name: string): string => {
   const font = readString(value, fallback, name);
-  if (/[,\r\n]/u.test(font)) {
-    throw new Error(`style: ${name} must not contain a comma or a line break, got "${font}"`);
+  if (/[,\r\n"'<>\\;{}]/u.test(font)) {
+    throw new Error(`style: ${name} must not contain a comma, a line break, or any of " ' < > \\ ; { }, got ${JSON.stringify(font)}`);
   }
   return font;
 };
@@ -128,6 +145,48 @@ const readSpeakerColors = (value: unknown, fallback: SpeakerColors): SpeakerColo
   };
 };
 
+const readRenderer = (value: unknown, fallback: TelopRenderer): TelopRenderer => {
+  if (value === undefined) {
+    return fallback;
+  }
+  const renderer = TELOP_RENDERERS.find((known) => known === value);
+  if (renderer === undefined) {
+    throw new Error(`style: telopRenderer must be one of ${TELOP_RENDERERS.join(", ")}, got ${JSON.stringify(value)}`);
+  }
+  return renderer;
+};
+
+const HTML_TELOP_KEYS: readonly string[] = ["band", "bandShade", "border", "label"];
+
+const readLabel = (value: unknown, fallback: string): string => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "string") {
+    throw new Error("style: htmlTelop.label must be text");
+  }
+  return value.trim();
+};
+
+const readHtmlTelopStyle = (value: unknown, fallback: HtmlTelopStyle): HtmlTelopStyle => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!isRecord(value)) {
+    throw new Error("style: htmlTelop must be an object");
+  }
+  const unknownKey = Object.keys(value).find((key) => !HTML_TELOP_KEYS.includes(key));
+  if (unknownKey !== undefined) {
+    throw new Error(`style: htmlTelop.${unknownKey} is not one of ${HTML_TELOP_KEYS.join(", ")}`);
+  }
+  return {
+    band: readColor(value["band"], fallback.band, "htmlTelop.band"),
+    bandShade: readColor(value["bandShade"], fallback.bandShade, "htmlTelop.bandShade"),
+    border: readColor(value["border"], fallback.border, "htmlTelop.border"),
+    label: readLabel(value["label"], fallback.label),
+  };
+};
+
 // Every field is optional; what the file leaves out keeps the default.
 export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
   const json: unknown = JSON.parse(jsonText);
@@ -139,5 +198,7 @@ export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
     speakerColors: readSpeakerColors(json["speakerColors"], DEFAULT_CAPTION_STYLE.speakerColors),
     telop: readTextStyle(json["telop"], DEFAULT_CAPTION_STYLE.telop, "telop"),
     telopDuration_s: readNumber(json["telopDuration_s"], DEFAULT_CAPTION_STYLE.telopDuration_s, "telopDuration_s"),
+    telopRenderer: readRenderer(json["telopRenderer"], DEFAULT_CAPTION_STYLE.telopRenderer),
+    htmlTelop: readHtmlTelopStyle(json["htmlTelop"], DEFAULT_CAPTION_STYLE.htmlTelop),
   };
 };

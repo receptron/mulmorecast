@@ -19,6 +19,7 @@ Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output
 - ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
 - for `blog`, `podcast`, `captions` and `thumbnail`, with the default text provider: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe` and `check --fill`, with the default transcriber: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
+- for `captions` with `"telopRenderer": "html"`: Playwright's headless Chromium (`npx playwright-core install chromium-headless-shell`). It runs locally; nothing is sent anywhere
 
 ## Usage
 
@@ -132,11 +133,15 @@ Give it the edited video so the times match. `--style` takes a JSON file; any fi
   "caption": { "font": "Hiragino Sans", "size": 76, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
   "speakerColors": { "host": "#8FD8FF", "other": "#B9F5A0" },
   "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 60 },
-  "telopDuration_s": 4
+  "telopDuration_s": 4,
+  "telopRenderer": "ass",
+  "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" }
 }
 ```
 
 Sizes and margins are in pixels of a 1920x1080 frame and scale with the video.
+
+**HTML telops**: with `"telopRenderer": "html"`, telops are drawn as TV-show style banners instead of outlined text: the text (in `telop`'s font, size, colour and outline) on a slanted `htmlTelop.band` banner with a `border` and a `bandShade` drop, and an optional corner tag such as `"label": "POINT"`. Each telop is an HTML page rendered to a transparent PNG at the video's size by a local headless browser; the PNGs are laid over the video as one image stream on top of the captions, so a long talk still burns in one pass. Telops that would overlap are cut short where the next one starts.
 
 ### thumbnail
 
