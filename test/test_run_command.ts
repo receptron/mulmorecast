@@ -10,8 +10,13 @@ describe("runCommand", () => {
     await expect(runCommand(process.execPath, ["-e", echo], "こんにちは")).resolves.toBe("こんにちは");
   });
 
-  it("returns stdout when the child exits without reading a large input", async () => {
-    await expect(runCommand(process.execPath, ["-e", "process.stdout.write('done')"], LARGE_INPUT)).resolves.toBe("done");
+  it("rejects when the child succeeds without reading all of a large input", async () => {
+    await expect(runCommand(process.execPath, ["-e", "process.stdout.write('done')"], LARGE_INPUT)).rejects.toThrow(/before reading all of its input/);
+  });
+
+  it("passes a large input that the child reads in full", async () => {
+    const count = "let n = 0; process.stdin.on('data', (c) => { n += c.length; }).on('end', () => process.stdout.write(String(n)))";
+    await expect(runCommand(process.execPath, ["-e", count], LARGE_INPUT)).resolves.toBe(String(LARGE_INPUT.length));
   });
 
   it("rejects with stderr when the child fails without reading its input", async () => {

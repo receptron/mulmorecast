@@ -61,6 +61,14 @@ describe("extractMarkdown", () => {
     expect(extractMarkdown("記事を書きました。\n\n# 題\n本文")).toBe("# 題\n本文\n");
   });
 
+  it.each(["前置き\n\n```markdown\n# 題\n本文\n```", "前置き\n```\n# 題\n本文\n```\n"])("drops preamble and the fence around the article: %j", (reply) => {
+    expect(extractMarkdown(reply)).toBe("# 題\n本文\n");
+  });
+
+  it("keeps a code block that ends an unfenced article", () => {
+    expect(extractMarkdown("前置き\n# 題\n```\ncode\n```")).toBe("# 題\n```\ncode\n```\n");
+  });
+
   it("keeps an article that has no title", () => {
     expect(extractMarkdown("本文だけ")).toBe("本文だけ\n");
   });
