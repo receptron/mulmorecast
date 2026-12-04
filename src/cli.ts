@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from "node:fs/promises";
 import { writeBlog } from "./blog/write_blog.js";
+import { parseTelopsFile, placeHandTelops } from "./captions/hand_telops.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "./captions/make_captions.js";
 import { type CaptionStyle, parseCaptionStyle } from "./captions/style.js";
 import {
@@ -28,18 +29,23 @@ import { DEFAULT_GAP_OPTIONS, type TranscriptGap } from "./transcript/transcript
 import { parseTranscriptJson, type Transcript } from "./transcript/transcript.js";
 import { type EditVideoResult, editVideo } from "./video/edit_video.js";
 import { type HandEdits, parseHandEdits } from "./video/hand_edits.js";
+import type { Telop } from "./captions/subtitle_files.js";
 import { totalDuration_s } from "./video/plan_cuts.js";
 
-const readTranscriptIfPresent = async (transcriptPath: string): Promise<Transcript | undefined> => {
+const isMissingFile = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "ENOENT";
+
+const readIfPresent = async <Parsed>(filePath: string, parse: (text: string) => Parsed): Promise<Parsed | undefined> => {
   try {
-    return parseTranscriptJson(await readFile(transcriptPath, "utf8"));
+    return parse(await readFile(filePath, "utf8"));
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+    if (isMissingFile(error)) {
       return undefined;
     }
-    throw new Error(`cannot read ${transcriptPath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new Error(`cannot use ${filePath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 };
+
+const readTranscriptIfPresent = (transcriptPath: string): Promise<Transcript | undefined> => readIfPresent(transcriptPath, parseTranscriptJson);
 
 const writeEditedTranscript = async (transcript: Transcript, result: EditVideoResult, editedVideoPath: string, outputDir: string): Promise<string> => {
   const editedTranscriptPath = buildOutputPaths(editedVideoPath, outputDir).transcript;
@@ -48,21 +54,24 @@ const writeEditedTranscript = async (transcript: Transcript, result: EditVideoRe
   return editedTranscriptPath;
 };
 
-const readHandEditsIfPresent = async (editsPath: string): Promise<HandEdits | undefined> => {
-  try {
-    return parseHandEdits(await readFile(editsPath, "utf8"));
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return undefined;
-    }
-    throw new Error(`cannot use ${editsPath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  }
+const NO_HAND_EDITS: HandEdits = { cuts: [], telops: [] };
+
+// Always written, even empty, so telops from an earlier edits file do not linger next to a new render.
+const writeEditedTelops = async (handEdits: HandEdits, result: EditVideoResult, editedVideoPath: string, outputDir: string): Promise<string> => {
+  const telopsPath = buildOutputPaths(editedVideoPath, outputDir).telops;
+  const placed = placeHandTelops(handEdits.telops, result.frameRanges, result.timeline.frameRate);
+  placed.dropped.forEach((telop) => {
+    console.warn(`telop at ${formatTimestamp(telop.at_s)} falls in a cut, not shown: ${telop.text}`);
+  });
+  await writeFile(telopsPath, `${JSON.stringify(placed.telops, null, 2)}\n`);
+  return telopsPath;
 };
 
 const runVideo = async (command: VideoCommand): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
   const transcript = await readTranscriptIfPresent(outputPaths.transcript);
-  const handCuts = (await readHandEditsIfPresent(outputPaths.edits))?.cuts ?? [];
+  const handEdits = (await readIfPresent(outputPaths.edits, parseHandEdits)) ?? NO_HAND_EDITS;
+  const handCuts = handEdits.cuts;
   const result = await editVideo(command.inputPath, outputPaths.video, command.cutOptions, transcript, handCuts);
   if (handCuts.length > 0) {
     console.log(`hand cuts from ${outputPaths.edits}: ${String(handCuts.length)}, ${totalDuration_s(handCuts).toFixed(1)}s`);
@@ -81,6 +90,7 @@ const runVideo = async (command: VideoCommand): Promise<void> => {
   if (transcript !== undefined) {
     console.log(await writeEditedTranscript(transcript, result, outputPaths.video, command.outputDir));
   }
+  console.log(await writeEditedTelops(handEdits, result, outputPaths.video, command.outputDir));
 };
 
 const describeGap = (gap: TranscriptGap): string =>
@@ -147,7 +157,8 @@ const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<vo
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
   const style: CaptionStyle = await readStyle(command.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
   const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo };
-  const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style }, tools);
+  const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
+  const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style, handTelops }, tools);
   console.log(`${String(edit.cues.length)} captions (${String(edit.unchanged)} kept as transcribed), ${String(edit.telops.length)} telops`);
   console.log(outputPaths.captions);
   console.log(outputPaths.captionedVideo);

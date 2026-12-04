@@ -48,12 +48,17 @@ Only the volume is measured: speech that is loud enough but mumbled or noisy is 
 **Hand cuts**: if `<output-dir>/<name>.edits.json` exists, `video` also takes out the stretches it lists. Times are on the **original** recording's clock (`m:ss`, `h:mm:ss`, either with a fraction, or seconds), so they stay put when the automatic cuts change. The other outputs follow, because they are made from the edited video:
 
 ```json
-{ "cuts": [{ "start": "0:00", "end": "2:02", "note": "before the greeting" }] }
+{
+  "cuts": [{ "start": "0:00", "end": "2:02", "note": "before the greeting" }],
+  "telops": [{ "at": "5:10", "text": "中島さん登場" }]
+}
 ```
+
+**Hand telops**: `telops` in the same file are also on the original clock. `video` moves each one to where that moment ended up and writes `<name>.edited.telops.json` (always, empty when there are none, so an old list does not linger); a telop whose moment was cut is reported and left out. `captions` burns them in with the telops it picks itself, dropping its own where they come within the minimum telop gap of a hand one.
 
 ```bash
 node lib/cli.js transcribe talk.mp4          # output/talk.transcript.json
-node lib/cli.js video talk.mp4               # output/talk.edited.mp4 + output/talk.edited.transcript.json
+node lib/cli.js video talk.mp4               # output/talk.edited.mp4 + .edited.transcript.json + .edited.telops.json
 node lib/cli.js blog output/talk.edited.mp4  # output/talk.edited.blog.md
 ```
 
@@ -114,7 +119,7 @@ Give it the edited video, whose speech is already trimmed, so the podcast has no
 node lib/cli.js captions <input-video> [output-dir] [--style <style.json>]
 ```
 
-Reads `<output-dir>/<name>.transcript.json` and writes `<output-dir>/<name>.srt` and `<output-dir>/<name>.captioned.mp4` (needs an ffmpeg built with libass, which provides the `ass` filter):
+Reads `<output-dir>/<name>.transcript.json` (and `<name>.telops.json` when `video` wrote one; see _Hand telops_) and writes `<output-dir>/<name>.srt` and `<output-dir>/<name>.captioned.mp4` (needs an ffmpeg built with libass, which provides the `ass` filter):
 
 1. Captions are built from Whisper's word timings: fillers are dropped, and a caption ends at a pause, within two lines of 16 characters and six seconds.
 2. Claude Code tidies each caption against the sentence-level transcript (fillers, misheard and dropped words), says who is speaking (`guest`: the person interviewed or the main speaker, `host`: the interviewer, `other`), and picks telops: short phrases shown large at the top for a few seconds, at most about one a minute. Long talks are sent in batches. Where its answer for a caption is unusable, the caption keeps the transcribed words.

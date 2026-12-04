@@ -10,8 +10,9 @@ import { buildBurnArgs } from "./burn_args.js";
 import { DEFAULT_CUES_PER_BATCH, splitIntoBatches, transcriptForBatch } from "./caption_batches.js";
 import { buildCaptionPrompt, type CaptionEdit, DEFAULT_CAPTION_REPLY_LIMITS, parseCaptionReply, spaceOutTelops } from "./caption_prompt.js";
 import { buildCues, type Cue, DEFAULT_CUE_OPTIONS } from "./cues.js";
+import { mergeTelops } from "./hand_telops.js";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "./style.js";
-import { buildAss, buildSrt } from "./subtitle_files.js";
+import { buildAss, buildSrt, type Telop } from "./subtitle_files.js";
 
 export interface CaptionPaths {
   srtPath: string;
@@ -21,9 +22,11 @@ export interface CaptionPaths {
 export interface CaptionOptions {
   style: CaptionStyle;
   cuesPerBatch: number;
+  // Telops written by hand, already on the edited video's clock.
+  handTelops: readonly Telop[];
 }
 
-export const DEFAULT_CAPTION_OPTIONS: CaptionOptions = { style: DEFAULT_CAPTION_STYLE, cuesPerBatch: DEFAULT_CUES_PER_BATCH };
+export const DEFAULT_CAPTION_OPTIONS: CaptionOptions = { style: DEFAULT_CAPTION_STYLE, cuesPerBatch: DEFAULT_CUES_PER_BATCH, handTelops: [] };
 
 const readSpeechTranscript = async (transcriptPath: string): Promise<Transcript> => {
   const transcript = await readTranscript(transcriptPath);
@@ -74,7 +77,8 @@ export const makeCaptions = async (
   if (cues.length === 0) {
     throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
   }
-  const edit = await editCaptions(cues, transcript, options.cuesPerBatch, tools.text);
+  const generated = await editCaptions(cues, transcript, options.cuesPerBatch, tools.text);
+  const edit = { ...generated, telops: mergeTelops(generated.telops, options.handTelops, DEFAULT_CAPTION_REPLY_LIMITS.minTelopGap_s) };
   const maxLineChars = DEFAULT_CUE_OPTIONS.maxLineChars;
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, maxLineChars));

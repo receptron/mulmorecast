@@ -52,6 +52,12 @@ const remapSegment = (segment: TranscriptSegment, pieces: readonly KeptPiece[]):
   return { ...segment, start_s: first.start_s, end_s: last.end_s, text, words };
 };
 
+// A moment of the source on the edited video's clock; undefined when it was cut.
+export const toEditedTime = (time_s: number, ranges: readonly FrameRange[], frameRate: FrameRate): number | undefined => {
+  const piece = pieceAt(toPieces(ranges, frameRate), time_s);
+  return piece === undefined ? undefined : toOutput(piece, time_s);
+};
+
 // Moves a transcript of the source onto the edited video's clock, dropping what was cut.
 export const remapTranscript = (transcript: Transcript, ranges: readonly FrameRange[], frameRate: FrameRate): Transcript => {
   const pieces = toPieces(ranges, frameRate);

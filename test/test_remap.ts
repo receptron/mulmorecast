@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { remapTranscript } from "../src/transcript/remap.js";
+import { remapTranscript, toEditedTime } from "../src/transcript/remap.js";
 import { parseTranscriptJson, type Transcript } from "../src/transcript/transcript.js";
 
 const PAL = { numerator: 25, denominator: 1 };
@@ -66,5 +66,31 @@ describe("remapTranscript", () => {
 
   it("is the identity when every frame is kept", () => {
     expect(remapTranscript(transcript, [{ first: 0, last: 249 }], PAL)).toEqual(transcript);
+  });
+});
+
+describe("toEditedTime", () => {
+  // Keep 0-1 s and 5-9 s at 25 fps: frames 0-24 and 125-224.
+  const ranges = [
+    { first: 0, last: 24 },
+    { first: 125, last: 224 },
+  ];
+
+  it.each([
+    [0, 0],
+    [0.5, 0.5],
+    [5, 1],
+    [7.25, 3.25],
+  ])("puts source second %f at edited second %f", (source_s, edited_s) => {
+    expect(toEditedTime(source_s, ranges, PAL)).toBeCloseTo(edited_s, 9);
+  });
+
+  it.each([[1.5], [3], [4.99], [9.5], [-1]])("reports source second %f as cut", (source_s) => {
+    expect(toEditedTime(source_s, ranges, PAL)).toBeUndefined();
+  });
+
+  it("agrees with remapTranscript on where a kept word lands", () => {
+    const remapped = remapTranscript(transcript, ranges, PAL);
+    expect(remapped.segments[1]?.words[0]?.start_s).toBeCloseTo(toEditedTime(5, ranges, PAL) ?? Number.NaN, 9);
   });
 });
