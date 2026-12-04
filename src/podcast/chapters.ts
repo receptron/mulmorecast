@@ -82,13 +82,15 @@ export const parseOutlineReply = (reply: string, transcript: Transcript, minChap
   const title = isRecord(json) ? readTitle(json["title"]) : undefined;
   const entries = isRecord(json) && Array.isArray(json["chapters"]) ? json["chapters"] : [];
   const starts = segmentStarts(transcript);
+  const end_s = speechEnd_s(transcript);
   const chapters = entries
     .map(toChapter)
     .filter((chapter) => chapter !== undefined)
+    .filter((chapter) => chapter.start_s <= end_s)
     .map((chapter) => ({ ...chapter, start_s: snapToNearest(chapter.start_s, starts) }))
     .toSorted((first, second) => first.start_s - second.start_s);
   if (title === undefined || chapters.length === 0) {
     throw new Error("the model's outline has no title or no usable chapters");
   }
-  return { title, chapters: dropShortLast(spaceOut(startAtZero(chapters), minChapter_s), speechEnd_s(transcript), minChapter_s) };
+  return { title, chapters: dropShortLast(spaceOut(startAtZero(chapters), minChapter_s), end_s, minChapter_s) };
 };

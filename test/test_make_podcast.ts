@@ -22,6 +22,9 @@ const ffmpegMajorVersion = async (): Promise<number> => {
 
 const ffmpegReady = (await ffmpegMajorVersion()) >= MIN_FFMPEG_MAJOR;
 
+// The video stops at 26 s; the podcast must still carry all of the audio.
+const AUDIO_DURATION_S = 30;
+
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-podcast-test-"));
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
@@ -89,14 +92,26 @@ const integratedLoudness = async (filePath: string): Promise<number> => {
 
 describe.skipIf(!ffmpegReady)("makePodcast end to end (needs ffmpeg 7+)", () => {
   it(
-    "mixes jingles around the chapters Claude chose, at podcast loudness, with chapters in the file",
+    "mixes jingles around the chapters Claude chose, at podcast loudness, with chapters in the file, keeping audio that outlasts the video",
     async () => {
       const inputPath = path.join(workDir, "talk.mp4");
       const transcriptPath = path.join(workDir, "talk.transcript.json");
       const outputPath = path.join(workDir, "out", "talk.podcast.mp3");
       await runCommand("ffmpeg", [
-        ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=30"],
-        ...["-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000:duration=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", inputPath],
+        ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=26"],
+        ...[
+          "-f",
+          "lavfi",
+          "-i",
+          `sine=frequency=330:sample_rate=48000:duration=${String(AUDIO_DURATION_S)}`,
+          "-c:v",
+          "libx264",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          inputPath,
+        ],
       ]);
       writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
       const prompts: string[] = [];
@@ -106,6 +121,8 @@ describe.skipIf(!ffmpegReady)("makePodcast end to end (needs ffmpeg 7+)", () => 
       expect(prompts).toHaveLength(1);
       expect(prompts[0]).toContain("[0:12] 次の話");
       expect(outline.chapters.map((chapter) => chapter.start_s)).toEqual([0, 12.3, 24.6]);
+      const speechEnds_s = layout.pieces.flatMap((piece) => (piece.kind === "speech" ? [piece.to_s] : []));
+      expect(speechEnds_s.at(-1)).toBeCloseTo(AUDIO_DURATION_S, 1);
       const probed = await probeChapters(outputPath);
       expect(Math.abs(probed.duration_s - layout.duration_s)).toBeLessThanOrEqual(MP3_DURATION_EPSILON_S);
       expect(probed.chapters.map((chapter) => chapter.tags?.title)).toEqual(["はじめ", "なか", "おわり"]);

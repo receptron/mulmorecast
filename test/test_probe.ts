@@ -10,6 +10,7 @@ describe("parseProbe", () => {
     expect(parseProbe(probeJson(`${AUDIO},${VIDEO}`))).toEqual({
       videoDuration_s: 6,
       hasAudio: true,
+      audioDuration_s: 6,
       frameRate: { numerator: 25, denominator: 1 },
       videoStart_s: 0,
     });
@@ -33,6 +34,18 @@ describe("parseProbe", () => {
       '{"duration":"2.000000"}',
     );
     expect(parseProbe(json).videoDuration_s).toBe(1);
+  });
+
+  it("reads the audio track's own duration", () => {
+    const json = probeJson(
+      '{"codec_type":"video","r_frame_rate":"25/1","duration":"1.000000"},{"codec_type":"audio","duration":"2.500000"}',
+      '{"duration":"3.000000"}',
+    );
+    expect(parseProbe(json).audioDuration_s).toBe(2.5);
+  });
+
+  it("reports no audio duration without an audio track", () => {
+    expect(parseProbe(probeJson(VIDEO)).audioDuration_s).toBeUndefined();
   });
 
   it.each(['"N/A"', '"0"', "null"])("falls back to the container duration when the video track reports %s", (duration) => {

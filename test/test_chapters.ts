@@ -40,6 +40,22 @@ describe("parseOutlineReply", () => {
     });
   });
 
+  it("drops a chapter that starts after the speech ends instead of moving it onto the last line", () => {
+    const outline = parseOutlineReply(
+      reply([
+        { start: "0:00", title: "a" },
+        { start: "1:03", title: "b" },
+        { start: "99:59", title: "c" },
+      ]),
+      transcript,
+    );
+    expect(outline.chapters.map((chapter) => chapter.title)).toEqual(["a", "b"]);
+  });
+
+  it("rejects a reply whose chapters all start after the speech", () => {
+    expect(() => parseOutlineReply(reply([{ start: "99:59", title: "a" }]), transcript)).toThrow(/no usable chapters/);
+  });
+
   it("never snaps to a silent segment", () => {
     const outline = parseOutlineReply(
       reply([
