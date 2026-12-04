@@ -73,11 +73,20 @@ const transcribeGap = async (context: FillContext, gap: TranscriptGap, name: str
   return runWhisper(gapWavPath, source, context.whisperOptions, context.run);
 };
 
-// One gap at a time: Whisper already uses every core.
-const fillPass = (context: FillContext, transcript: Transcript, gaps: readonly TranscriptGap[], pass: number): Promise<Transcript> =>
-  gaps.reduce<Promise<Transcript>>(
-    async (pending, gap, index) => mergeGapTranscript(await pending, gap, await transcribeGap(context, gap, `gap-${String(pass)}-${String(index)}`)),
-    Promise.resolve(transcript),
+interface PassResult {
+  transcript: Transcript;
+  filled: TranscriptGap[];
+}
+
+// One gap at a time: Whisper already uses every core. A gap counts as filled only when its re-run brought words.
+const fillPass = (context: FillContext, transcript: Transcript, gaps: readonly TranscriptGap[], pass: number): Promise<PassResult> =>
+  gaps.reduce<Promise<PassResult>>(
+    async (pending, gap, index) => {
+      const before = await pending;
+      const merged = mergeGapTranscript(before.transcript, gap, await transcribeGap(context, gap, `gap-${String(pass)}-${String(index)}`));
+      return { transcript: merged, filled: merged === before.transcript ? before.filled : [...before.filled, gap] };
+    },
+    Promise.resolve({ transcript, filled: [] }),
   );
 
 const findGaps = (context: FillContext, transcript: Transcript): TranscriptGap[] =>
@@ -88,7 +97,8 @@ const fillGaps = async (context: FillContext, transcript: Transcript, pass = 1, 
   if (gaps.length === 0 || pass > MAX_FILL_PASSES) {
     return { transcript, filled: [...filled], remaining: gaps };
   }
-  return fillGaps(context, await fillPass(context, transcript, gaps, pass), pass + 1, [...filled, ...gaps]);
+  const result = await fillPass(context, transcript, gaps, pass);
+  return fillGaps(context, result.transcript, pass + 1, [...filled, ...result.filled]);
 };
 
 const writeTranscript = async (outputPath: string, transcript: Transcript): Promise<void> => {

@@ -104,7 +104,7 @@ describe("transcribe fills the speech Whisper skipped", () => {
     const fake = fakeRunner([FIRST_RUN, empty, empty]);
     const result = await transcribe("talk.mp4", path.join(testDir, "empty.transcript.json"), DEFAULT_WHISPER_OPTIONS, fake.run);
     expect(commands(fake).filter((command) => command === "whisper")).toHaveLength(1 + MAX_FILL_PASSES);
-    expect(result.filled).toHaveLength(MAX_FILL_PASSES);
+    expect(result.filled).toEqual([]);
     expect(result.remaining.map((gap) => [gap.start_s, gap.end_s])).toEqual([[10, 20]]);
     expect(result.transcript.segments.map((segment) => segment.text)).toEqual(["前半", "後半"]);
   });
@@ -115,6 +115,10 @@ describe("transcribe fills the speech Whisper skipped", () => {
     const gapFiles = fake.calls.filter((call) => call.command === "whisper").map((call) => path.basename(call.args[0] ?? ""));
     expect(gapFiles).toEqual(["audio.wav", "gap-1-0.wav", "gap-2-0.wav"]);
     expect(result.transcript.segments.map((segment) => segment.text)).toEqual(["前半", "少し", "残り", "後半"]);
+    expect(result.filled.map((gap) => [gap.start_s, gap.end_s])).toEqual([
+      [10, 20],
+      [12, 20],
+    ]);
     expect(result.remaining).toEqual([]);
   });
 });
@@ -153,6 +157,21 @@ describe("checkTranscript", () => {
     );
     expect(report.remaining).toEqual([]);
     expect(wordTexts(readFileSync(transcriptPath, "utf8"))).toEqual(["前半", "中盤", "後半"]);
+  });
+
+  it("with fill, leaves the file untouched when every re-run comes back empty", async () => {
+    const transcriptPath = writeTranscript("empty-fill.transcript.json");
+    const before = readFileSync(transcriptPath, "utf8");
+    const empty = whisperJson();
+    const report = await checkTranscript(
+      "talk.mp4",
+      transcriptPath,
+      { fill: true, whisperOptions: DEFAULT_WHISPER_OPTIONS, gapOptions: DEFAULT_GAP_OPTIONS },
+      fakeRunner([empty, empty]).run,
+    );
+    expect(report.filled).toEqual([]);
+    expect(report.remaining.map((gap) => [gap.start_s, gap.end_s])).toEqual([[10, 20]]);
+    expect(readFileSync(transcriptPath, "utf8")).toBe(before);
   });
 
   it("says to transcribe first when there is no transcript", async () => {

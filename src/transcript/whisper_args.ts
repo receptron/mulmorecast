@@ -35,8 +35,9 @@ export const buildWhisperArgs = (wavPath: string, outputDir: string, options: Wh
   ...(options.initialPrompt === undefined ? [] : ["--initial_prompt", options.initialPrompt, "--carry_initial_prompt", "True"]),
 ];
 
-// PCM seeks to the sample, so the piece starts exactly at the gap and its times only need the gap's start added.
+// Decoded rather than copied, so the piece starts and ends at the sample (a copy ends on a packet boundary);
+// its times then only need the gap's start added.
 export const buildGapAudioArgs = (wavPath: string, gap: TimeRange, gapWavPath: string): string[] => [
   ...["-hide_banner", "-nostats", "-loglevel", "error", "-y"],
-  ...["-ss", gap.start_s.toFixed(3), "-to", gap.end_s.toFixed(3), "-i", wavPath, "-c", "copy", gapWavPath],
+  ...["-ss", gap.start_s.toFixed(3), "-to", gap.end_s.toFixed(3), "-i", wavPath, "-c:a", "pcm_s16le", gapWavPath],
 ];
