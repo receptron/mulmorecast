@@ -1,24 +1,5 @@
+import { formatTranscriptLines } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
-
-const SECONDS_PER_MINUTE = 60;
-const SECONDS_PER_HOUR = 3600;
-
-const twoDigits = (value: number): string => String(value).padStart(2, "0");
-
-// YouTube turns h:mm:ss / m:ss at the start of a description line into a chapter link.
-export const formatTimestamp = (time_s: number): string => {
-  const whole_s = Math.max(0, Math.floor(time_s));
-  const hours = Math.floor(whole_s / SECONDS_PER_HOUR);
-  const minutes = Math.floor((whole_s % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
-  const seconds = whole_s % SECONDS_PER_MINUTE;
-  return hours > 0 ? `${String(hours)}:${twoDigits(minutes)}:${twoDigits(seconds)}` : `${String(minutes)}:${twoDigits(seconds)}`;
-};
-
-export const formatTranscriptLines = (transcript: Transcript): string =>
-  transcript.segments
-    .filter((segment) => segment.text !== "")
-    .map((segment) => `[${formatTimestamp(segment.start_s)}] ${segment.text}`)
-    .join("\n");
 
 const DRAFT_INSTRUCTIONS = [
   "あなたは編集者です。次のインタビュー動画の書き起こしから、日本語のブログ記事を Markdown で書いてください。",
