@@ -1,4 +1,5 @@
 import type { Cue } from "./cues.js";
+import { captionSize, type CaptionRules } from "./caption_rules.js";
 import { breakLines } from "./line_breaks.js";
 import { ALIGN_BOTTOM_CENTRE, ALIGN_TOP_CENTRE, ALIGN_TOP_LEFT, type AssStyle, buildAssDocument, dialogue, escapeAss, rawDialogue } from "./ass.js";
 import { type Speaker, SPEAKERS } from "./speaker.js";
@@ -62,17 +63,18 @@ export interface AssContent {
 }
 
 // Sizes and margins in the style are for 1080p.
-export const buildAss = (content: AssContent, style: CaptionStyle, maxLineChars: number): string =>
+// The rules set the line length and scale the caption size to it.
+export const buildAss = (content: AssContent, style: CaptionStyle, rules: CaptionRules): string =>
   buildAssDocument({
     width: CAPTION_WIDTH,
     height: CAPTION_HEIGHT,
     styles: [
-      ...captionAssStyles(style),
+      ...captionAssStyles({ ...style, caption: { ...style.caption, size: captionSize(rules, style.caption.size) } }),
       { name: "Telop", style: style.telop, alignment: ALIGN_TOP_CENTRE },
       { name: "Topic", style: style.topic, alignment: ALIGN_TOP_LEFT },
     ],
     events: [
-      ...content.cues.map((cue) => captionDialogue(cue, maxLineChars)),
+      ...content.cues.map((cue) => captionDialogue(cue, rules.maxLineChars)),
       ...content.telops.map((telop) => dialogue("Telop", telop.start_s, telop.start_s + style.telopDuration_s, [telop.text])),
       ...(style.showTopics ? topicDialogues(content.topics, content.cues) : []),
     ],

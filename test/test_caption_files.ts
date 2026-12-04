@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CAPTION_STYLE, parseCaptionStyle } from "../src/captions/style.js";
+import { DEFAULT_CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { buildAss, buildSrt } from "../src/captions/subtitle_files.js";
 
 const cues = [
@@ -30,7 +31,7 @@ describe("buildSrt", () => {
 });
 
 describe("buildAss", () => {
-  const ass = buildAss({ cues, telops: [{ start_s: 10, text: "{重要}\\ここ" }], topics: [] }, DEFAULT_CAPTION_STYLE, 16);
+  const ass = buildAss({ cues, telops: [{ start_s: 10, text: "{重要}\\ここ" }], topics: [] }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES);
 
   it("declares a 1080p canvas and the caption, speaker and telop styles with ASS colours", () => {
     expect(ass).toContain("PlayResX: 1920\nPlayResY: 1080");
@@ -54,7 +55,7 @@ describe("buildAss", () => {
         topics: [],
       },
       DEFAULT_CAPTION_STYLE,
-      16,
+      DEFAULT_CAPTION_RULES,
     );
     expect(spoken).toContain(",Caption-host,,0,0,0,,聞き手");
     expect(spoken).toContain(",Caption,,0,0,0,,話し手");
@@ -64,7 +65,7 @@ describe("buildAss", () => {
 
   it("follows caption.color for the guest and the speaker colours for the others", () => {
     const style = parseCaptionStyle(JSON.stringify({ caption: { color: "#00FF00" }, speakerColors: { host: "#FF0000" } }));
-    const coloured = buildAss({ cues: [], telops: [], topics: [] }, style, 16);
+    const coloured = buildAss({ cues: [], telops: [], topics: [] }, style, DEFAULT_CAPTION_RULES);
     expect(coloured).toContain("Style: Caption,Hiragino Sans,160,&H0000FF00,");
     expect(coloured).toContain("Style: Caption-host,Hiragino Sans,160,&H000000FF,");
     expect(coloured).toContain("Style: Caption-other,Hiragino Sans,160,&H00A0F5B9,");
@@ -84,7 +85,7 @@ describe("buildAss", () => {
       { start_s: 0, text: "学生{時代}" },
       { start_s: 30, text: "最初の会社" },
     ];
-    const labelled = buildAss({ cues, telops: [], topics }, DEFAULT_CAPTION_STYLE, 16);
+    const labelled = buildAss({ cues, telops: [], topics }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES);
     expect(labelled).toContain("Style: Topic,Hiragino Sans,144,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,0,7,40,40,36,1");
     expect(labelled).toContain("Dialogue: 0,0:00:00.00,0:00:30.00,Topic,,0,0,0,,{\\fad(300,0)}学生｛時代｝");
     expect(labelled).toContain("Dialogue: 0,0:00:30.00,1:01:03.00,Topic,,0,0,0,,{\\fad(300,0)}最初の会社");
@@ -92,11 +93,11 @@ describe("buildAss", () => {
 
   it("leaves topic labels out when showTopics is false", () => {
     const style = { ...DEFAULT_CAPTION_STYLE, showTopics: false };
-    expect(buildAss({ cues, telops: [], topics: [{ start_s: 0, text: "話題" }] }, style, 16)).not.toContain(",Topic,");
+    expect(buildAss({ cues, telops: [], topics: [{ start_s: 0, text: "話題" }] }, style, DEFAULT_CAPTION_RULES)).not.toContain(",Topic,");
   });
 
   it("keeps a line break inside a caption from ending its Dialogue record", () => {
-    const broken = buildAss({ cues: [{ start_s: 0, end_s: 1, text: "あ\r\nい" }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, 16);
+    const broken = buildAss({ cues: [{ start_s: 0, end_s: 1, text: "あ\r\nい" }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES);
     expect(broken).toContain("Dialogue: 0,0:00:00.00,0:00:01.00,Caption,,0,0,0,,あ い\n");
   });
 });

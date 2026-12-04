@@ -3,20 +3,28 @@ import { keepUniqueIds } from "../llm/unique_ids.js";
 import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTimestamp, formatTranscriptLines } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
+import { captionCharLimit, type CaptionRules, DEFAULT_CAPTION_RULES } from "./caption_rules.js";
 import type { Cue } from "./cues.js";
 import { isSpeaker, type Speaker } from "./speaker.js";
 import type { Telop } from "./subtitle_files.js";
 
 export interface CaptionReplyLimits {
-  maxCaptionChars: number;
   maxTelopChars: number;
   // Telops closer than this to the previous one are dropped: emphasis loses its point when it is everywhere.
   minTelopGap_s: number;
 }
 
-export const DEFAULT_CAPTION_REPLY_LIMITS: CaptionReplyLimits = { maxCaptionChars: 32, maxTelopChars: 18, minTelopGap_s: 30 };
+export const DEFAULT_CAPTION_REPLY_LIMITS: CaptionReplyLimits = { maxTelopChars: 18, minTelopGap_s: 30 };
 
-const INSTRUCTIONS = [
+const NO_PUNCTUATION = "句読点は使わず、区切りは全角ではなく半角スペースにしてください。";
+
+// With a reading speed each caption carries its own limit; without one, every caption may fill its lines.
+const lengthRule = (rules: CaptionRules): string =>
+  rules.maxCharsPerSecond === undefined
+    ? `- 1 つの字幕は ${String(rules.maxLineChars * rules.maxLines)} 文字以内。${NO_PUNCTUATION}`
+    : `- 字幕は 1 秒に ${String(rules.maxCharsPerSecond)} 文字までしか読めません。各字幕は行頭の（最大 N 文字）に収まるよう、意味を保って短く要約してください。${NO_PUNCTUATION}`;
+
+const instructions = (rules: CaptionRules): string[] => [
   "あなたは動画の字幕編集者です。インタビュー動画の字幕を整え、テロップを選んでください。",
   "",
   "字幕について:",
@@ -24,7 +32,7 @@ const INSTRUCTIONS = [
   "- 「参考の書き起こし」は同じ音声を文単位で書き起こしたものです。抜けた語や正しい表記はこちらを参考にしてください。",
   "- 各字幕を、意味と語順を保ったまま読みやすく直してください。言いよどみ（えー、あのー、まあ）は消し、聞き間違いは文脈から明らかなら直し、抜けた語は参考から補ってください。",
   "- 字幕どうしで内容を移したり、話していないことを足したりしないでください。",
-  "- 1 つの字幕は 32 文字以内。句読点は使わず、区切りは全角ではなく半角スペースにしてください。",
+  lengthRule(rules),
   "- すべての番号について返してください。",
   '- 各字幕を誰が話しているかを speaker に入れてください。インタビューされている人や主に話している人は "guest"、聞き手・司会は "host"、それ以外の人は "other" です。話の流れと口調から判断してください。',
   "",
@@ -37,12 +45,17 @@ const INSTRUCTIONS = [
   '{"captions": [{"id": 1, "text": "字幕", "speaker": "host"}], "telops": [{"id": 3, "text": "テロップ"}]}',
 ];
 
-export const buildCaptionPrompt = (cues: readonly Cue[], transcript: Transcript): string =>
+const cueLine = (cue: Cue, index: number, rules: CaptionRules): string => {
+  const limit = rules.maxCharsPerSecond === undefined ? "" : `（最大 ${String(captionCharLimit(rules, cue))} 文字） `;
+  return `[${String(index + 1)}] ${formatTimestamp(cue.start_s)} ${limit}${cue.text}`;
+};
+
+export const buildCaptionPrompt = (cues: readonly Cue[], transcript: Transcript, rules: CaptionRules = DEFAULT_CAPTION_RULES): string =>
   [
-    ...INSTRUCTIONS,
+    ...instructions(rules),
     "",
     "字幕:",
-    ...cues.map((cue, index) => `[${String(index + 1)}] ${formatTimestamp(cue.start_s)} ${cue.text}`),
+    ...cues.map((cue, index) => cueLine(cue, index, rules)),
     "",
     "参考の書き起こし:",
     formatTranscriptLines(transcript),
@@ -79,7 +92,12 @@ export const spaceOutTelops = (telops: readonly Telop[], minGap_s: number): Telo
 
 // A caption the model did not answer for, or answered with something unusable, keeps the text built from the words;
 // its speaker is taken whenever it is one of the roles, so a caption left as transcribed is still coloured.
-export const parseCaptionReply = (reply: string, cues: readonly Cue[], limits: CaptionReplyLimits = DEFAULT_CAPTION_REPLY_LIMITS): CaptionEdit => {
+export const parseCaptionReply = (
+  reply: string,
+  cues: readonly Cue[],
+  rules: CaptionRules = DEFAULT_CAPTION_RULES,
+  limits: CaptionReplyLimits = DEFAULT_CAPTION_REPLY_LIMITS,
+): CaptionEdit => {
   const json = extractJsonObject(reply, isCaptionReply);
   if (!isRecord(json)) {
     throw new Error("the model returned no caption JSON");
@@ -88,7 +106,9 @@ export const parseCaptionReply = (reply: string, cues: readonly Cue[], limits: C
   const edited = cues.map((cue, index) => {
     const entry = captions.get(index + 1);
     const withSpeaker: Cue = entry?.speaker === undefined ? cue : { ...cue, speaker: entry.speaker };
-    return fits(entry?.text, limits.maxCaptionChars) ? { cue: { ...withSpeaker, text: entry.text }, changed: true } : { cue: withSpeaker, changed: false };
+    return fits(entry?.text, captionCharLimit(rules, cue))
+      ? { cue: { ...withSpeaker, text: entry.text }, changed: true }
+      : { cue: withSpeaker, changed: false };
   });
   const telops = [...readEntries(json["telops"])]
     .flatMap(([id, { text }]) => {

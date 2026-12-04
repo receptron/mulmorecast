@@ -271,6 +271,26 @@ describe("translateCaptions", () => {
     expect(translated.cues.map((entry) => entry.text)).toEqual(["Hello", "The software market is small", "Smaller than shiitake"]);
   });
 
+  it("translates to the length of the source's caption rules and keeps them", async () => {
+    const prompts: string[] = [];
+    const text = scripted(
+      [
+        reply(
+          [
+            [1, "Hello"],
+            [2, "The software market is small"],
+            [3, "Smaller than shiitake"],
+          ],
+          [[1, "Below shiitake"]],
+        ),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions({ ...DATA, rules: "film" }, "en", text);
+    expect(prompts[0]).toContain("1 つの字幕は 39 文字以内");
+    expect(translated.rules).toBe("film");
+  });
+
   it("stops when a line is still missing after asking twice", async () => {
     const text = scripted([reply([[1, "Hello"]]), reply([])], []);
     await expect(translateCaptions(DATA, "en", text)).rejects.toThrow("no usable en translation for the lines at 0:03, 0:06, 0:03 (asked twice)");

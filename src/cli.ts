@@ -2,6 +2,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { writeBlog } from "./blog/write_blog.js";
 import { parseTelopsFile } from "./captions/hand_telops.js";
+import { DEFAULT_CAPTION_RULES, findCaptionRules } from "./captions/caption_rules.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "./captions/make_captions.js";
 import { type CaptionStyle, parseCaptionStyle } from "./captions/style.js";
 import {
@@ -162,7 +163,8 @@ const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<vo
   }
   const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo, dataPath: outputPaths.captionsData };
   const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
-  const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style, handTelops }, tools);
+  const rules = findCaptionRules(command.rules) ?? DEFAULT_CAPTION_RULES;
+  const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style, handTelops, rules }, tools);
   console.log(`${String(edit.cues.length)} captions (${String(edit.unchanged)} kept as transcribed), ${String(edit.telops.length)} telops`);
   edit.topics.forEach((topic) => {
     console.log(`topic ${formatTimestamp(topic.start_s)} ${topic.text}`);

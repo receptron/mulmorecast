@@ -5,6 +5,7 @@ import path from "node:path";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildBurnArgs, quoteFilterPath } from "../src/captions/burn_args.js";
+import { CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { libassReady } from "./ffmpeg_ready.js";
@@ -100,7 +101,7 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
       const srt = readFileSync(paths.srtPath, "utf8");
       expect(srt).toContain("00:00:00,500 --> ");
       expect(srt).toContain("今日は晴れです");
-      expect(parseCaptionsData(readFileSync(paths.dataPath, "utf8"))).toEqual({ cues: edit.cues, telops: edit.telops, topics: edit.topics });
+      expect(parseCaptionsData(readFileSync(paths.dataPath, "utf8"))).toEqual({ cues: edit.cues, telops: edit.telops, topics: edit.topics, rules: "youtube" });
       expect(await maxLuma(paths.videoPath, 1.5, "bottom")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 1.5, "top")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 7.5, "bottom")).toBeLessThanOrEqual(BLACK_LUMA_MAX);
@@ -343,7 +344,7 @@ describe("makeCaptions topic labels", () => {
     expect(unquoteFilterPath(quoteFilterPath("/work/it's: odd\\dir/c.ass", "posix"))).toBe("/work/it's: odd\\dir/c.ass");
   });
 
-  const captionWithTopics = async (name: string, topicReply: string, style = DEFAULT_CAPTION_OPTIONS.style) => {
+  const captionWithTopics = async (name: string, topicReply: string, style = DEFAULT_CAPTION_OPTIONS.style, rules = DEFAULT_CAPTION_OPTIONS.rules) => {
     const transcriptPath = path.join(workDir, `${name}.json`);
     writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
     const prompts: string[] = [];
@@ -365,7 +366,7 @@ describe("makeCaptions topic labels", () => {
       videoPath: path.join(workDir, `${name}.mp4`),
       dataPath: path.join(workDir, `${name}.captions.json`),
     };
-    const options = { ...DEFAULT_CAPTION_OPTIONS, style, warn: (message: string) => warnings.push(message) };
+    const options = { ...DEFAULT_CAPTION_OPTIONS, style, rules, warn: (message: string) => warnings.push(message) };
     const edit = await makeCaptions("talk.mp4", transcriptPath, paths, options, builtinToolkit(run));
     return { edit, prompts, burnedAss, warnings, data: parseCaptionsData(readFileSync(paths.dataPath, "utf8")) };
   };
@@ -385,6 +386,13 @@ describe("makeCaptions topic labels", () => {
     expect(result.data.topics).toEqual([]);
     expect(result.warnings).toEqual(["no topic labels: the model returned no usable topic labels"]);
     expect(result.edit.cues.length).toBeGreaterThan(0);
+  });
+
+  it("words, saves and burns by the chosen caption rules", async () => {
+    const result = await captionWithTopics("film", "sorry", DEFAULT_CAPTION_OPTIONS.style, CAPTION_RULES.film);
+    expect(result.prompts[0]).toContain("1 秒に 4 文字");
+    expect(result.prompts[0]).toMatch(/\[1\] 0:00 （最大 \d+ 文字） /u);
+    expect(result.data.rules).toBe("film");
   });
 
   it("does not ask for labels when showTopics is false", async () => {

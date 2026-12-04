@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { ASS_SIDE_MARGIN } from "../src/captions/ass.js";
 import { DEFAULT_CAPTION_REPLY_LIMITS } from "../src/captions/caption_prompt.js";
+import { CAPTION_RULES, DEFAULT_CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildAss, CAPTION_WIDTH } from "../src/captions/subtitle_files.js";
@@ -74,7 +75,7 @@ const overlaps = (first: InkBox, second: InkBox): boolean =>
   first.left <= second.right && second.left <= first.right && first.top <= second.bottom && second.top <= first.bottom;
 
 const room = (frameWidth: number): number => frameWidth - 2 * ASS_SIDE_MARGIN;
-const fullJapaneseLine = (length: number): string => "日本のソフトウェア市場は小さかったんです".slice(0, length);
+const fullJapaneseLine = (length: number): string => Array.from("日本のソフトウェア市場は小さかったんです".repeat(2)).slice(0, length).join("");
 
 // Hiragino Sans is the default font; elsewhere libass substitutes one with other widths, so only macOS measures it.
 describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption width (libass, Hiragino Sans)", () => {
@@ -82,7 +83,19 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
     "fills most of the wide frame with a full Japanese line, and never overflows",
     async () => {
       const text = fullJapaneseLine(DEFAULT_CUE_OPTIONS.maxLineChars);
-      const ass = buildAss({ cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, DEFAULT_CUE_OPTIONS.maxLineChars);
+      const ass = buildAss({ cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES);
+      const width = await inkWidth(ass, CAPTION_WIDTH, CAPTION_HEIGHT);
+      expect(width).toBeLessThanOrEqual(room(CAPTION_WIDTH));
+      expect(width).toBeGreaterThanOrEqual(MIN_FILL * room(CAPTION_WIDTH));
+    },
+    RENDER_TIMEOUT_MS,
+  );
+
+  it(
+    "fills most of the wide frame with a full compact line at its smaller size, and never overflows",
+    async () => {
+      const text = fullJapaneseLine(CAPTION_RULES.compact.maxLineChars);
+      const ass = buildAss({ cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, CAPTION_RULES.compact);
       const width = await inkWidth(ass, CAPTION_WIDTH, CAPTION_HEIGHT);
       expect(width).toBeLessThanOrEqual(room(CAPTION_WIDTH));
       expect(width).toBeGreaterThanOrEqual(MIN_FILL * room(CAPTION_WIDTH));
@@ -96,7 +109,7 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
       const ass = buildAss(
         { cues: [{ start_s: 0, end_s: 1, text: "When Windows Mobile Met Microsoft Word, IBM and Office Head On" }], telops: [], topics: [] },
         DEFAULT_CAPTION_STYLE,
-        DEFAULT_CUE_OPTIONS.maxLineChars,
+        DEFAULT_CAPTION_RULES,
       );
       expect(await inkWidth(ass, CAPTION_WIDTH, CAPTION_HEIGHT)).toBeLessThanOrEqual(room(CAPTION_WIDTH));
     },
@@ -121,9 +134,13 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
       const longest = Math.round(DEFAULT_TOPIC_LIMITS.maxLabelChars * TOPIC_LABEL_OVERRUN);
       const telop = { start_s: 0, text: fullJapaneseLine(DEFAULT_CAPTION_REPLY_LIMITS.maxTelopChars) };
       const topic = { start_s: 0, text: fullJapaneseLine(longest) };
-      const telopBox = await inkBox(buildAss({ cues: [], telops: [telop], topics: [] }, DEFAULT_CAPTION_STYLE, 16), CAPTION_WIDTH, CAPTION_HEIGHT);
+      const telopBox = await inkBox(
+        buildAss({ cues: [], telops: [telop], topics: [] }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES),
+        CAPTION_WIDTH,
+        CAPTION_HEIGHT,
+      );
       // Past the label's fade-in, so it is drawn in full.
-      const labelAss = buildAss({ cues: [{ start_s: 0, end_s: 2, text: "" }], telops: [], topics: [topic] }, DEFAULT_CAPTION_STYLE, 16);
+      const labelAss = buildAss({ cues: [{ start_s: 0, end_s: 2, text: "" }], telops: [], topics: [topic] }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES);
       const labelBox = await inkBox(labelAss, CAPTION_WIDTH, CAPTION_HEIGHT, LABEL_SHOWN_AT_S);
       expect(labelBox.right).toBeGreaterThan(labelBox.left);
       expect(labelBox.right).toBeLessThanOrEqual(CAPTION_WIDTH - ASS_SIDE_MARGIN);

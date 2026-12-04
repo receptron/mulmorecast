@@ -10,7 +10,8 @@ import { buildBurnArgs } from "./burn_args.js";
 import { serializeCaptions } from "./captions_file.js";
 import { DEFAULT_CUES_PER_BATCH, splitIntoBatches, transcriptForBatch } from "./caption_batches.js";
 import { buildCaptionPrompt, type CaptionEdit, DEFAULT_CAPTION_REPLY_LIMITS, parseCaptionReply, spaceOutTelops } from "./caption_prompt.js";
-import { buildCues, type Cue, DEFAULT_CUE_OPTIONS } from "./cues.js";
+import { type CaptionRules, cueOptionsFor, DEFAULT_CAPTION_RULES } from "./caption_rules.js";
+import { buildCues, type Cue } from "./cues.js";
 import { mergeTelops } from "./hand_telops.js";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "./style.js";
 import { buildFrameSizeArgs, parseFrameSize } from "./frame_size.js";
@@ -32,6 +33,7 @@ export interface CaptionOptions {
   cuesPerBatch: number;
   // Telops written by hand, already on the edited video's clock.
   handTelops: readonly Telop[];
+  rules: CaptionRules;
   warn: (message: string) => void;
 }
 
@@ -39,6 +41,7 @@ export const DEFAULT_CAPTION_OPTIONS: CaptionOptions = {
   style: DEFAULT_CAPTION_STYLE,
   cuesPerBatch: DEFAULT_CUES_PER_BATCH,
   handTelops: [],
+  rules: DEFAULT_CAPTION_RULES,
   warn: console.warn,
 };
 
@@ -50,13 +53,13 @@ const readSpeechTranscript = async (transcriptPath: string): Promise<Transcript>
   return transcript;
 };
 
-const editBatch = async (batch: readonly Cue[], transcript: Transcript, text: TextModel): Promise<CaptionEdit> =>
-  parseCaptionReply(await text.ask(buildCaptionPrompt(batch, transcriptForBatch(transcript, batch))), batch);
+const editBatch = async (batch: readonly Cue[], transcript: Transcript, rules: CaptionRules, text: TextModel): Promise<CaptionEdit> =>
+  parseCaptionReply(await text.ask(buildCaptionPrompt(batch, transcriptForBatch(transcript, batch), rules)), batch, rules);
 
-const editCaptions = async (cues: readonly Cue[], transcript: Transcript, cuesPerBatch: number, text: TextModel): Promise<CaptionEdit> => {
+const editCaptions = async (cues: readonly Cue[], transcript: Transcript, options: CaptionOptions, text: TextModel): Promise<CaptionEdit> => {
   const edits: CaptionEdit[] = [];
-  for (const batch of splitIntoBatches(cues, cuesPerBatch)) {
-    edits.push(await editBatch(batch, transcript, text));
+  for (const batch of splitIntoBatches(cues, options.cuesPerBatch)) {
+    edits.push(await editBatch(batch, transcript, options.rules, text));
   }
   return {
     cues: edits.flatMap((edit) => edit.cues),
@@ -88,6 +91,7 @@ export interface BurnJob {
   telops: readonly Telop[];
   topics: readonly TopicLabel[];
   style: CaptionStyle;
+  rules: CaptionRules;
 }
 
 const withWorkDir = async (work: (workDir: string) => Promise<void>): Promise<void> => {
@@ -101,7 +105,7 @@ const withWorkDir = async (work: (workDir: string) => Promise<void>): Promise<vo
 
 const writeAss = async (job: BurnJob, telops: readonly Telop[], workDir: string): Promise<string> => {
   const assPath = path.join(workDir, "captions.ass");
-  await writeFile(assPath, buildAss({ cues: job.cues, telops, topics: job.topics }, job.style, DEFAULT_CUE_OPTIONS.maxLineChars));
+  await writeFile(assPath, buildAss({ cues: job.cues, telops, topics: job.topics }, job.style, job.rules));
   return assPath;
 };
 
@@ -141,18 +145,17 @@ export const makeCaptions = async (
   renderPages: RenderPages = renderPagesInBrowser,
 ): Promise<CaptionResult> => {
   const transcript = await readSpeechTranscript(transcriptPath);
-  const cues = buildCues(transcript);
+  const cues = buildCues(transcript, cueOptionsFor(options.rules));
   if (cues.length === 0) {
     throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
   }
-  const generated = await editCaptions(cues, transcript, options.cuesPerBatch, tools.text);
+  const generated = await editCaptions(cues, transcript, options, tools.text);
   const topics = await askTopics(transcript, options, tools.text);
   const edit = { ...generated, telops: mergeTelops(generated.telops, options.handTelops, DEFAULT_CAPTION_REPLY_LIMITS.minTelopGap_s), topics };
-  const maxLineChars = DEFAULT_CUE_OPTIONS.maxLineChars;
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
-  await writeFile(paths.srtPath, buildSrt(edit.cues, maxLineChars));
+  await writeFile(paths.srtPath, buildSrt(edit.cues, options.rules.maxLineChars));
   const data = { cues: edit.cues, telops: edit.telops, topics };
-  await writeFile(paths.dataPath, serializeCaptions(data));
-  await burnIn({ inputPath, outputPath: paths.videoPath, ...data, style: options.style }, tools.run, renderPages);
+  await writeFile(paths.dataPath, serializeCaptions({ ...data, rules: options.rules.name }));
+  await burnIn({ inputPath, outputPath: paths.videoPath, ...data, style: options.style, rules: options.rules }, tools.run, renderPages);
   return edit;
 };
