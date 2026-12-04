@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { type Command, parseCli, type TranscribeCommand, type VideoCommand } from "./cli_args.js";
+import { writeBlog } from "./blog/write_blog.js";
+import { type BlogCommand, type Command, parseCli, type TranscribeCommand, type VideoCommand } from "./cli_args.js";
 import { buildOutputPaths } from "./outputs.js";
 import { transcribe } from "./transcript/transcribe.js";
 import { editVideo } from "./video/edit_video.js";
@@ -22,7 +23,24 @@ const runTranscribe = async (command: TranscribeCommand): Promise<void> => {
   console.log(outputPath);
 };
 
-const runCommand = (command: Command): Promise<void> => (command.kind === "video" ? runVideo(command) : runTranscribe(command));
+const runBlog = async (command: BlogCommand): Promise<void> => {
+  const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
+  const { before, after, rewritten } = await writeBlog(outputPaths.transcript, outputPaths.blog);
+  const findings = (summary: typeof before): string => `${String(summary.ruleCount)} rules, ${String(summary.signalCount)} signals`;
+  console.log(rewritten ? `chaff: ${findings(before)} -> rewritten -> ${findings(after)}` : "chaff: nothing to fix");
+  console.log(outputPaths.blog);
+};
+
+const runCommand = (command: Command): Promise<void> => {
+  switch (command.kind) {
+    case "video":
+      return runVideo(command);
+    case "transcribe":
+      return runTranscribe(command);
+    case "blog":
+      return runBlog(command);
+  }
+};
 
 const main = async (argv: readonly string[]): Promise<number> => {
   const parsed = parseCli(argv);
