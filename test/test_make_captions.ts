@@ -280,7 +280,11 @@ describe("makeCaptions with broken word times", () => {
       }
       return Promise.resolve("");
     };
-    const paths = { srtPath: path.join(workDir, "squeezed.srt"), videoPath: path.join(workDir, "squeezed.mp4") };
+    const paths = {
+      srtPath: path.join(workDir, "squeezed.srt"),
+      videoPath: path.join(workDir, "squeezed.mp4"),
+      dataPath: path.join(workDir, "squeezed.captions.json"),
+    };
     const edit = await makeCaptions("talk.mp4", transcriptPath, paths, DEFAULT_CAPTION_OPTIONS, builtinToolkit(run));
     expect(prompts.join("\n")).not.toContain("ソフトも含めて");
     expect(prompts.join("\n")).not.toContain("[3]");
