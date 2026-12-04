@@ -1,0 +1,225 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { serializeEditMap } from "../src/review/edit_map.js";
+import type { ReviewSession } from "../src/review/review_server.js";
+import { listenForReview, loadReviewSession } from "../src/review/review_session.js";
+
+const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-review-test-"));
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+const VIDEO_BYTES = Buffer.from(Array.from({ length: 1000 }, (_, index) => index % 256));
+// Keep 2-4 s and 10-20 s at 25 fps: on the edited clock 0-2 s and 2-12 s.
+const MAP = {
+  frameRate: { numerator: 25, denominator: 1 },
+  frameRanges: [
+    { first: 50, last: 99 },
+    { first: 250, last: 499 },
+  ],
+};
+
+const servers: Server[] = [];
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
+});
+
+const newSession = (name: string, existingEdits?: string): ReviewSession => {
+  const dir = path.join(workDir, name);
+  mkdirSync(dir, { recursive: true });
+  const editedVideoPath = path.join(dir, "talk.edited.mp4");
+  writeFileSync(editedVideoPath, VIDEO_BYTES);
+  const editsPath = path.join(dir, "talk.edits.json");
+  if (existingEdits !== undefined) {
+    writeFileSync(editsPath, existingEdits);
+  }
+  return {
+    data: { title: "talk.edited.mp4", segments: [{ start_s: 0, end_s: 1.5, text: "</script><b>こんにちは</b>" }], telops: [], editsPath },
+    map: MAP,
+    editedVideoPath,
+    editsPath,
+    nextSteps: "Run video.",
+  };
+};
+
+const start = async (session: ReviewSession): Promise<number> => {
+  const server = await listenForReview(session, 0);
+  servers.push(server);
+  const address = server.address();
+  return address === null || typeof address === "string" ? 0 : address.port;
+};
+
+interface Reply {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: Buffer;
+}
+
+const send = async (port: number, method: string, urlPath: string, headers: Record<string, string> = {}, body?: string): Promise<Reply> =>
+  new Promise((resolve, reject) => {
+    const outgoing = httpRequest({ host: "127.0.0.1", port, method, path: urlPath, headers: { host: `127.0.0.1:${String(port)}`, ...headers } }, (incoming) => {
+      const chunks: Buffer[] = [];
+      incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
+      incoming.on("end", () => {
+        resolve({ status: incoming.statusCode ?? 0, headers: incoming.headers, body: Buffer.concat(chunks) });
+      });
+    });
+    outgoing.on("error", reject);
+    outgoing.end(body);
+  });
+
+const postEdits = async (port: number, body: unknown, headers: Record<string, string> = {}): Promise<Reply> =>
+  send(
+    port,
+    "POST",
+    "/edits",
+    { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, ...headers },
+    typeof body === "string" ? body : JSON.stringify(body),
+  );
+
+describe("review server", () => {
+  it("serves the page with its data embedded so markup in the transcript stays text", async () => {
+    const port = await start(newSession("page"));
+    const reply = await send(port, "GET", "/");
+    expect(reply.status).toBe(200);
+    const html = reply.body.toString("utf8");
+    expect(html).toContain('<script id="review-data" type="application/json">');
+    expect(html).toContain("\\u003c/script>\\u003cb>こんにちは\\u003c/b>");
+    expect(html).not.toContain("</script><b>");
+  });
+
+  it("serves the whole video, a byte range of it, and refuses a range past its end", async () => {
+    const port = await start(newSession("video"));
+    const whole = await send(port, "GET", "/video");
+    expect(whole.status).toBe(200);
+    expect(whole.body.equals(VIDEO_BYTES)).toBe(true);
+    expect(whole.headers["accept-ranges"]).toBe("bytes");
+    const part = await send(port, "GET", "/video", { range: "bytes=10-19" });
+    expect(part.status).toBe(206);
+    expect(part.headers["content-range"]).toBe("bytes 10-19/1000");
+    expect(part.body.equals(VIDEO_BYTES.subarray(10, 20))).toBe(true);
+    const past = await send(port, "GET", "/video", { range: "bytes=5000-" });
+    expect(past.status).toBe(416);
+    expect(past.headers["content-range"]).toBe("bytes */1000");
+  });
+
+  it("answers only requests addressed to itself on this machine", async () => {
+    const port = await start(newSession("host"));
+    expect((await send(port, "GET", "/", { host: `localhost:${String(port)}` })).status).toBe(200);
+    expect((await send(port, "GET", "/", { host: "evil.example" })).status).toBe(403);
+    expect((await send(port, "GET", "/", { host: `evil.example:${String(port)}` })).status).toBe(403);
+  });
+
+  it("does not know other paths", async () => {
+    const port = await start(newSession("other"));
+    expect((await send(port, "GET", "/etc/passwd")).status).toBe(404);
+    expect((await send(port, "DELETE", "/edits")).status).toBe(404);
+  });
+
+  it("adds cuts and telops to the edits file on the recording's clock, keeping what was there", async () => {
+    const session = newSession("save", '{"cuts": [{"start": "0:00", "end": "0:02", "note": "intro"}]}');
+    const port = await start(session);
+    const reply = await postEdits(port, { cuts: [{ start_s: 1, end_s: 3 }], telops: [{ at_s: 7, text: " 本題 " }] });
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.body.toString("utf8"))).toStrictEqual({ message: `1 cuts, 1 telops saved to ${session.editsPath}. Run video.` });
+    const saved: unknown = JSON.parse(readFileSync(session.editsPath, "utf8"));
+    expect(saved).toStrictEqual({
+      cuts: [
+        { start: "0:00", end: "0:02", note: "intro" },
+        { start: "0:03.00", end: "0:11.00", note: "review" },
+      ],
+      telops: [
+        Object.fromEntries([
+          ["at", "0:15.00"],
+          ["text", "本題"],
+          ["note", "review"],
+        ]),
+      ],
+    });
+  });
+
+  it.each([
+    [{ cuts: [{ start_s: 3, end_s: 1 }] }, "cuts[0] is empty"],
+    [{ cuts: [{ start_s: 20, end_s: 25 }] }, "past the end"],
+    [{ cuts: [{ start_s: "1", end_s: 2 }] }, "cuts[0] must be"],
+    [{ telops: [{ at_s: 1, text: "" }] }, "telops[0] must be"],
+    [{ telops: [{ at_s: 50, text: "x" }] }, "past the end"],
+    [{ telops: "x" }, "telops must be a list"],
+    ["not json", "JSON"],
+  ])("refuses %j without touching the edits file", async (body, message) => {
+    const session = newSession(`bad-${message.replaceAll(/\W/gu, "")}`);
+    const port = await start(session);
+    const reply = await postEdits(port, body);
+    expect(reply.status).toBe(400);
+    expect(reply.body.toString("utf8")).toContain(message);
+    expect(() => readFileSync(session.editsPath)).toThrow();
+  });
+
+  it("refuses a save from another origin or not sent as JSON", async () => {
+    const port = await start(newSession("origin"));
+    expect((await postEdits(port, { cuts: [] }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await postEdits(port, { cuts: [] }, { "content-type": "text/plain" })).status).toBe(400);
+  });
+
+  it("refuses a body too large to be from the page", async () => {
+    const port = await start(newSession("large"));
+    const reply = await postEdits(port, JSON.stringify({ telops: [{ at_s: 1, text: "x".repeat(2_000_000) }] }));
+    expect(reply.status).toBe(413);
+  });
+
+  it("will not add to an edits file that is already broken, and leaves it as it was", async () => {
+    const broken = '{"cuts": [{"start": "x", "end": "0:02"}]}';
+    const session = newSession("broken", broken);
+    const port = await start(session);
+    const reply = await postEdits(port, { telops: [{ at_s: 1, text: "x" }] });
+    expect(reply.status).toBe(409);
+    expect(readFileSync(session.editsPath, "utf8")).toBe(broken);
+  });
+});
+
+describe("loadReviewSession", () => {
+  const prepare = (name: string, files: Record<string, string>): string => {
+    const dir = path.join(workDir, name);
+    mkdirSync(dir, { recursive: true });
+    Object.entries(files).forEach(([fileName, content]) => {
+      writeFileSync(path.join(dir, fileName), content);
+    });
+    return dir;
+  };
+
+  it("reads the edited video's map, transcript and telops", async () => {
+    const transcript = { language: "ja", segments: [{ start_s: 0, end_s: 1, text: "はい", words: [] }] };
+    const dir = prepare("load", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.edited.transcript.json": JSON.stringify(transcript),
+      "talk.edited.telops.json": '[{"start_s": 1, "text": "本題"}]',
+    });
+    const session = await loadReviewSession("talk.mp4", dir);
+    expect(session.map).toStrictEqual(MAP);
+    expect(session.data.segments).toEqual([{ start_s: 0, end_s: 1, text: "はい" }]);
+    expect(session.data.telops).toEqual([{ start_s: 1, text: "本題" }]);
+    expect(session.editsPath).toBe(path.join(dir, "talk.edits.json"));
+  });
+
+  it("works without a transcript or telops", async () => {
+    const dir = prepare("bare", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
+    expect((await loadReviewSession("talk.mp4", dir)).data.segments).toEqual([]);
+  });
+
+  it("asks for video first when the edited video or its map is missing", async () => {
+    await expect(loadReviewSession("talk.mp4", prepare("novideo", {}))).rejects.toThrow('run "mulmorecast video');
+    await expect(loadReviewSession("talk.mp4", prepare("nomap", { "talk.edited.mp4": "x" }))).rejects.toThrow("this version writes it");
+  });
+});
+
+describe("listenForReview", () => {
+  it("reports a port already in use", async () => {
+    const session: ReviewSession = newSession("busy");
+    const port = await start(session);
+    await expect(listenForReview(session, port)).rejects.toThrow("EADDRINUSE");
+  });
+});

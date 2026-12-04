@@ -1,0 +1,168 @@
+import { createReadStream } from "node:fs";
+import { readFile, stat, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { appendToEditsJson } from "./append_edits.js";
+import { parseByteRange } from "./byte_range.js";
+import type { EditMap } from "./edit_map.js";
+import { buildReviewPage, type ReviewData } from "./review_page.js";
+import { parseReviewRequest } from "./review_request.js";
+
+export interface ReviewSession {
+  data: ReviewData;
+  map: EditMap;
+  editedVideoPath: string;
+  editsPath: string;
+  // What to run after saving, shown on the page.
+  nextSteps: string;
+}
+
+// Enough for thousands of cuts and telops; a larger body is not something the page sends.
+const MAX_BODY_BYTES = 1_000_000;
+const REVIEW_NOTE = "review";
+const HTTP_OK = 200;
+const HTTP_PARTIAL = 206;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
+const HTTP_TOO_LARGE = 413;
+const HTTP_UNSATISFIABLE = 416;
+const HTTP_SERVER_ERROR = 500;
+
+class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const sendJson = (response: ServerResponse, status: number, body: unknown): void => {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  response.end(JSON.stringify(body));
+};
+
+const readBody = async (request: IncomingMessage): Promise<string> => {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) {
+      throw new RequestError(HTTP_TOO_LARGE, "request too large");
+    }
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+};
+
+const readExisting = async (filePath: string): Promise<string | undefined> => {
+  try {
+    return await readFile(filePath, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+};
+
+// A failure of `work` is answered with `status` and its message, since it is about what was sent or found.
+const failingWith = <Result>(status: number, work: () => Result): Result => {
+  try {
+    return work();
+  } catch (error) {
+    throw new RequestError(status, error instanceof Error ? error.message : String(error));
+  }
+};
+
+const saveEdits = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+    throw new RequestError(HTTP_BAD_REQUEST, "expected application/json");
+  }
+  const body = await readBody(request);
+  const additions = failingWith(HTTP_BAD_REQUEST, () => parseReviewRequest(body, session.map));
+  const existing = await readExisting(session.editsPath);
+  const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(existing, additions, REVIEW_NOTE));
+  await writeFile(session.editsPath, merged);
+  const counts = `${String(additions.cuts.length)} cuts, ${String(additions.telops.length)} telops`;
+  sendJson(response, HTTP_OK, { message: `${counts} saved to ${session.editsPath}. ${session.nextSteps}` });
+};
+
+const serveVideo = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  const { size } = await stat(session.editedVideoPath);
+  const range = parseByteRange(request.headers.range, size);
+  if (range === "unsatisfiable") {
+    response.writeHead(HTTP_UNSATISFIABLE, { "Content-Range": `bytes */${String(size)}` });
+    response.end();
+    return;
+  }
+  const { start, end } = range ?? { start: 0, end: size - 1 };
+  const headers = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Length": String(end - start + 1) };
+  response.writeHead(
+    range === undefined ? HTTP_OK : HTTP_PARTIAL,
+    range === undefined ? headers : { ...headers, "Content-Range": `bytes ${String(start)}-${String(end)}/${String(size)}` },
+  );
+  if (request.method === "HEAD" || size === 0) {
+    response.end();
+    return;
+  }
+  createReadStream(session.editedVideoPath, { start, end }).pipe(response);
+};
+
+// Only this machine, by this server's own name: a page elsewhere cannot reach it, even through a rebound DNS name.
+const isOwnHost = (request: IncomingMessage, server: Server): boolean => {
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    return false;
+  }
+  const { port }: AddressInfo = address;
+  return [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`].includes(request.headers.host ?? "");
+};
+
+const isOwnOrigin = (request: IncomingMessage): boolean => {
+  const origin = request.headers.origin;
+  return origin === undefined || origin === `http://${request.headers.host ?? ""}`;
+};
+
+const route = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  const path = new URL(request.url ?? "/", "http://localhost").pathname;
+  if ((request.method === "GET" || request.method === "HEAD") && path === "/") {
+    response.writeHead(HTTP_OK, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    response.end(request.method === "HEAD" ? undefined : buildReviewPage(session.data));
+    return;
+  }
+  if ((request.method === "GET" || request.method === "HEAD") && path === "/video") {
+    await serveVideo(session, request, response);
+    return;
+  }
+  if (request.method === "POST" && path === "/edits") {
+    if (!isOwnOrigin(request)) {
+      throw new RequestError(HTTP_FORBIDDEN, "cross-origin request refused");
+    }
+    await saveEdits(session, request, response);
+    return;
+  }
+  throw new RequestError(HTTP_NOT_FOUND, "not found");
+};
+
+export const createReviewServer = (session: ReviewSession): Server => {
+  const server: Server = createServer((request, response) => {
+    if (!isOwnHost(request, server)) {
+      sendJson(response, HTTP_FORBIDDEN, { error: "unexpected Host" });
+      return;
+    }
+    route(session, request, response).catch((error: unknown) => {
+      const status = error instanceof RequestError ? error.status : HTTP_SERVER_ERROR;
+      const message = error instanceof Error ? error.message : String(error);
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
+      sendJson(response, status, { error: message });
+    });
+  });
+  return server;
+};

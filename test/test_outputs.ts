@@ -15,6 +15,7 @@ describe("buildOutputPaths", () => {
       captionedVideo: path.join("out", "talk.captioned.mp4"),
       edits: path.join("out", "talk.edits.json"),
       telops: path.join("out", "talk.telops.json"),
+      editMap: path.join("out", "talk.map.json"),
     });
   });
 

@@ -1,4 +1,5 @@
 import { type FrameRange, type FrameRate, toFrameIndex } from "../video/frame_grid.js";
+import type { TimeRange } from "../video/plan_cuts.js";
 import { joinWords } from "./join_words.js";
 import type { Transcript, TranscriptSegment, TranscriptWord } from "./transcript.js";
 
@@ -54,17 +55,48 @@ const remapSegment = (segment: TranscriptSegment, pieces: readonly KeptPiece[]):
 
 const frameCount = (range: FrameRange): number => range.last - range.first + 1;
 
+interface EditedPiece {
+  range: FrameRange;
+  editedFirst: number;
+}
+
+const toEditedPieces = (ranges: readonly FrameRange[]): EditedPiece[] =>
+  ranges.reduce<{ pieces: EditedPiece[]; next: number }>(
+    (state, range) => ({ pieces: [...state.pieces, { range, editedFirst: state.next }], next: state.next + frameCount(range) }),
+    { pieces: [], next: 0 },
+  ).pieces;
+
 // A moment of the source on the edited video's clock; undefined when its frame was cut. It is snapped to a frame
 // the same way the cuts are, so a moment written at a cut's end lands on the first kept frame instead of just before it.
 export const toEditedTime = (time_s: number, ranges: readonly FrameRange[], frameRate: FrameRate): number | undefined => {
   const frame = toFrameIndex(time_s, frameRate);
-  const index = ranges.findIndex((range) => frame >= range.first && frame <= range.last);
-  const range = ranges.at(index);
-  if (index < 0 || range === undefined) {
+  const piece = toEditedPieces(ranges).find((candidate) => frame >= candidate.range.first && frame <= candidate.range.last);
+  return piece === undefined ? undefined : ((piece.editedFirst + frame - piece.range.first) * frameRate.denominator) / frameRate.numerator;
+};
+
+// The source frame shown as the edited video's frame; undefined past its end.
+const toSourceFrame = (editedFrame: number, ranges: readonly FrameRange[]): number | undefined => {
+  const piece = toEditedPieces(ranges).find(
+    (candidate) => editedFrame >= candidate.editedFirst && editedFrame < candidate.editedFirst + frameCount(candidate.range),
+  );
+  return piece === undefined ? undefined : piece.range.first + editedFrame - piece.editedFirst;
+};
+
+// A stretch of the edited video, as the source time range holding exactly its frames (and any already cut between them).
+export const toSourceSpan = (start_s: number, end_s: number, ranges: readonly FrameRange[], frameRate: FrameRate): TimeRange | undefined => {
+  const firstFrame = toSourceFrame(toFrameIndex(start_s, frameRate), ranges);
+  const lastFrame = toSourceFrame(toFrameIndex(end_s, frameRate) - 1, ranges);
+  if (firstFrame === undefined || lastFrame === undefined || lastFrame < firstFrame) {
     return undefined;
   }
-  const framesBefore = ranges.slice(0, index).reduce((sum, earlier) => sum + frameCount(earlier), 0);
-  return ((framesBefore + frame - range.first) * frameRate.denominator) / frameRate.numerator;
+  const frame_s = frameRate.denominator / frameRate.numerator;
+  return { start_s: firstFrame * frame_s, end_s: (lastFrame + 1) * frame_s };
+};
+
+// A moment of the edited video on the source's clock; undefined past its end.
+export const toSourceTime = (time_s: number, ranges: readonly FrameRange[], frameRate: FrameRate): number | undefined => {
+  const frame = toSourceFrame(toFrameIndex(time_s, frameRate), ranges);
+  return frame === undefined ? undefined : (frame * frameRate.denominator) / frameRate.numerator;
 };
 
 // Moves a transcript of the source onto the edited video's clock, dropping what was cut.
