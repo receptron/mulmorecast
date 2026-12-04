@@ -1,6 +1,6 @@
 # CLAUDE.md — mulmorecast
 
-Upload one video and get four outputs: an edited video, a podcast, a thumbnail, and a blog post.
+Upload one video and get its outputs: an edited video, captions (an SRT and a captioned video), a podcast, a thumbnail, and a blog post.
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
 ## Gate (run in this order, judge each by its own exit code — never through a pipe)
@@ -22,6 +22,14 @@ yarn format && yarn lint && yarn build && yarn typecheck && yarn test
 
 - Every rule in `eslint.config.mjs` is an error; inline `eslint-disable` is turned off. Never weaken a rule or widen an ignore to get green — a rule that is wrong for this repo is an issue.
 - After fixing a grandfathered violation, run `npx ever-better prune`. Never re-run `freeze`.
+
+## Documentation
+
+- `README.md` is English and `README.ja.md` is its Japanese counterpart, with the same structure; each links to the other at the top.
+- The mechanism and the settings live in `docs/` (English: `how-it-works.md`, `configuration.md`, `outputs.md`) and `docs/ja/` (the same pages in Japanese). The READMEs stay the entry point and link into them.
+- Any change to a command, an option, an output file or a JSON field updates `README.md`, `README.ja.md`, and the matching `docs/` and `docs/ja/` pages in the same PR.
+- Field defaults are copied from the code (`DEFAULT_*` constants and parsers), never from memory; a default changed in code is changed in all four places.
+- Japanese pages use no English concept words mid-sentence; only typable strings (commands, identifiers, file names, field names) stay in English.
 
 ## Generated files — do not hand-edit
 

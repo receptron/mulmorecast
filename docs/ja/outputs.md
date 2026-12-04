@@ -1,0 +1,37 @@
+# 出力ファイル
+
+[English](../outputs.md) · [README](../../README.ja.md)
+
+すべてのファイルは `[output-dir]`（既定は `./output`）に入り、入力した動画の名前 `<name>` に接尾辞を付けた名前になります。そのため、編集後の動画 `talk.edited.mp4` を渡したコマンドは `talk.edited.*` を書きます。
+
+収録が `talk.mp4` のとき:
+
+| ファイル                      | 書くコマンド                                      | 読むコマンド                                                              |
+| ----------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
+| `talk.transcript.json`        | `transcribe`。`check --fill` が直します           | `video`（言いよどみのカット）、`check`。`talk.mp4` を渡したコマンド       |
+| `talk.edits.json`             | 自分、または `review`（追記）                     | `video`                                                                   |
+| `talk.edited.mp4`             | `video`                                           | `review`、およびこれを渡したすべてのコマンド                              |
+| `talk.edited.transcript.json` | `video`（文字起こしがあるとき）                   | 編集後の動画を渡した `captions`、`thumbnail`、`podcast`、`blog`、`review` |
+| `talk.edited.telops.json`     | `video`（必ず書きます。手のテロップがなければ空） | `captions`、`review`                                                      |
+| `talk.edited.map.json`        | `video`（書き出しが成功した後）                   | `review`                                                                  |
+| `talk.edited.srt`             | `captions`                                        | YouTube の字幕として登録します                                            |
+| `talk.edited.captioned.mp4`   | `captions`                                        | —                                                                         |
+| `talk.edited.thumbnail.jpg`   | `thumbnail`                                       | —                                                                         |
+| `talk.edited.podcast.mp3`     | `podcast`                                         | —                                                                         |
+| `talk.edited.blog.md`         | `blog`                                            | —                                                                         |
+
+どのコマンドも、渡された動画の `<name>.transcript.json` を読みます。編集後の動画なら、`video` が書いた、すでに編集後の時刻になっているものです。
+
+## 形式
+
+**文字起こし**（`*.transcript.json`）: 区切りと単語、時刻は秒。
+
+```json
+{ "language": "ja", "segments": [{ "start_s": 0, "end_s": 4.04, "text": "…", "words": [{ "start_s": 0, "end_s": 0.12, "text": "…", "probability": 0.95 }] }] }
+```
+
+**テロップ**（`*.edited.telops.json`）: 編集後の時刻での手のテロップ。`{ "start_s", "text" }` の一覧です。表示する長さは字幕の見た目の `telopDuration_s` です。
+
+**対応表**（`*.edited.map.json`）: `{ "frameRate": { "numerator", "denominator" }, "frameRanges": [{ "first", "last" }, …] }`。編集後の動画が持つ収録のコマを順に並べたものです。`review` はこれを使って、編集後の動画の瞬間を収録の時刻に戻します。
+
+**手での編集**（`*.edits.json`）: [設定](configuration.md#手での編集-nameeditsjson)を参照してください。

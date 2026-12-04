@@ -1,0 +1,37 @@
+# Output files
+
+[日本語](ja/outputs.md) · [README](../README.md)
+
+Every file goes into `[output-dir]` (default `./output`) and is named after the input video: `<name>` plus a suffix. Commands given the edited video `talk.edited.mp4` therefore write `talk.edited.*`.
+
+For a recording `talk.mp4`:
+
+| File                          | Written by                                            | Read by                                                                     |
+| ----------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| `talk.transcript.json`        | `transcribe`; `check --fill` repairs it               | `video` (filler cuts), `check`; any command given `talk.mp4`                |
+| `talk.edits.json`             | you, or `review` (appends)                            | `video`                                                                     |
+| `talk.edited.mp4`             | `video`                                               | `review`, and every command you give it to                                  |
+| `talk.edited.transcript.json` | `video` (when the transcript exists)                  | `captions`, `thumbnail`, `podcast`, `blog`, `review` given the edited video |
+| `talk.edited.telops.json`     | `video` (always; empty when there are no hand telops) | `captions`, `review`                                                        |
+| `talk.edited.map.json`        | `video`, after a successful render                    | `review`                                                                    |
+| `talk.edited.srt`             | `captions`                                            | upload as YouTube's caption track                                           |
+| `talk.edited.captioned.mp4`   | `captions`                                            | —                                                                           |
+| `talk.edited.thumbnail.jpg`   | `thumbnail`                                           | —                                                                           |
+| `talk.edited.podcast.mp3`     | `podcast`                                             | —                                                                           |
+| `talk.edited.blog.md`         | `blog`                                                | —                                                                           |
+
+Every command reads `<name>.transcript.json` of the video it is given: for the edited video that is the one `video` wrote, already on the edited clock.
+
+## Formats
+
+**Transcript** (`*.transcript.json`): segments and words with times in seconds.
+
+```json
+{ "language": "ja", "segments": [{ "start_s": 0, "end_s": 4.04, "text": "…", "words": [{ "start_s": 0, "end_s": 0.12, "text": "…", "probability": 0.95 }] }] }
+```
+
+**Telops** (`*.edited.telops.json`): hand telops on the edited clock, as a list of `{ "start_s", "text" }`; how long each stays is `telopDuration_s` of the caption style.
+
+**Edit map** (`*.edited.map.json`): `{ "frameRate": { "numerator", "denominator" }, "frameRanges": [{ "first", "last" }, …] }`, the recording's frames the edited video holds, in order. `review` uses it to turn a moment of the edited video back into the recording's time.
+
+**Hand edits** (`*.edits.json`): see [Configuration](configuration.md#hand-edits-nameeditsjson).

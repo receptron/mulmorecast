@@ -1,0 +1,145 @@
+# mulmorecast
+
+[English](README.md)
+
+収録したトークやインタビューの動画を一本渡すと、次のものを作ります。
+
+| 出力           | できるもの                                                                 |
+| -------------- | -------------------------------------------------------------------------- |
+| 動画           | 無音、聞き取れないほど小さい部分、言いよどみ、手で指定した部分を切った動画 |
+| 字幕           | SRT の字幕ファイルと、字幕とテロップを焼き込んだ動画                       |
+| ポッドキャスト | 音声だけの番組。チャプター、ジングル、音量の調整つき                       |
+| サムネイル     | 話し手がよく写ったコマにキャッチコピーを載せた画像                         |
+| ブログ         | 文字起こしから書いた記事。YouTube のチャプター一覧つき                     |
+
+文字起こし（手元の Whisper）、カット、顔の検出、書き出しはすべてこのマシンの上で動きます。文章を作るモデル（既定は Claude Code）に送るのは文字起こしだけで、映像のコマは外に出ません。
+
+設計メモ: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
+
+## ドキュメント
+
+- [仕組み](docs/ja/how-it-works.md): 各工程が何をしているか、なぜそうしているか
+- [設定](docs/ja/configuration.md): すべての JSON ファイル（手での編集、字幕とサムネイルの見た目、モデルの選択）の項目と既定値
+- [出力ファイル](docs/ja/outputs.md): 各コマンドが書くファイルと、それを読むコマンド
+
+## 必要なもの
+
+- Node.js 24 以上
+- ffmpeg / ffprobe **7.0 以上**が `PATH` にあること。libass 入りでビルドされたもの（`captions` と `thumbnail` が `ass` フィルタを使います）
+- `blog`、`podcast`、`captions`、`thumbnail` を既定の文章モデルで使うとき: Claude Code（`claude` が `PATH` にあり、ログイン済み）
+- `transcribe` と `check --fill` を既定の文字起こしで使うとき: [openai-whisper](https://github.com/openai/whisper) の `whisper` コマンドが `PATH` にあること（例: `pipx install openai-whisper`）。モデルは初回に取得されます。Windows では pip か pipx で入れてください（`whisper.exe` ができます）。`.cmd` の包み込みは起動しません
+- `captions` で `"telopRenderer": "html"` を使うとき: Playwright の画面なし Chromium（`npx playwright-core install chromium-headless-shell`）
+
+## すぐに使う
+
+```bash
+yarn install
+yarn build
+
+node lib/cli.js transcribe talk.mp4                 # output/talk.transcript.json
+node lib/cli.js video talk.mp4                      # output/talk.edited.mp4（とその文字起こし、テロップ、対応表）
+node lib/cli.js captions output/talk.edited.mp4     # output/talk.edited.srt と talk.edited.captioned.mp4
+node lib/cli.js thumbnail output/talk.edited.mp4    # output/talk.edited.thumbnail.jpg
+node lib/cli.js podcast output/talk.edited.mp4      # output/talk.edited.podcast.mp3
+node lib/cli.js blog output/talk.edited.mp4         # output/talk.edited.blog.md
+```
+
+`transcribe` と `video` は元の収録に対して実行し、ほかのコマンドには**編集後の**動画を渡してください。そうすると時刻が編集後の動画と合います。
+
+編集を手で直すときは、確認ページを開いて、見ながらカットとテロップを指定し、もう一度書き出します。
+
+```bash
+node lib/cli.js review talk.mp4                     # http://127.0.0.1:4321/ 保存先は output/talk.edits.json
+node lib/cli.js video talk.mp4
+node lib/cli.js captions output/talk.edited.mp4
+```
+
+どのコマンドも、入力の後ろに `[output-dir]`（既定は `./output`）と `--config <file>` を取れます（[モデルとプラグイン](docs/ja/configuration.md#モデルとプラグイン-mulmorecastconfigjson)を参照）。
+
+## コマンド
+
+### transcribe
+
+```bash
+node lib/cli.js transcribe <input-video> [output-dir] [--model turbo] [--language ja] [--initial-prompt <text>]
+```
+
+このマシンの上で単語ごとの時刻つきで文字起こしし、`<name>.transcript.json` に書きます。Whisper が飛ばした部分は音量から見つけて、もう一度文字起こしします。日本語では、既定の指示文のおかげで言いよどみが文字起こしに残り、`video` がそれを切れます。`--initial-prompt ""` でこれを止められます。
+
+### check
+
+```bash
+node lib/cli.js check <input-video> [output-dir] [--fill] [transcribe のオプション]
+```
+
+文字起こしから抜けている発話を報告し、残っている間は終了コード 1 を返します。`--fill` を付けると、抜けた部分だけを文字起こしして書き戻します。
+
+### video
+
+```bash
+node lib/cli.js video <input-video> [output-dir] [--margin-db <dB>] [--min-cut <seconds>]
+```
+
+`<name>.edited.mp4` を書きます。無音と小さすぎる部分を切り、文字起こしがあれば言いよどみを切り、`<name>.edits.json` があればそのカットとテロップを反映し、音量をそろえます。いくつ切っても口の動きと声はずれません。
+
+| オプション    | 既定値 | 意味                                                                           |
+| ------------- | ------ | ------------------------------------------------------------------------------ |
+| `--margin-db` | 25     | 話し声の大きさから何 dB 下を「小さすぎる」とみなすか。上げると切る量が減ります |
+| `--min-cut`   | 0.4    | 切る対象にする静かな部分の最短の長さ（秒）                                     |
+
+手での編集は**元の収録の時刻**で書きます。自動のカットが変わっても位置がずれません（詳しくは[手での編集](docs/ja/configuration.md#手での編集-nameeditsjson)）。
+
+```json
+{
+  "cuts": [{ "start": "0:00", "end": "2:02", "note": "あいさつの前" }],
+  "telops": [{ "at": "5:10", "text": "ゲスト登場" }]
+}
+```
+
+### review
+
+```bash
+node lib/cli.js review <input-video> [output-dir] [--port <port>]
+```
+
+`video` と同じ入力を渡します。このマシンからだけ開けるページ（既定のポートは 4321）で、編集後の動画を文字起こしと並べて再生します。✂ でその行を切る、ある位置から別の位置までを切る、再生位置にテロップを足す、ができます。保存すると `<name>.edits.json` に追記されます。反映するには `video` と `captions` をもう一度実行します。
+
+### captions
+
+```bash
+node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>]
+```
+
+`<name>.srt` と `<name>.captioned.mp4` を書きます。文章モデルが字幕を整え、誰が話しているかを判定し（字幕は話し手ごとに色が変わります）、テロップを選びます。手で書いたテロップも加わります。`--style` でフォント、文字の大きさ、色、テロップの見た目を変えられます。テレビ番組風の HTML の帯（`"telopRenderer": "html"`）も選べます。[字幕の見た目](docs/ja/configuration.md#字幕の見た目-captions---style)を参照してください。
+
+### thumbnail
+
+```bash
+node lib/cli.js thumbnail <edited-video> [output-dir] [--style <style.json>]
+```
+
+1280x720 の `<name>.thumbnail.jpg` を書きます。文章モデルがキャッチコピーとそれが話された時刻を選び、その付近のコマをこのマシンの上で、話し手の顔、くっきりさ、動きの少なさで採点します。[サムネイルの見た目](docs/ja/configuration.md#サムネイルの見た目-thumbnail---style)を参照してください。
+
+### podcast
+
+```bash
+node lib/cli.js podcast <edited-video> [output-dir]
+```
+
+`<name>.podcast.mp3` を書きます。文章モデルが選んだ題名とチャプター、`assets/podcast/` の譜面から [jinglescript](https://www.npmjs.com/package/jinglescript) が作るオープニング、チャプターの合図音、エンディング、それに ID3 のチャプター情報が入ります。
+
+### blog
+
+```bash
+node lib/cli.js blog <edited-video> [output-dir]
+```
+
+`<name>.blog.md` を書きます。YouTube がチャプターとして読める `## チャプター` の一覧つきの記事で、[chaff](https://www.npmjs.com/package/chaffjs) が点検し、指摘があれば一度だけ書き直します。
+
+## 開発
+
+```bash
+yarn format && yarn lint && yarn build && yarn typecheck && yarn test
+```
+
+リントの違反数は減る方向にしか動かない上限で管理しています（ever-better）。`QUALITY.md` を参照してください。これらの文書を最新に保つ決まりは `CLAUDE.md` にあります。
