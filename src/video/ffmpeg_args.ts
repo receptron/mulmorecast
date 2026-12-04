@@ -1,3 +1,6 @@
+import type { FrameRate } from "./frame_grid.js";
+import { buildAlignedAudioFilters, type RenderTimeline } from "./render_filter.js";
+
 const ANALYSIS_SAMPLE_RATE_HZ = 16_000;
 
 export const buildProbeArgs = (inputPath: string): string[] => [
@@ -10,10 +13,10 @@ export const buildProbeArgs = (inputPath: string): string[] => [
   inputPath,
 ];
 
-export const buildLoudnessArgs = (inputPath: string, window_s: number): string[] => {
+export const buildLoudnessArgs = (inputPath: string, window_s: number, timeline: RenderTimeline): string[] => {
   const samplesPerWindow = Math.max(1, Math.round(ANALYSIS_SAMPLE_RATE_HZ * window_s));
   const filters = [
-    `aresample=${ANALYSIS_SAMPLE_RATE_HZ}`,
+    ...buildAlignedAudioFilters(ANALYSIS_SAMPLE_RATE_HZ, timeline),
     "aformat=channel_layouts=mono",
     `asetnsamples=n=${samplesPerWindow}:p=0`,
     "astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none",
@@ -24,10 +27,11 @@ export const buildLoudnessArgs = (inputPath: string, window_s: number): string[]
 
 // `-/filter_complex <file>` (ffmpeg 7+) reads the graph from a file: hundreds of ranges overflow a
 // Windows command line. `-shortest` stops at the last video frame when the audio track runs longer and
-// the container does not say by how much (Matroska has no per-stream duration).
-export const buildRenderArgs = (inputPath: string, filterScriptPath: string, outputPath: string): string[] => [
+// the container does not say by how much (Matroska has no per-stream duration). `-r` gives the last frame
+// a duration again after setpts renumbers it; without one the mp4 edit list hides that frame.
+export const buildRenderArgs = (inputPath: string, filterScriptPath: string, outputPath: string, frameRate: FrameRate): string[] => [
   ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath],
-  ...["-/filter_complex", filterScriptPath, "-map", "[v]", "-map", "[a]", "-shortest"],
+  ...["-/filter_complex", filterScriptPath, "-map", "[v]", "-map", "[a]", "-r", `${frameRate.numerator}/${frameRate.denominator}`, "-shortest"],
   ...["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"],
   outputPath,
 ];

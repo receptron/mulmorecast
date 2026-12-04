@@ -3,11 +3,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { runCommand } from "../src/run_command.js";
-import { editVideo } from "../src/video/edit_video.js";
+import { editVideo, type EditVideoResult } from "../src/video/edit_video.js";
+import { toFrameRanges } from "../src/video/frame_grid.js";
+import { DEFAULT_CUT_OPTIONS, totalDuration_s } from "../src/video/plan_cuts.js";
 
 const MIN_FFMPEG_MAJOR = 7;
 const FRAME_S = 0.04;
 const AAC_FRAME_S = 1024 / 48_000;
+const DURATION_EPSILON_S = 0.002;
 const FLASH_AT_S = 3;
 const E2E_TIMEOUT_MS = 120_000;
 
@@ -41,9 +44,26 @@ const firstMetadataValue = async (filePath: string, streamArgs: readonly string[
   return Number(line?.slice(key.length + 1) ?? Number.NaN);
 };
 
+const encode = (inputs: readonly string[], outputPath: string, extraArgs: readonly string[] = []): Promise<string> =>
+  ffmpeg([...inputs.flatMap((input) => ["-f", "lavfi", "-i", input]), ...extraArgs, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", outputPath]);
+
+const keptFrameCount = (result: EditVideoResult): number =>
+  toFrameRanges(result.plan.keep, result.timeline.frameRate).reduce((count, range) => count + range.last - range.first + 1, 0);
+
+// Every planned frame must be in the file, and the audio must end with the video (AAC rounds up to whole
+// 1024-sample packets).
+const expectRenderMatchesPlan = async (outputPath: string, result: EditVideoResult): Promise<void> => {
+  const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+  expect(Math.abs(video_s - keptFrameCount(result) * FRAME_S)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+  expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+};
+
 const LATE_AUDIO_VIDEO = "color=c=black:s=160x90:r=25:d=6,drawbox=enable='between(t,3,3.2)':x=0:y=0:w=160:h=90:color=white:t=fill";
 // A steady 440 Hz tone keeps every part audible, so nothing is cut; the 2 kHz beep marks the flash.
 const LATE_AUDIO_SOUND = "aevalsrc=0.3*sin(2*PI*440*t)+between(t\\,2.5\\,2.7)*0.5*sin(2*PI*2000*t):s=48000:d=5.5";
+const AUDIO_OFFSET_S = 0.5;
+// The head with no audio yet is silence, so it is cut down to the lead-in kept before speech.
+const FLASH_AFTER_CUT_S = FLASH_AT_S - AUDIO_OFFSET_S + DEFAULT_CUT_OPTIONS.speechLeadIn_s;
 
 describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
   it.each(["mp4", "mkv"])(
@@ -85,8 +105,9 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
       const outputPath = path.join(workDir, "late-audio.out.mp4");
       await ffmpeg(["-f", "lavfi", "-i", LATE_AUDIO_VIDEO, "-c:v", "libx264", "-pix_fmt", "yuv420p", videoPath]);
       await ffmpeg(["-f", "lavfi", "-i", LATE_AUDIO_SOUND, "-c:a", "aac", audioPath]);
-      await ffmpeg(["-i", videoPath, "-itsoffset", "0.5", "-i", audioPath, "-map", "0:v", "-map", "1:a", "-c", "copy", inputPath]);
-      await editVideo(inputPath, outputPath);
+      await ffmpeg(["-i", videoPath, "-itsoffset", String(AUDIO_OFFSET_S), "-i", audioPath, "-map", "0:v", "-map", "1:a", "-c", "copy", inputPath]);
+      const result = await editVideo(inputPath, outputPath);
+      await expectRenderMatchesPlan(outputPath, result);
       const flash_s = await firstMetadataValue(
         outputPath,
         ["-an", "-vf", "blackdetect=d=0.1:pix_th=0.5,metadata=mode=print:key=lavfi.black_end:file=-"],
@@ -97,8 +118,47 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
         ["-vn", "-af", "highpass=f=1500,highpass=f=1500,silencedetect=n=-30dB:d=0.5,ametadata=mode=print:key=lavfi.silence_end:file=-"],
         "lavfi.silence_end",
       );
-      expect(flash_s).toBeCloseTo(FLASH_AT_S, 1);
+      expect(flash_s).toBeCloseTo(FLASH_AFTER_CUT_S, 1);
       expect(Math.abs(beep_s - flash_s)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps every frame when both tracks start later than zero",
+    async () => {
+      const sourcePath = path.join(workDir, "zero-start.mp4");
+      const inputPath = path.join(workDir, "late-start.mkv");
+      const outputPath = path.join(workDir, "late-start.out.mp4");
+      await encode(["testsrc2=s=160x90:r=25:d=6", "sine=f=440:r=48000:d=6"], sourcePath);
+      await ffmpeg(["-itsoffset", "1", "-i", sourcePath, "-c", "copy", inputPath]);
+      const result = await editVideo(inputPath, outputPath);
+      expect(totalDuration_s(result.plan.keep)).toBeCloseTo(6, 1);
+      await expectRenderMatchesPlan(outputPath, result);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "treats missing audio at the end as silence and cuts it",
+    async () => {
+      const inputPath = path.join(workDir, "short-audio.mkv");
+      const outputPath = path.join(workDir, "short-audio.out.mp4");
+      await encode(["testsrc2=s=160x90:r=25:d=2", "sine=f=440:r=48000:d=1"], inputPath);
+      const result = await editVideo(inputPath, outputPath);
+      expect(totalDuration_s(result.plan.keep)).toBeLessThan(2);
+      await expectRenderMatchesPlan(outputPath, result);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps the audio of the last frame when the length is not a whole number of frames",
+    async () => {
+      const inputPath = path.join(workDir, "partial-frame.mp4");
+      const outputPath = path.join(workDir, "partial-frame.out.mp4");
+      await encode(["testsrc2=s=160x90:r=25:d=1.03", "sine=f=440:r=48000:d=1.03"], inputPath);
+      await expectRenderMatchesPlan(outputPath, await editVideo(inputPath, outputPath));
     },
     E2E_TIMEOUT_MS,
   );

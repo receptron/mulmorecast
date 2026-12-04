@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildFilterScript, buildSelectExpression } from "../src/video/render_filter.js";
+import { buildAlignedAudioFilters, buildFilterScript, buildSelectExpression } from "../src/video/render_filter.js";
 
 const PAL = { numerator: 25, denominator: 1 };
-const AT_ZERO = { frameRate: PAL, videoStart_s: 0 };
+const AT_ZERO = { frameRate: PAL, videoStart_s: 0, videoDuration_s: 6 };
 
 describe("buildSelectExpression", () => {
   it("joins inclusive frame ranges with +", () => {
@@ -15,6 +15,20 @@ describe("buildSelectExpression", () => {
   });
 });
 
+describe("buildAlignedAudioFilters", () => {
+  it("starts audio at the first video frame, pads it to the video's length and restarts the clock", () => {
+    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.5, videoDuration_s: 4.2 })).toEqual([
+      "aresample=16000:async=1:first_pts=24000",
+      "apad=whole_dur=4.2",
+      "asetpts=N/SR/TB",
+    ]);
+  });
+
+  it("keeps a negative video start time as a negative first sample", () => {
+    expect(buildAlignedAudioFilters(48_000, { frameRate: PAL, videoStart_s: -0.5, videoDuration_s: 1 })[0]).toBe("aresample=48000:async=1:first_pts=-24000");
+  });
+});
+
 describe("buildFilterScript", () => {
   const script = buildFilterScript([{ first: 25, last: 49 }], AT_ZERO);
 
@@ -23,17 +37,13 @@ describe("buildFilterScript", () => {
     expect(script).toContain("aselect='between(n,25,49)',asetpts=N/SR/TB");
   });
 
-  it("cuts audio into frames exactly one video frame long first", () => {
-    expect(script).toContain("[0:a:0]aresample=48000:async=1:first_pts=0,asetnsamples=n=1920:p=0,aselect=");
-  });
-
-  it("pads or trims audio so its first sample sits at the first video frame", () => {
-    expect(buildFilterScript([{ first: 0, last: 1 }], { frameRate: PAL, videoStart_s: 1.5 })).toContain("aresample=48000:async=1:first_pts=72000,");
+  it("aligns audio to the video, then cuts it into frames one video frame long, padding the last", () => {
+    expect(script).toContain("[0:a:0]aresample=48000:async=1:first_pts=0,apad=whole_dur=6,asetpts=N/SR/TB,asetnsamples=n=1920:p=1,aselect=");
   });
 
   it("raises the selection rate when the frame rate needs it", () => {
-    expect(buildFilterScript([{ first: 0, last: 1 }], { frameRate: { numerator: 30000, denominator: 1001 }, videoStart_s: 0 })).toContain(
-      "aresample=60000:async=1:first_pts=0,asetnsamples=n=2002:p=0",
+    expect(buildFilterScript([{ first: 0, last: 1 }], { frameRate: { numerator: 30000, denominator: 1001 }, videoStart_s: 0, videoDuration_s: 6 })).toContain(
+      "asetnsamples=n=2002:p=1",
     );
   });
 

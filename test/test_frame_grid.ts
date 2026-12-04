@@ -58,12 +58,8 @@ describe("toFrameRanges", () => {
     expect(toFrameRanges([], PAL)).toEqual([]);
   });
 
-  it("counts frames from the video stream's start time", () => {
-    expect(toFrameRanges([{ start_s: 1.5, end_s: 2.5 }], PAL, 0.5)).toEqual([{ first: 25, last: 49 }]);
-  });
-
   it("clamps a range that starts before the first video frame", () => {
-    expect(toFrameRanges([{ start_s: 0, end_s: 1.5 }], PAL, 0.5)).toEqual([{ first: 0, last: 24 }]);
+    expect(toFrameRanges([{ start_s: -0.5, end_s: 1 }], PAL)).toEqual([{ first: 0, last: 24 }]);
   });
 
   it("handles a fractional frame rate", () => {

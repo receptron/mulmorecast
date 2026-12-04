@@ -16,11 +16,20 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
+  videoDuration_s: number;
 }
 
-// Audio is first padded or trimmed so its first sample sits at the first video frame (streams can start
-// at different times), then cut into frames one video frame long, so audio frame n and video frame n
-// cover the same moment and selecting the same numbers keeps them in sync at every cut.
+// Puts the first audio sample on the first video frame (padding or trimming the head, since streams can
+// start at different times), pads a short audio track with silence to the video's length, and restarts
+// the clock at zero, so audio time t is video time t for both the loudness analysis and the render.
+export const buildAlignedAudioFilters = (sampleRate_hz: number, timeline: RenderTimeline): string[] => [
+  `aresample=${sampleRate_hz}:async=1:first_pts=${Math.round(timeline.videoStart_s * sampleRate_hz)}`,
+  `apad=whole_dur=${timeline.videoDuration_s}`,
+  "asetpts=N/SR/TB",
+];
+
+// Aligned audio is cut into frames one video frame long (the last one padded), so audio frame n and video
+// frame n cover the same moment and selecting the same numbers keeps them in sync at every cut.
 // loudnorm upsamples to 192 kHz internally, so the output is resampled back explicitly.
 export const buildFilterScript = (ranges: readonly FrameRange[], timeline: RenderTimeline, target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string => {
   if (ranges.length === 0) {
@@ -29,11 +38,10 @@ export const buildFilterScript = (ranges: readonly FrameRange[], timeline: Rende
   const expression = buildSelectExpression(ranges);
   const selectionRate_hz = selectionSampleRate(timeline.frameRate, OUTPUT_SAMPLE_RATE_HZ);
   const frameSamples = samplesPerFrame(selectionRate_hz, timeline.frameRate);
-  const firstSample = Math.round(timeline.videoStart_s * selectionRate_hz);
   const loudnorm = `loudnorm=I=${target.integratedLufs}:TP=${target.truePeakDb}:LRA=${target.loudnessRangeLu}`;
   const audioChain = [
-    `aresample=${selectionRate_hz}:async=1:first_pts=${firstSample}`,
-    `asetnsamples=n=${frameSamples}:p=0`,
+    ...buildAlignedAudioFilters(selectionRate_hz, timeline),
+    `asetnsamples=n=${frameSamples}:p=1`,
     `aselect='${expression}'`,
     "asetpts=N/SR/TB",
     loudnorm,
