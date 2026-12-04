@@ -176,6 +176,9 @@ const runShorts = async (command: ShortsCommand, tools: Toolkit): Promise<void> 
   if (!result.wordedCaptions) {
     console.log(`no ${outputPaths.captionsData}: captions show the transcript's words (run "mulmorecast captions" first to word them)`);
   }
+  if (result.unreadable > 0) {
+    console.log(`${String(result.unreadable)} of the model's picks had no usable times or title and were skipped`);
+  }
   result.rejected.forEach(({ pick, why }) => {
     console.log(`left out "${pick.title}" (${formatTimestamp(pick.firstLine_s)}-${formatTimestamp(pick.lastLine_s)}): ${why}`);
   });

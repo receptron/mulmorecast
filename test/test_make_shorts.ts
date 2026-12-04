@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -91,6 +91,55 @@ describe.skipIf(!libassReady)("makeShorts end to end (needs ffmpeg 7+ with libas
         shorts: [{ file: "talk.short-01.mp4", start_s: short?.start_s, end_s: short?.end_s, title: "一本目", reason: "完結" }],
       });
       expect(existsSync(paths.clipPath(2))).toBe(false);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "renders a video without sound as a silent clip, and replaces the clips the previous list named",
+    async () => {
+      const inputPath = path.join(workDir, "mute.mp4");
+      await runCommand("ffmpeg", [
+        ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=50"],
+        ...["-c:v", "libx264", "-pix_fmt", "yuv420p", inputPath],
+      ]);
+      const paths = pathsIn("mute");
+      writeFileSync(paths.transcriptPath, JSON.stringify(TRANSCRIPT));
+      mkdirSync(path.dirname(paths.listPath), { recursive: true });
+      const staleClip = path.join(path.dirname(paths.listPath), "mute.short-07.mp4");
+      const unrelated = path.join(path.dirname(paths.listPath), "mute.short-08.mp4");
+      writeFileSync(staleClip, "old");
+      writeFileSync(unrelated, "not listed");
+      writeFileSync(paths.listPath, JSON.stringify({ shorts: [{ file: "mute.short-07.mp4" }] }));
+      const detectFace: FaceDetector = () => Promise.resolve(undefined);
+      const result = await makeShorts(inputPath, paths, DEFAULT_SHORTS_OPTIONS, builtinToolkit(fakeClaude([])), detectFace);
+      expect(result.shorts).toHaveLength(1);
+      expect(result.unreadable).toBe(0);
+      expect(await probe(paths.clipPath(1), "stream=codec_type,width,height")).toBe("video,1080,1920");
+      expect(existsSync(staleClip)).toBe(false);
+      expect(existsSync(unrelated)).toBe(true);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "leaves no list when a render fails part-way",
+    async () => {
+      const paths = pathsIn("broken");
+      writeFileSync(paths.transcriptPath, JSON.stringify(TRANSCRIPT));
+      mkdirSync(path.dirname(paths.listPath), { recursive: true });
+      writeFileSync(paths.listPath, JSON.stringify({ shorts: [] }));
+      const failing: CommandRunner = async (command, args, input) => {
+        if (command === "ffmpeg" && args.includes("-filter_complex")) {
+          throw new Error("render failed");
+        }
+        return fakeClaude([])(command, args, input);
+      };
+      const detectFace: FaceDetector = () => Promise.resolve(undefined);
+      await expect(makeShorts(path.join(workDir, "talk.mp4"), paths, DEFAULT_SHORTS_OPTIONS, builtinToolkit(failing), detectFace)).rejects.toThrow(
+        "render failed",
+      );
+      expect(existsSync(paths.listPath)).toBe(false);
     },
     E2E_TIMEOUT_MS,
   );

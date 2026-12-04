@@ -6,7 +6,7 @@ import { CLIP_LEAD_S, CLIP_TAIL_S, planClips, type ShortClip } from "../src/shor
 import { buildShortArgs } from "../src/shorts/short_args.js";
 import { buildShortAss, cuesInClip, DEFAULT_SHORT_LAYOUT } from "../src/shorts/short_subtitles.js";
 import { buildShortsPrompt, DEFAULT_SHORT_LIMITS, parseShortsReply, type ShortPick } from "../src/shorts/shorts_prompt.js";
-import { serializeShortsList } from "../src/shorts/shorts_list.js";
+import { listedClipFiles, serializeShortsList } from "../src/shorts/shorts_list.js";
 import { faceCentre, verticalCrop } from "../src/shorts/vertical_crop.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
@@ -37,10 +37,13 @@ describe("shorts prompt", () => {
         { start: "3:00", end: "3:50", title: "理由なし" },
       ],
     })}`;
-    expect(parseShortsReply(reply)).toEqual([
-      { firstLine_s: 10, lastLine_s: 60, title: "見出し 一", reason: "理由" },
-      { firstLine_s: 180, lastLine_s: 230, title: "理由なし", reason: "" },
-    ]);
+    expect(parseShortsReply(reply)).toEqual({
+      picks: [
+        { firstLine_s: 10, lastLine_s: 60, title: "見出し 一", reason: "理由" },
+        { firstLine_s: 180, lastLine_s: 230, title: "理由なし", reason: "" },
+      ],
+      unreadable: 4,
+    });
   });
 
   it("fails without a shorts list", () => {
@@ -166,13 +169,27 @@ describe("short subtitles and render arguments", () => {
   });
 
   it("seeks before the input, crops, scales to 1080x1920, burns the ASS and fades the audio edges", () => {
-    const args = buildShortArgs("in.mp4", clip, { left: 656, top: 0, width: 606, height: 1080 }, "/work/a.ass", "out.mp4", "posix");
+    const args = buildShortArgs(
+      { inputPath: "in.mp4", clip, crop: { left: 656, top: 0, width: 606, height: 1080 }, assPath: "/work/a.ass", outputPath: "out.mp4", hasAudio: true },
+      "posix",
+    );
     expect(args.slice(args.indexOf("-ss"), args.indexOf("-i") + 2)).toEqual(["-ss", "100.000", "-t", "60.000", "-i", "in.mp4"]);
     const graph = args.at(args.indexOf("-filter_complex") + 1);
     expect(graph).toBe(
       "[0:v:0]crop=606:1080:656:0,scale=1080:1920,setsar=1,ass=filename='/work/a.ass'[v];[0:a:0]afade=t=in:d=0.050,afade=t=out:st=59.950:d=0.050[a]",
     );
     expect(args.at(-1)).toBe("out.mp4");
+  });
+
+  it("builds a video-only graph for a video without sound", () => {
+    const args = buildShortArgs(
+      { inputPath: "in.mp4", clip, crop: { left: 0, top: 0, width: 606, height: 1080 }, assPath: "/work/a.ass", outputPath: "out.mp4", hasAudio: false },
+      "posix",
+    );
+    expect(args.at(args.indexOf("-filter_complex") + 1)).not.toContain("[0:a:0]");
+    expect(args).toContain("-an");
+    expect(args).not.toContain("[a]");
+    expect(args).not.toContain("aac");
   });
 });
 
@@ -186,6 +203,14 @@ describe("shorts files", () => {
     expect(JSON.parse(serializeShortsList([{ start_s: 1.23456, end_s: 61, title: "題", reason: "理由", filePath: "/x/talk.short-01.mp4" }]))).toEqual({
       shorts: [{ file: "talk.short-01.mp4", start_s: 1.235, end_s: 61, title: "題", reason: "理由" }],
     });
+  });
+
+  it("reads the clip files a previous list names, never a path or another kind of file", () => {
+    const list = JSON.stringify({
+      shorts: [{ file: "talk.short-01.mp4" }, { file: "../x.short-02.mp4" }, { file: "/abs/talk.short-03.mp4" }, { file: "talk.mp4" }, { file: 3 }, "x"],
+    });
+    expect(listedClipFiles(list)).toEqual(["talk.short-01.mp4"]);
+    expect(listedClipFiles("[]")).toEqual([]);
   });
 
   it("round-trips worded captions with speakers and rejects broken ones", () => {

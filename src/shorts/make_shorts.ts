@@ -17,7 +17,9 @@ import { type ClipPlan, planClips, type ShortClip } from "./clip_plan.js";
 import { buildShortArgs } from "./short_args.js";
 import { buildShortAss, DEFAULT_SHORT_LAYOUT, type ShortLayout } from "./short_subtitles.js";
 import { buildShortsPrompt, DEFAULT_SHORT_LIMITS, parseShortsReply, type ShortLimits } from "./shorts_prompt.js";
-import { type RenderedShort, serializeShortsList } from "./shorts_list.js";
+import { listedClipFiles, type RenderedShort, serializeShortsList } from "./shorts_list.js";
+import { buildProbeArgs } from "../video/ffmpeg_args.js";
+import { parseProbe } from "../video/probe.js";
 import { faceCentre, verticalCrop } from "./vertical_crop.js";
 
 export interface ShortsPaths {
@@ -39,6 +41,8 @@ export const DEFAULT_SHORTS_OPTIONS: ShortsOptions = { style: DEFAULT_CAPTION_ST
 export interface ShortsResult {
   shorts: RenderedShort[];
   rejected: ClipPlan["rejected"];
+  // Entries of the model's answer that could not be read at all.
+  unreadable: number;
   wordedCaptions: boolean;
 }
 
@@ -52,6 +56,7 @@ interface ClipRenderer {
   inputPath: string;
   workDir: string;
   size: FrameSize;
+  hasAudio: boolean;
   cues: readonly Cue[];
   options: ShortsOptions;
   detectFace: FaceDetector;
@@ -80,7 +85,7 @@ const renderClip = async (renderer: ClipRenderer, clip: ShortClip, outputPath: s
   const crop = verticalCrop(renderer.size, faceCentre(await facesIn(renderer, clip)));
   const assPath = path.join(renderer.workDir, "short.ass");
   await writeFile(assPath, buildShortAss(clip, renderer.cues, renderer.options.style, renderer.options.layout));
-  await renderer.run("ffmpeg", buildShortArgs(renderer.inputPath, clip, crop, assPath, outputPath));
+  await renderer.run("ffmpeg", buildShortArgs({ inputPath: renderer.inputPath, clip, crop, assPath, outputPath, hasAudio: renderer.hasAudio }));
 };
 
 const readCues = async (paths: ShortsPaths, fallback: () => Cue[]): Promise<{ cues: readonly Cue[]; worded: boolean }> => {
@@ -98,6 +103,14 @@ const renderAll = async (renderer: ClipRenderer, clips: readonly ShortClip[], pa
   return rendered;
 };
 
+// A run replaces the previous one: the clips its list named and the list go first, so a run that fails part-way
+// leaves no list describing clips of another run.
+const removePreviousRun = async (listPath: string): Promise<void> => {
+  const previous = await readIfPresent(listPath, listedClipFiles);
+  await Promise.all((previous ?? []).map((file) => rm(path.join(path.dirname(listPath), file), { force: true })));
+  await rm(listPath, { force: true });
+};
+
 export const makeShorts = async (
   inputPath: string,
   paths: ShortsPaths,
@@ -109,16 +122,19 @@ export const makeShorts = async (
   if (!hasSpeech(transcript)) {
     throw new Error(`${paths.transcriptPath} has no speech to cut shorts from`);
   }
-  const plan = planClips(parseShortsReply(await tools.text.ask(buildShortsPrompt(transcript, options.limits))), transcript, options.limits);
+  const reply = parseShortsReply(await tools.text.ask(buildShortsPrompt(transcript, options.limits)));
+  const plan = planClips(reply.picks, transcript, options.limits);
   const { cues, worded } = await readCues(paths, () => buildCues(transcript));
   await mkdir(path.dirname(paths.listPath), { recursive: true });
+  await removePreviousRun(paths.listPath);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-shorts-"));
   try {
     const size = parseFrameSize(await tools.run("ffprobe", buildFrameSizeArgs(inputPath)));
+    const { hasAudio } = parseProbe(await tools.run("ffprobe", buildProbeArgs(inputPath)));
     const detector = plan.clips.length === 0 ? () => Promise.resolve(undefined) : (detectFace ?? (await createFaceDetector()));
-    const shorts = await renderAll({ inputPath, workDir, size, cues, options, detectFace: detector, run: tools.run }, plan.clips, paths);
+    const shorts = await renderAll({ inputPath, workDir, size, hasAudio, cues, options, detectFace: detector, run: tools.run }, plan.clips, paths);
     await writeFile(paths.listPath, serializeShortsList(shorts));
-    return { shorts, rejected: plan.rejected, wordedCaptions: worded };
+    return { shorts, rejected: plan.rejected, unreadable: reply.unreadable, wordedCaptions: worded };
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }

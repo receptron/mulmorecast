@@ -57,15 +57,21 @@ const toPick = (entry: unknown): ShortPick | undefined => {
   return { firstLine_s, lastLine_s, title, reason: readText(entry["reason"]) };
 };
 
-// Entries that cannot be read are skipped; the caller reports how many came back.
-export const parseShortsReply = (reply: string): ShortPick[] => {
+export interface ShortsReply {
+  picks: ShortPick[];
+  // Entries without readable times, with the end before the start, or without a title.
+  unreadable: number;
+}
+
+export const parseShortsReply = (reply: string): ShortsReply => {
   const json = extractJsonObject(reply, isShortsReply);
   const entries: unknown = isRecord(json) ? json["shorts"] : undefined;
   if (!Array.isArray(entries)) {
     throw new Error('the model returned no {"shorts": [...]} list');
   }
-  return entries.flatMap((entry) => {
+  const picks = entries.flatMap((entry) => {
     const pick = toPick(entry);
     return pick === undefined ? [] : [pick];
   });
+  return { picks, unreadable: entries.length - picks.length };
 };
