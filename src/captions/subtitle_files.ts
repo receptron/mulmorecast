@@ -46,8 +46,14 @@ export const buildSrt = (cues: readonly Cue[], maxLineChars: number): string =>
 // "#RRGGBB" becomes ASS's "&H00BBGGRR" (alpha first, then blue, green, red).
 const assColor = (hex: string): string => `&H00${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`.toUpperCase();
 
-// Braces start override tags and a backslash starts an escape in ASS, so they are swapped for their full-width forms.
-const escapeAss = (text: string): string => text.replaceAll("{", "｛").replaceAll("}", "｝").replaceAll("\\", "＼");
+// Braces start override tags and a backslash starts an escape in ASS, so they are swapped for their full-width forms
+// (libass has no way to print a literal backslash before n, N or h). A line break would end the Dialogue record.
+const escapeAss = (text: string): string =>
+  text
+    .replaceAll("{", "｛")
+    .replaceAll("}", "｝")
+    .replaceAll("\\", "＼")
+    .replaceAll(/[\r\n]+/gu, " ");
 
 const ALIGN_BOTTOM_CENTRE = 2;
 const ALIGN_TOP_CENTRE = 8;

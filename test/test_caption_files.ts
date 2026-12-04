@@ -46,6 +46,11 @@ describe("buildAss", () => {
   it("shows a telop for the style's duration, with braces and backslashes made harmless", () => {
     expect(ass).toContain("Dialogue: 0,0:00:10.00,0:00:14.00,Telop,,0,0,0,,｛重要｝＼ここ");
   });
+
+  it("keeps a line break inside a caption from ending its Dialogue record", () => {
+    const broken = buildAss([{ start_s: 0, end_s: 1, text: "あ\r\nい" }], [], DEFAULT_CAPTION_STYLE, 16);
+    expect(broken).toContain("Dialogue: 0,0:00:00.00,0:00:01.00,Caption,,0,0,0,,あ い\n");
+  });
 });
 
 describe("parseCaptionStyle", () => {
