@@ -1,4 +1,5 @@
 import { isRecord } from "../is_record.js";
+import type { Speaker } from "./speaker.js";
 
 export interface TextStyle {
   font: string;
@@ -11,16 +12,21 @@ export interface TextStyle {
   margin: number;
 }
 
+// The guest, who does most of the talking, is shown in caption.color; the others get their own colour.
+export type SpeakerColors = Record<Exclude<Speaker, "guest">, string>;
+
 export interface CaptionStyle {
   caption: TextStyle;
+  speakerColors: SpeakerColors;
   telop: TextStyle;
   // How long a telop stays on screen.
   telopDuration_s: number;
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
-  caption: { font: "Hiragino Sans", size: 60, color: "#FFFFFF", outlineColor: "#000000", outline: 4, bold: true, margin: 50 },
-  telop: { font: "Hiragino Sans", size: 76, color: "#FFE600", outlineColor: "#1A1A1A", outline: 6, bold: true, margin: 60 },
+  caption: { font: "Hiragino Sans", size: 76, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50 },
+  speakerColors: { host: "#8FD8FF", other: "#B9F5A0" },
+  telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 60 },
   telopDuration_s: 4,
 };
 
@@ -91,6 +97,37 @@ export const readTextStyle = (value: unknown, fallback: TextStyle, name: string)
   };
 };
 
+export const captionColor = (style: CaptionStyle, speaker: Speaker | undefined): string => {
+  switch (speaker) {
+    case "host":
+      return style.speakerColors.host;
+    case "other":
+      return style.speakerColors.other;
+    case "guest":
+    case undefined:
+      return style.caption.color;
+  }
+};
+
+const SPEAKER_COLOR_KEYS: readonly string[] = ["host", "other"];
+
+const readSpeakerColors = (value: unknown, fallback: SpeakerColors): SpeakerColors => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!isRecord(value)) {
+    throw new Error("style: speakerColors must be an object");
+  }
+  const unknownKey = Object.keys(value).find((key) => !SPEAKER_COLOR_KEYS.includes(key));
+  if (unknownKey !== undefined) {
+    throw new Error(`style: speakerColors.${unknownKey} is not one of ${SPEAKER_COLOR_KEYS.join(", ")} (the guest takes caption.color)`);
+  }
+  return {
+    host: readColor(value["host"], fallback.host, "speakerColors.host"),
+    other: readColor(value["other"], fallback.other, "speakerColors.other"),
+  };
+};
+
 // Every field is optional; what the file leaves out keeps the default.
 export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
   const json: unknown = JSON.parse(jsonText);
@@ -99,6 +136,7 @@ export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
   }
   return {
     caption: readTextStyle(json["caption"], DEFAULT_CAPTION_STYLE.caption, "caption"),
+    speakerColors: readSpeakerColors(json["speakerColors"], DEFAULT_CAPTION_STYLE.speakerColors),
     telop: readTextStyle(json["telop"], DEFAULT_CAPTION_STYLE.telop, "telop"),
     telopDuration_s: readNumber(json["telopDuration_s"], DEFAULT_CAPTION_STYLE.telopDuration_s, "telopDuration_s"),
   };

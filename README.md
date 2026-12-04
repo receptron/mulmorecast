@@ -101,15 +101,16 @@ node lib/cli.js captions <input-video> [output-dir] [--style <style.json>]
 Reads `<output-dir>/<name>.transcript.json` and writes `<output-dir>/<name>.srt` and `<output-dir>/<name>.captioned.mp4` (needs an ffmpeg built with libass, which provides the `ass` filter):
 
 1. Captions are built from Whisper's word timings: fillers are dropped, and a caption ends at a pause, within two lines of 16 characters and six seconds.
-2. Claude Code tidies each caption against the sentence-level transcript (fillers, misheard and dropped words) and picks telops: short phrases shown large at the top for a few seconds, at most about one a minute. Long talks are sent in batches. Where its answer for a caption is unusable, the caption keeps the transcribed words.
-3. The SRT is written for YouTube's caption track, and the captions and telops are burned into the video (audio copied as is).
+2. Claude Code tidies each caption against the sentence-level transcript (fillers, misheard and dropped words), says who is speaking (`guest`: the person interviewed or the main speaker, `host`: the interviewer, `other`), and picks telops: short phrases shown large at the top for a few seconds, at most about one a minute. Long talks are sent in batches. Where its answer for a caption is unusable, the caption keeps the transcribed words.
+3. The SRT is written for YouTube's caption track, and the captions and telops are burned into the video (audio copied as is). Burned-in captions are coloured by speaker: the guest in `caption.color`, the others in `speakerColors`.
 
 Give it the edited video so the times match. `--style` takes a JSON file; any field left out keeps its default:
 
 ```json
 {
-  "caption": { "font": "Hiragino Sans", "size": 60, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 4, "bold": true, "margin": 50 },
-  "telop": { "font": "Hiragino Sans", "size": 76, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 6, "bold": true, "margin": 60 },
+  "caption": { "font": "Hiragino Sans", "size": 76, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
+  "speakerColors": { "host": "#8FD8FF", "other": "#B9F5A0" },
+  "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 60 },
   "telopDuration_s": 4
 }
 ```

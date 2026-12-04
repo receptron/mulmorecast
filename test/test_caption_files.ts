@@ -32,10 +32,39 @@ describe("buildSrt", () => {
 describe("buildAss", () => {
   const ass = buildAss(cues, [{ start_s: 10, text: "{重要}\\ここ" }], DEFAULT_CAPTION_STYLE, 16);
 
-  it("declares a 1080p canvas and both styles with ASS colours", () => {
+  it("declares a 1080p canvas and the caption, speaker and telop styles with ASS colours", () => {
     expect(ass).toContain("PlayResX: 1920\nPlayResY: 1080");
-    expect(ass).toContain("Style: Caption,Hiragino Sans,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,0,2,40,40,50,1");
-    expect(ass).toContain("Style: Telop,Hiragino Sans,76,&H0000E6FF,&H0000E6FF,&H001A1A1A,&H80000000,-1,0,0,0,100,100,0,0,1,6,0,8,40,40,60,1");
+    expect(ass).toContain("Style: Caption,Hiragino Sans,76,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,40,40,50,1");
+    expect(ass).toContain("Style: Caption-host,Hiragino Sans,76,&H00FFD88F,&H00FFD88F,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,40,40,50,1");
+    expect(ass).toContain("Style: Caption-other,Hiragino Sans,76,&H00A0F5B9,&H00A0F5B9,&H00000000,");
+    expect(ass).not.toContain("Caption-guest");
+    expect(ass).toContain("Style: Telop,Hiragino Sans,92,&H0000E6FF,&H0000E6FF,&H001A1A1A,&H80000000,-1,0,0,0,100,100,0,0,1,7,0,8,40,40,60,1");
+  });
+
+  it("shows each caption in its speaker's style; the guest and an unknown speaker take the caption style", () => {
+    const spoken = buildAss(
+      [
+        { start_s: 0, end_s: 1, text: "聞き手", speaker: "host" },
+        { start_s: 1, end_s: 2, text: "話し手", speaker: "guest" },
+        { start_s: 2, end_s: 3, text: "ほか", speaker: "other" },
+        { start_s: 3, end_s: 4, text: "不明" },
+      ],
+      [],
+      DEFAULT_CAPTION_STYLE,
+      16,
+    );
+    expect(spoken).toContain(",Caption-host,,0,0,0,,聞き手");
+    expect(spoken).toContain(",Caption,,0,0,0,,話し手");
+    expect(spoken).toContain(",Caption-other,,0,0,0,,ほか");
+    expect(spoken).toContain(",Caption,,0,0,0,,不明");
+  });
+
+  it("follows caption.color for the guest and the speaker colours for the others", () => {
+    const style = parseCaptionStyle(JSON.stringify({ caption: { color: "#00FF00" }, speakerColors: { host: "#FF0000" } }));
+    const coloured = buildAss([], [], style, 16);
+    expect(coloured).toContain("Style: Caption,Hiragino Sans,76,&H0000FF00,");
+    expect(coloured).toContain("Style: Caption-host,Hiragino Sans,76,&H000000FF,");
+    expect(coloured).toContain("Style: Caption-other,Hiragino Sans,76,&H00A0F5B9,");
   });
 
   it("writes captions with h:mm:ss.cc times and \\N line breaks", () => {
@@ -75,6 +104,13 @@ describe("parseCaptionStyle", () => {
     ["a font with a line break", JSON.stringify({ telop: { font: "A\nB" } }), /telop.font must not contain/],
     ["a non-boolean bold", JSON.stringify({ telop: { bold: "yes" } }), /telop.bold must be true or false/],
     ["a style that is not an object", JSON.stringify({ caption: 3 }), /caption must be an object/],
+    ["speaker colours that are not an object", JSON.stringify({ speakerColors: "blue" }), /speakerColors must be an object/],
+    ["a bad speaker colour", JSON.stringify({ speakerColors: { other: "green" } }), /speakerColors.other must be a colour/],
+    [
+      "a colour for the guest",
+      JSON.stringify({ speakerColors: { guest: "#FFFFFF" } }),
+      /speakerColors.guest is not one of host, other \(the guest takes caption.color\)/,
+    ],
   ])("rejects %s", (_name, json, message) => {
     expect(() => parseCaptionStyle(json)).toThrow(message);
   });
