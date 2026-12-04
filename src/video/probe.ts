@@ -5,6 +5,8 @@ import { type FrameRate, parseFrameRate } from "./frame_grid.js";
 export interface ProbeResult {
   videoDuration_s: number;
   hasAudio: boolean;
+  // undefined when there is no audio track; the container's duration stands in where streams report none.
+  audioDuration_s: number | undefined;
   frameRate: FrameRate;
   videoStart_s: number;
 }
@@ -23,6 +25,11 @@ const readVideoDuration_s = (videoStream: Record<string, unknown>, format: unkno
   }
   return duration_s;
 };
+
+const readFormatDuration_s = (format: unknown): number | undefined => readPositive(isRecord(format) ? format["duration"] : undefined);
+
+const readAudioDuration_s = (audioStream: Record<string, unknown> | undefined, format: unknown): number | undefined =>
+  audioStream === undefined ? undefined : (readPositive(audioStream["duration"]) ?? readFormatDuration_s(format));
 
 const readStreams = (streams: unknown): Record<string, unknown>[] => (Array.isArray(streams) ? streams.filter(isRecord) : []);
 
@@ -56,9 +63,11 @@ export const parseProbe = (json: string): ProbeResult => {
   }
   const streams = readStreams(parsed["streams"]);
   const videoStream = findVideoStream(streams);
+  const audioStream = streams.find((stream) => stream["codec_type"] === "audio");
   return {
     videoDuration_s: readVideoDuration_s(videoStream, parsed["format"]),
-    hasAudio: streams.some((stream) => stream["codec_type"] === "audio"),
+    hasAudio: audioStream !== undefined,
+    audioDuration_s: readAudioDuration_s(audioStream, parsed["format"]),
     frameRate: readFrameRate(videoStream),
     videoStart_s: readStart_s(videoStream),
   };

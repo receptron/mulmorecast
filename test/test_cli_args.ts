@@ -8,6 +8,8 @@ const failureMessage = (argv: readonly string[]): string => {
   return parsed.ok ? "" : parsed.message;
 };
 
+const POSITIONAL_ONLY_KINDS: readonly ("blog" | "podcast")[] = ["blog", "podcast"];
+
 describe("parseCli", () => {
   it("parses the video command with defaults", () => {
     expect(parseCli(["video", "talk.mp4"])).toEqual({
@@ -29,7 +31,7 @@ describe("parseCli", () => {
   });
 
   it("names an unknown command", () => {
-    expect(failureMessage(["podcast", "talk.mp4"])).toContain('unknown command "podcast"');
+    expect(failureMessage(["thumbnail", "talk.mp4"])).toContain('unknown command "thumbnail"');
   });
 
   it("requires an input video", () => {
@@ -89,11 +91,11 @@ describe("parseCli", () => {
     expect(failureMessage(["transcribe"])).toContain("expected <input-video>");
   });
 
-  it("parses the blog command", () => {
-    expect(parseCli(["blog", "talk.mp4", "out"])).toEqual({ ok: true, command: { kind: "blog", inputPath: "talk.mp4", outputDir: "out" } });
+  it.each(POSITIONAL_ONLY_KINDS)("parses the %s command", (kind) => {
+    expect(parseCli([kind, "talk.mp4", "out"])).toEqual({ ok: true, command: { kind, inputPath: "talk.mp4", outputDir: "out" } });
   });
 
-  it("rejects options on blog", () => {
-    expect(failureMessage(["blog", "talk.mp4", "--model", "x"])).toContain("--model");
+  it.each(POSITIONAL_ONLY_KINDS)("rejects options on %s", (kind) => {
+    expect(failureMessage([kind, "talk.mp4", "--model", "x"])).toContain("--model");
   });
 });

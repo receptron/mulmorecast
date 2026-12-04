@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildDraftPrompt, buildRewritePrompt, extractMarkdown, formatTimestamp, formatTranscriptLines } from "../src/blog/blog_prompt.js";
+import { buildDraftPrompt, buildRewritePrompt, extractMarkdown } from "../src/blog/blog_prompt.js";
+import { formatTimestamp, formatTranscriptLines } from "../src/transcript/timestamps.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
 const transcript: Transcript = {

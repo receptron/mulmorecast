@@ -11,13 +11,13 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: `video`, `transcribe` and `blog` work. podcast and thumbnail are not implemented yet.
+> Status: `video`, `transcribe`, `blog` and `podcast` work. thumbnail is not implemented yet.
 
 ## Requirements
 
 - Node.js 24+
 - ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
-- for `blog`: Claude Code (`claude` on `PATH`, logged in)
+- for `blog` and `podcast`: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe`: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
 
 ## Usage
@@ -77,6 +77,20 @@ Reads `<output-dir>/<name>.transcript.json` (run `transcribe` first) and writes 
 2. [chaff](https://www.npmjs.com/package/chaffjs) checks it as an owned-media article. If it finds anything, Claude rewrites once following chaff's plan, and the counts before and after are printed.
 
 Give it the **edited** video (whose `.edited.transcript.json` `video` wrote) so the chapter times match it.
+
+### podcast
+
+```bash
+node lib/cli.js podcast <input-video> [output-dir]
+```
+
+Reads `<output-dir>/<name>.transcript.json` (as `blog` does) and writes `<output-dir>/<name>.podcast.mp3`:
+
+1. Claude Code reads the timed transcript and picks a title and chapters (where the topic changes). Each chapter start is moved to the nearest spoken line, and chapters shorter than a minute are merged into the one before.
+2. [jinglescript](https://www.npmjs.com/package/jinglescript) renders an intro, a chapter stinger and an outro from the scores in `assets/podcast/` (the same scores give the same audio every time; edit them to change the show's sound).
+3. ffmpeg plays intro, chapter 1, then a pause, the stinger and a pause before each next chapter, and the outro; jingles sit a little under the speech, the whole is normalised to -16 LUFS / -1.5 dBTP, and the title and chapters are written into the MP3 (ID3 chapters; each later chapter starts at the pause before its stinger, so a jump plays the stinger first).
+
+Give it the edited video, whose speech is already trimmed, so the podcast has no long silences.
 
 ## Development
 
