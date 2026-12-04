@@ -29,8 +29,67 @@ export const buildAlignedAudioFilters = (sampleRate_hz: number, timeline: Render
   `atrim=duration=${timeline.videoDuration_s}`,
 ];
 
+// A cut joins two places in the waveform; without a fade the jump between them is heard as a click. A few
+// milliseconds is too short to hear as a fade and long enough to smooth the step.
+const JOIN_FADE_S = 0.005;
+
+interface SampleRange {
+  start: number;
+  end: number;
+}
+
+const toSampleRanges = (ranges: readonly FrameRange[], frameSamples: number): SampleRange[] =>
+  ranges.map((range) => ({ start: range.first * frameSamples, end: (range.last + 1) * frameSamples }));
+
+interface Segment {
+  start: number;
+  kept: SampleRange | undefined;
+}
+
+// asegment cuts the audio at each segment's start; kept and cut stretches alternate. The audio is trimmed at the end
+// of the last kept stretch first: a cut stretch after it would feed a sink after the output has ended, and ffmpeg
+// then aborts with no input it can read.
+const toSegments = (kept: readonly SampleRange[]): Segment[] => {
+  const segments: Segment[] = [];
+  kept.reduce((cursor, range) => {
+    if (range.start > cursor) {
+      segments.push({ start: cursor, kept: undefined });
+    }
+    segments.push({ start: range.start, kept: range });
+    return range.end;
+  }, 0);
+  return segments;
+};
+
+const fadeFilters = (range: SampleRange, fadeSamples: number): string => {
+  const length = Math.min(fadeSamples, Math.floor((range.end - range.start) / 2));
+  return length < 1 ? "anull" : `afade=t=in:ss=${String(range.start)}:ns=${String(length)},afade=t=out:ss=${String(range.end - length)}:ns=${String(length)}`;
+};
+
+const segmentLabel = (index: number): string => `[s${String(index)}]`;
+const keptLabel = (index: number): string => `[k${String(index)}]`;
+
+const segmentChain = (segment: Segment, index: number, fadeSamples: number): string =>
+  segment.kept === undefined ? segmentLabel(index) + "anullsink;" : segmentLabel(index) + fadeFilters(segment.kept, fadeSamples) + keptLabel(index) + ";";
+
+// asegment hands out the audio in time order and concat reads its inputs in that order, so nothing is buffered.
+// Kept segments hold exactly the samples of the kept frames, as the frame select did, so sync and length are unchanged.
+export const buildAudioJoinGraph = (ranges: readonly FrameRange[], frameSamples: number, sampleRate_hz: number): string[] => {
+  const segments = toSegments(toSampleRanges(ranges, frameSamples));
+  const fadeSamples = Math.round(JOIN_FADE_S * sampleRate_hz);
+  const keptIndices = segments.flatMap((segment, index) => (segment.kept === undefined ? [] : [index]));
+  const boundaries = segments.map((segment) => segment.start).filter((start) => start > 0);
+  const end = segments.at(-1)?.kept?.end ?? 0;
+  const split = boundaries.length === 0 ? "anull" : "asegment=samples=" + boundaries.map(String).join("|");
+  return [
+    "atrim=end_sample=" + String(end) + "," + split + segments.map((_segment, index) => segmentLabel(index)).join("") + ";",
+    ...segments.map((segment, index) => segmentChain(segment, index, fadeSamples)),
+    keptIndices.map(keptLabel).join("") + "concat=n=" + String(keptIndices.length) + ":v=0:a=1",
+  ];
+};
+
 // Aligned audio is cut into frames one video frame long (the last one padded), so audio frame n and video
-// frame n cover the same moment and selecting the same numbers keeps them in sync at every cut.
+// frame n cover the same moment and taking the same numbers keeps them in sync at every cut.
 // loudnorm upsamples to 192 kHz internally, so the output is resampled back explicitly.
 export const buildFilterScript = (ranges: readonly FrameRange[], timeline: RenderTimeline, target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string => {
   if (ranges.length === 0) {
@@ -40,13 +99,9 @@ export const buildFilterScript = (ranges: readonly FrameRange[], timeline: Rende
   const selectionRate_hz = selectionSampleRate(timeline.frameRate, OUTPUT_SAMPLE_RATE_HZ);
   const frameSamples = samplesPerFrame(selectionRate_hz, timeline.frameRate);
   const loudnorm = `loudnorm=I=${target.integratedLufs}:TP=${target.truePeakDb}:LRA=${target.loudnessRangeLu}`;
-  const audioChain = [
-    ...buildAlignedAudioFilters(selectionRate_hz, timeline),
-    `asetnsamples=n=${frameSamples}:p=1`,
-    `aselect='${expression}'`,
-    "asetpts=N/SR/TB",
-    loudnorm,
-    `aresample=${OUTPUT_SAMPLE_RATE_HZ}`,
-  ];
-  return [`[0:v:0]select='${expression}',setpts=N/FRAME_RATE/TB[v];`, `[0:a:0]${audioChain.join(",")}[a]`].join("\n");
+  const prepared = [...buildAlignedAudioFilters(selectionRate_hz, timeline), `asetnsamples=n=${frameSamples}:p=1`].join(",");
+  return [
+    `[0:v:0]select='${expression}',setpts=N/FRAME_RATE/TB[v];`,
+    `[0:a:0]${prepared},${buildAudioJoinGraph(ranges, frameSamples, selectionRate_hz).join("\n")},asetpts=N/SR/TB,${loudnorm},aresample=${String(OUTPUT_SAMPLE_RATE_HZ)}[a]`,
+  ].join("\n");
 };
