@@ -96,6 +96,11 @@ describe("longestInOrder", () => {
     });
   });
 
+  it("among equally long runs, ends on the earliest start", () => {
+    expect(longestInOrder([1, 3, 2, 0])).toEqual([0, 2]);
+    expect(longestInOrder([0, 14, 4, 5])).toEqual([0, 2, 3]);
+  });
+
   it("is empty for no words", () => {
     expect(longestInOrder([])).toEqual([]);
   });

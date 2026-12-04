@@ -244,6 +244,31 @@ describe("makeCaptions with hand telops", () => {
   });
 });
 
+describe("makeCaptions with broken word times", () => {
+  it("numbers the prompt and the SRT without the dropped caption and maps the model's ids to what is left", async () => {
+    const transcriptPath = path.join(workDir, "squeezed.json");
+    const word = (text: string, start_s: number, end_s: number) => ({ text, start_s, end_s, probability: 1 });
+    const words = [word("既存のビジネスを壊す。", 1, 3), word("ソフトも含めて。", 3, 3), word("全然違う。", 3, 4)];
+    writeFileSync(transcriptPath, JSON.stringify({ language: "ja", segments: [{ start_s: 1, end_s: 4, text: "x", words }] }));
+    const prompts: string[] = [];
+    const run: CommandRunner = (command, _args, input) => {
+      if (command === "claude") {
+        prompts.push(input ?? "");
+        return Promise.resolve(JSON.stringify({ captions: [{ id: 2, text: "全然違うと思う" }], telops: [{ id: 2, text: "違う" }] }));
+      }
+      return Promise.resolve("");
+    };
+    const paths = { srtPath: path.join(workDir, "squeezed.srt"), videoPath: path.join(workDir, "squeezed.mp4") };
+    const edit = await makeCaptions("talk.mp4", transcriptPath, paths, DEFAULT_CAPTION_OPTIONS, builtinToolkit(run));
+    expect(prompts.join("\n")).not.toContain("ソフトも含めて");
+    expect(prompts.join("\n")).not.toContain("[3]");
+    expect(edit.cues.map((cue) => cue.text)).toEqual(["既存のビジネスを壊す", "全然違うと思う"]);
+    expect(edit.telops).toEqual([{ start_s: 3, text: "違う" }]);
+    const srt = readFileSync(paths.srtPath, "utf8");
+    expect(srt.split("\n").filter((line) => /^\d+$/u.test(line))).toEqual(["1", "2"]);
+  });
+});
+
 describe("makeCaptions before rendering", () => {
   const refuses = async (name: string, segment: unknown, message: RegExp): Promise<void> => {
     const calls: string[] = [];
