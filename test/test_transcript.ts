@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseWhisperJson } from "../src/transcript/transcript.js";
+import { parseTranscriptJson, parseWhisperJson } from "../src/transcript/transcript.js";
 
 const word = (text: string, start: number, end: number, probability = 0.9): Record<string, unknown> => ({ word: text, start, end, probability });
 const segment = (fields: Record<string, unknown>): Record<string, unknown> => ({ id: 0, start: 1, end: 2, text: " こんにちは", words: [], ...fields });
@@ -81,5 +81,21 @@ describe("parseWhisperJson", () => {
 
   it("rejects malformed JSON", () => {
     expect(() => parseWhisperJson("{")).toThrow(SyntaxError);
+  });
+});
+
+describe("parseTranscriptJson", () => {
+  it("reads back what transcribe writes", () => {
+    const transcript = parseWhisperJson(whisperJson([segment({ words: [word("こん", 1, 1.4), word("にちは", 1.4, 2, 0.5)] })]));
+    expect(parseTranscriptJson(JSON.stringify(transcript))).toEqual(transcript);
+  });
+
+  it("names the saved transcript in its errors", () => {
+    expect(() => parseTranscriptJson('{"segments":[{"text":"a","start_s":2,"end_s":1}]}')).toThrow(/transcript segment 0 has no usable start\/end time/);
+    expect(() => parseTranscriptJson("{}")).toThrow(/transcript JSON has no segments array/);
+  });
+
+  it("does not read Whisper's field names", () => {
+    expect(() => parseTranscriptJson(whisperJson([segment({})]))).toThrow(/no usable start\/end time/);
   });
 });
