@@ -89,11 +89,11 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
   );
 
   it(
-    "finds a subtitle file whose path has a colon and a quote in it",
+    "finds a subtitle file whose path has a colon, a quote and (on POSIX) a backslash in it",
     async () => {
       const inputPath = path.join(workDir, "plain.mp4");
       await makeBlackVideo(inputPath);
-      const oddDir = path.join(workDir, "it's: odd");
+      const oddDir = path.join(workDir, process.platform === "win32" ? "it's odd" : "it's: odd\\dir");
       mkdirSync(oddDir, { recursive: true });
       const assPath = path.join(oddDir, "c.ass");
       writeFileSync(
