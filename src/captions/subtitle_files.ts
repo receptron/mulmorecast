@@ -1,4 +1,5 @@
-import { breakLines, type Cue } from "./cues.js";
+import type { Cue } from "./cues.js";
+import { breakLines } from "./line_breaks.js";
 import type { CaptionStyle, TextStyle } from "./style.js";
 
 export interface Telop {

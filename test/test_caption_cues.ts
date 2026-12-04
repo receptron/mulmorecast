@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { breakLines, buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
+import { buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
+import { breakLines } from "../src/captions/line_breaks.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
 const word = (text: string, start_s: number, end_s: number) => ({ text, start_s, end_s, probability: 1 });
@@ -66,10 +67,35 @@ describe("breakLines", () => {
   it.each([
     ["短い", 16, ["短い"]],
     ["", 16, []],
-    ["あいうえおかきくけこさしすせそたちつてと", 16, ["あいうえおかきくけこさしすせそた", "ちつてと"]],
+    ["あいうえおかきくけこさしすせそたちつてと", 16, ["あいうえおかきくけこ", "さしすせそたちつてと"]],
     ["今日はいい天気 明日も晴れるでしょう", 10, ["今日はいい天気", "明日も晴れるでしょう"]],
+    ["YouTubeの方を担当しておりますので", 16, ["YouTubeの方を", "担当しておりますので"]],
+    ["意外と みんな賢くないと思ったのもあるし", 16, ["意外と みんな賢くないと", "思ったのもあるし"]],
+    ["ちょっと待ってくださいねーっ", 8, ["ちょっと待って", "くださいねーっ"]],
   ])("breaks %j at %d characters", (text, maxLineChars, expected) => {
     expect(breakLines(text, maxLineChars)).toEqual(expected);
+  });
+
+  it("never starts a line with a small kana or a long-vowel mark", () => {
+    expect(breakLines("あいうえおかきくけーこさしすせそたちつ", 10).every((line) => !line.startsWith("ー"))).toBe(true);
+    expect(breakLines("あいうえおかきくけっこさしすせそたちつ", 10).every((line) => !line.startsWith("っ"))).toBe(true);
+  });
+
+  it("keeps generated mixed-script text within the line count and width, losing nothing", () => {
+    const alphabet = Array.from("あいうかきのをはーっャ漢字話題カナタAB1 、");
+    // A fixed linear congruential sequence: the same texts on every run, and a failure names its index.
+    const next = (state: number): number => (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    const texts = Array.from({ length: 500 }, (_unused, index) => {
+      const length = (index % 40) + 1;
+      return Array.from({ length }, (_char, position) => alphabet.at(next(index * 1000 + position) % alphabet.length) ?? "あ").join("");
+    });
+    texts.forEach((text, index) => {
+      const maxLineChars = 6 + (index % 11);
+      const lines = breakLines(text, maxLineChars);
+      expect(lines.every((line) => Array.from(line).length <= maxLineChars)).toBe(true);
+      expect(lines.length).toBeLessThanOrEqual(Math.max(1, Math.ceil(Array.from(text.trim()).length / maxLineChars)));
+      expect(lines.join("").replaceAll(" ", "")).toBe(text.trim().replaceAll(" ", ""));
+    });
   });
 
   it("never makes a line longer than the maximum and loses no character", () => {

@@ -11,6 +11,8 @@ describe("buildOutputPaths", () => {
       podcast: path.join("out", "talk.podcast.mp3"),
       thumbnail: path.join("out", "talk.thumbnail.png"),
       blog: path.join("out", "talk.blog.md"),
+      captions: path.join("out", "talk.srt"),
+      captionedVideo: path.join("out", "talk.captioned.mp4"),
     });
   });
 

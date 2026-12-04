@@ -79,19 +79,3 @@ export const buildCues = (transcript: Transcript, options: CueOptions = DEFAULT_
   const cues = [...groups, current].map(toCue).filter((cue) => cue !== undefined);
   return extendShort(cues, options.minDisplay_s);
 };
-
-const breakAt = (characters: readonly string[], maxLineChars: number): number => {
-  const window = characters.slice(Math.ceil(maxLineChars / 2), maxLineChars + 1);
-  const space = window.lastIndexOf(" ");
-  return space === -1 ? maxLineChars : Math.ceil(maxLineChars / 2) + space;
-};
-
-// libass does not wrap text without spaces, so Japanese lines are broken here: at a space when one is near the end, else hard.
-export const breakLines = (text: string, maxLineChars: number): string[] => {
-  const characters = Array.from(text.trim());
-  if (characters.length <= maxLineChars) {
-    return characters.length === 0 ? [] : [characters.join("")];
-  }
-  const breakIndex = breakAt(characters, maxLineChars);
-  return [characters.slice(0, breakIndex).join("").trim(), ...breakLines(characters.slice(breakIndex).join(""), maxLineChars)];
-};

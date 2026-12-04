@@ -17,8 +17,8 @@ describe("buildSrt", () => {
         "",
         "2",
         "01:01:01,500 --> 01:01:03,000",
-        "あいうえおかきくけこさしすせそた",
-        "ちつてと",
+        "あいうえおかきくけこ",
+        "さしすせそたちつてと",
         "",
       ].join("\n"),
     );
@@ -40,7 +40,7 @@ describe("buildAss", () => {
 
   it("writes captions with h:mm:ss.cc times and \\N line breaks", () => {
     expect(ass).toContain("Dialogue: 0,0:00:00.00,0:00:01.23,Caption,,0,0,0,,今日は いい天気");
-    expect(ass).toContain("Dialogue: 0,1:01:01.50,1:01:03.00,Caption,,0,0,0,,あいうえおかきくけこさしすせそた\\Nちつてと");
+    expect(ass).toContain("Dialogue: 0,1:01:01.50,1:01:03.00,Caption,,0,0,0,,あいうえおかきくけこ\\Nさしすせそたちつてと");
   });
 
   it("shows a telop for the style's duration, with braces and backslashes made harmless", () => {

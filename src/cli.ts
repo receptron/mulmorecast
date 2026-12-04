@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from "node:fs/promises";
 import { writeBlog } from "./blog/write_blog.js";
-import { type BlogCommand, type Command, parseCli, type PodcastCommand, type TranscribeCommand, type VideoCommand } from "./cli_args.js";
+import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "./captions/make_captions.js";
+import { type CaptionStyle, parseCaptionStyle } from "./captions/style.js";
+import { type BlogCommand, type CaptionsCommand, type Command, parseCli, type PodcastCommand, type TranscribeCommand, type VideoCommand } from "./cli_args.js";
 import { buildOutputPaths } from "./outputs.js";
 import { makePodcast } from "./podcast/make_podcast.js";
 import { remapTranscript } from "./transcript/remap.js";
@@ -75,6 +77,27 @@ const runPodcast = async (command: PodcastCommand): Promise<void> => {
   console.log(outputPaths.podcast);
 };
 
+const readCaptionStyle = async (stylePath: string | undefined): Promise<CaptionStyle> => {
+  if (stylePath === undefined) {
+    return DEFAULT_CAPTION_OPTIONS.style;
+  }
+  try {
+    return parseCaptionStyle(await readFile(stylePath, "utf8"));
+  } catch (error) {
+    throw new Error(`cannot use the style in ${stylePath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+};
+
+const runCaptions = async (command: CaptionsCommand): Promise<void> => {
+  const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
+  const style = await readCaptionStyle(command.stylePath);
+  const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo };
+  const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style });
+  console.log(`${String(edit.cues.length)} captions (${String(edit.unchanged)} kept as transcribed), ${String(edit.telops.length)} telops`);
+  console.log(outputPaths.captions);
+  console.log(outputPaths.captionedVideo);
+};
+
 const runCommand = (command: Command): Promise<void> => {
   switch (command.kind) {
     case "video":
@@ -85,6 +108,8 @@ const runCommand = (command: Command): Promise<void> => {
       return runBlog(command);
     case "podcast":
       return runPodcast(command);
+    case "captions":
+      return runCaptions(command);
   }
 };
 
