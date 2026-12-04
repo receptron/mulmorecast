@@ -79,6 +79,15 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 
 `"telopRenderer": "html"` のときも、テロップの文字は `telop` の `font`、`size`、`color`、`outlineColor` を使います。`htmlTelop` にほかの項目を書くと誤りになります。
 
+### ショート動画
+
+`shorts --style` も同じファイルを使います。字幕は `caption` と `speakerColors` を、上部の見出しは `telop` のフォント、大きさ、色、縁取りを使います。余白（`margin`）は縦長の配置のものに置き換わります（字幕は再生画面のボタンより上、見出しは上端から少し下）。`telopDuration_s`、`telopRenderer`、`htmlTelop` は使いません。長さの範囲はコマンドで指定します。
+
+| 指定           | 既定 | 意味                       |
+| -------------- | ---- | -------------------------- |
+| `--min-length` | `30` | 一番短いショート動画の秒数 |
+| `--max-length` | `90` | 一番長いショート動画の秒数 |
+
 ## サムネイルの見た目: `thumbnail --style`
 
 大きさは 1280x720 のサムネイルでの画素数です。既定値はこのとおりです。

@@ -16,6 +16,9 @@ For a recording `talk.mp4`:
 | `talk.edited.map.json`        | `video`, after a successful render                    | `review`                                                                    |
 | `talk.edited.srt`             | `captions`                                            | upload as YouTube's caption track                                           |
 | `talk.edited.captioned.mp4`   | `captions`                                            | —                                                                           |
+| `talk.edited.captions.json`   | `captions`                                            | `shorts`                                                                    |
+| `talk.edited.short-01.mp4`, … | `shorts`                                              | —                                                                           |
+| `talk.edited.shorts.json`     | `shorts`                                              | the next `shorts` run (removes the clips it names)                          |
 | `talk.edited.thumbnail.jpg`   | `thumbnail`                                           | —                                                                           |
 | `talk.edited.podcast.mp3`     | `podcast`                                             | —                                                                           |
 | `talk.edited.blog.md`         | `blog`                                                | —                                                                           |
@@ -33,5 +36,9 @@ Every command reads `<name>.transcript.json` of the video it is given: for the e
 **Telops** (`*.edited.telops.json`): hand telops on the edited clock, as a list of `{ "start_s", "text" }`; how long each stays is `telopDuration_s` of the caption style.
 
 **Edit map** (`*.edited.map.json`): `{ "frameRate": { "numerator", "denominator" }, "frameRanges": [{ "first", "last" }, …] }`, the recording's frames the edited video holds, in order. `review` uses it to turn a moment of the edited video back into the recording's time.
+
+**Worded captions** (`*.captions.json`): `{ "cues": [{ "start_s", "end_s", "text", "speaker" }] }`, the captions as burned in, with `speaker` one of `guest`, `host`, `other` (or absent).
+
+**Shorts list** (`*.shorts.json`): `{ "shorts": [{ "file", "start_s", "end_s", "title", "reason" }] }`; times are on the clock of the video the shorts were cut from, `reason` says why the moment stands alone.
 
 **Hand edits** (`*.edits.json`): see [Configuration](configuration.md#hand-edits-nameeditsjson).

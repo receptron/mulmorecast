@@ -79,6 +79,15 @@ The block above is the full default.
 
 With `"telopRenderer": "html"`, the telop text still takes `telop.font`, `size`, `color` and `outlineColor`. Other keys in `htmlTelop` are errors.
 
+### Shorts
+
+`shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; their margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). `telopDuration_s`, `telopRenderer` and `htmlTelop` do not apply. The length range is set on the command line:
+
+| Option         | Default | Meaning                    |
+| -------------- | ------- | -------------------------- |
+| `--min-length` | `30`    | shortest short, in seconds |
+| `--max-length` | `90`    | longest short, in seconds  |
+
 ## Thumbnail style: `thumbnail --style`
 
 Sizes are in pixels of the 1280x720 thumbnail. Full default:

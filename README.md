@@ -10,6 +10,7 @@ Give it one recorded talk or interview and it makes:
 | captions  | an SRT caption track, and a copy of the video with captions and telops burned in |
 | podcast   | audio only, with chapters, jingles and even loudness                             |
 | thumbnail | a thumbnail image: a good frame of the speaker with a catch line                 |
+| shorts    | vertical short clips of the moments that stand alone, with captions and a title  |
 | blog      | a blog post written from the transcript, with YouTube chapters                   |
 
 Transcription (local Whisper), cutting, face detection and rendering all run on your machine. Only the transcript goes to the text model (Claude Code by default); frames never leave the machine.
@@ -25,8 +26,8 @@ Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output
 ## Requirements
 
 - Node.js 24+
-- ffmpeg / ffprobe **7.0 or later** on `PATH`, built with libass (`captions` and `thumbnail` use its `ass` filter)
-- for `blog`, `podcast`, `captions` and `thumbnail`, with the default text provider: Claude Code (`claude` on `PATH`, logged in)
+- ffmpeg / ffprobe **7.0 or later** on `PATH`, built with libass (`captions`, `thumbnail` and `shorts` use its `ass` filter)
+- for `blog`, `podcast`, `captions`, `thumbnail` and `shorts`, with the default text provider: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe` and `check --fill`, with the default transcriber: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). The model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
 - for `captions` with `"telopRenderer": "html"`: Playwright's headless Chromium (`npx playwright-core install chromium-headless-shell`)
 
@@ -40,6 +41,7 @@ node lib/cli.js transcribe talk.mp4                 # output/talk.transcript.jso
 node lib/cli.js video talk.mp4                      # output/talk.edited.mp4 (+ its transcript, telops and edit map)
 node lib/cli.js captions output/talk.edited.mp4     # output/talk.edited.srt + talk.edited.captioned.mp4
 node lib/cli.js thumbnail output/talk.edited.mp4    # output/talk.edited.thumbnail.jpg
+node lib/cli.js shorts output/talk.edited.mp4       # output/talk.edited.short-01.mp4, … + talk.edited.shorts.json
 node lib/cli.js podcast output/talk.edited.mp4      # output/talk.edited.podcast.mp3
 node lib/cli.js blog output/talk.edited.mp4         # output/talk.edited.blog.md
 ```
@@ -110,7 +112,7 @@ Give it the same input as `video`. It serves a page on this machine only (defaul
 node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>]
 ```
 
-Writes `<name>.srt` and `<name>.captioned.mp4`. The text model tidies each caption, says who is speaking (captions are coloured by speaker) and picks telops; your hand telops are added. `--style` changes fonts, sizes, colours and the telop look, including TV-show style HTML banners (`"telopRenderer": "html"`); see [Caption style](docs/configuration.md#caption-style-captions---style).
+Writes `<name>.srt`, `<name>.captioned.mp4` and `<name>.captions.json` (the worded captions, which `shorts` reuses). The text model tidies each caption, says who is speaking (captions are coloured by speaker) and picks telops; your hand telops are added. `--style` changes fonts, sizes, colours and the telop look, including TV-show style HTML banners (`"telopRenderer": "html"`); see [Caption style](docs/configuration.md#caption-style-captions---style).
 
 ### thumbnail
 
@@ -119,6 +121,14 @@ node lib/cli.js thumbnail <edited-video> [output-dir] [--style <style.json>]
 ```
 
 Writes a 1280x720 `<name>.thumbnail.jpg`. The text model picks a catch line and where it is said; frames around there are scored on this machine for the speaker's face, sharpness and stillness. See [Thumbnail style](docs/configuration.md#thumbnail-style-thumbnail---style).
+
+### shorts
+
+```bash
+node lib/cli.js shorts <edited-video> [output-dir] [--style <style.json>] [--min-length <seconds>] [--max-length <seconds>]
+```
+
+Writes `<name>.short-01.mp4`, `<name>.short-02.mp4`, … and the list `<name>.shorts.json`. The text model picks moments that make sense without the rest of the talk (as many as there are, each within the length range, 30–90 s by default); each becomes a vertical 1080x1920 clip framed on the speaker's face (found on this machine), with the captions and a title at the top. Run `captions` first so the shorts show its worded captions; `--style` is the same file as for `captions`. See [How it works](docs/how-it-works.md#shorts).
 
 ### podcast
 
