@@ -1,22 +1,39 @@
 import { parseArgs } from "node:util";
+import { DEFAULT_WHISPER_OPTIONS, defaultInitialPrompt, type WhisperOptions } from "./transcript/whisper_args.js";
 import { type CutOptions, DEFAULT_CUT_OPTIONS } from "./video/plan_cuts.js";
 
 const USAGE = [
-  "usage: mulmorecast video <input-video> [output-dir] [--margin-db <dB>] [--min-cut <seconds>]",
+  "usage: mulmorecast <command> <input-video> [output-dir] [options]",
   "",
   "  video        cut silence and too-quiet parts, then even out the loudness",
+  `    --margin-db       how far below the speech level a part counts as too quiet (default ${DEFAULT_CUT_OPTIONS.marginDb})`,
+  `    --min-cut         shortest quiet part that is cut; shorter pauses stay (default ${DEFAULT_CUT_OPTIONS.minCut_s})`,
+  "  transcribe   transcribe locally with Whisper (word timestamps) into <name>.transcript.json",
+  `    --model           Whisper model (default ${DEFAULT_WHISPER_OPTIONS.model})`,
+  `    --language        spoken language (default ${DEFAULT_WHISPER_OPTIONS.language})`,
+  "    --initial-prompt  text Whisper reads first and imitates (default for ja: a line of fillers, so they are kept)",
+  "",
   "  output-dir   defaults to ./output",
-  `  --margin-db  how far below the speech level a part counts as too quiet (default ${DEFAULT_CUT_OPTIONS.marginDb})`,
-  `  --min-cut    shortest quiet part that is cut; shorter pauses stay (default ${DEFAULT_CUT_OPTIONS.minCut_s})`,
 ].join("\n");
 
-export interface VideoCommand {
+interface InputAndOutput {
   inputPath: string;
   outputDir: string;
+}
+
+export interface VideoCommand extends InputAndOutput {
+  kind: "video";
   cutOptions: CutOptions;
 }
 
-export type ParsedCli = { ok: true; command: VideoCommand } | { ok: false; message: string };
+export interface TranscribeCommand extends InputAndOutput {
+  kind: "transcribe";
+  whisperOptions: WhisperOptions;
+}
+
+export type Command = VideoCommand | TranscribeCommand;
+
+export type ParsedCli = { ok: true; command: Command } | { ok: false; message: string };
 
 const parsePositiveNumber = (name: string, text: string | undefined, fallback: number): number => {
   if (text === undefined) {
@@ -29,28 +46,50 @@ const parsePositiveNumber = (name: string, text: string | undefined, fallback: n
   return value;
 };
 
+const readInputAndOutput = (positionals: readonly string[]): InputAndOutput => {
+  const [inputPath, outputDir = "output"] = positionals;
+  if (inputPath === undefined || positionals.length > 2) {
+    throw new Error("expected <input-video> and an optional [output-dir]");
+  }
+  return { inputPath, outputDir };
+};
+
 const parseVideoCommand = (argv: readonly string[]): VideoCommand => {
   const { positionals, values } = parseArgs({
     args: [...argv],
     allowPositionals: true,
     options: { "margin-db": { type: "string" }, "min-cut": { type: "string" } },
   });
-  const [inputPath, outputDir = "output"] = positionals;
-  if (inputPath === undefined || positionals.length > 2) {
-    throw new Error("expected <input-video> and an optional [output-dir]");
-  }
   const marginDb = parsePositiveNumber("margin-db", values["margin-db"], DEFAULT_CUT_OPTIONS.marginDb);
   const minCut_s = parsePositiveNumber("min-cut", values["min-cut"], DEFAULT_CUT_OPTIONS.minCut_s);
-  return { inputPath, outputDir, cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb, minCut_s } };
+  return { kind: "video", ...readInputAndOutput(positionals), cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb, minCut_s } };
 };
+
+const parseTranscribeCommand = (argv: readonly string[]): TranscribeCommand => {
+  const { positionals, values } = parseArgs({
+    args: [...argv],
+    allowPositionals: true,
+    options: { model: { type: "string" }, language: { type: "string" }, "initial-prompt": { type: "string" } },
+  });
+  const language = values.language ?? DEFAULT_WHISPER_OPTIONS.language;
+  const initialPrompt = values["initial-prompt"] ?? defaultInitialPrompt(language);
+  const whisperOptions: WhisperOptions = {
+    model: values.model ?? DEFAULT_WHISPER_OPTIONS.model,
+    language,
+    ...(initialPrompt === undefined ? {} : { initialPrompt }),
+  };
+  return { kind: "transcribe", ...readInputAndOutput(positionals), whisperOptions };
+};
+
+const isCommandKind = (text: string | undefined): text is Command["kind"] => text === "video" || text === "transcribe";
 
 export const parseCli = (argv: readonly string[]): ParsedCli => {
   const [subcommand, ...rest] = argv;
-  if (subcommand !== "video") {
+  if (!isCommandKind(subcommand)) {
     return { ok: false, message: subcommand === undefined ? USAGE : `unknown command "${subcommand}"\n\n${USAGE}` };
   }
   try {
-    return { ok: true, command: parseVideoCommand(rest) };
+    return { ok: true, command: subcommand === "video" ? parseVideoCommand(rest) : parseTranscribeCommand(rest) };
   } catch (error) {
     return { ok: false, message: `${error instanceof Error ? error.message : String(error)}\n\n${USAGE}` };
   }

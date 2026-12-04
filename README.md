@@ -11,12 +11,13 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: `video` works. podcast, thumbnail and blog are not implemented yet.
+> Status: `video` and `transcribe` work. podcast, thumbnail and blog are not implemented yet.
 
 ## Requirements
 
 - Node.js 22+
 - ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
+- for `transcribe`: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use
 
 ## Usage
 
@@ -40,6 +41,20 @@ Audio is first aligned to the first video frame (streams may start at different 
 | `--min-cut`   | 0.4     | shortest quiet part, in seconds, that is cut                                        |
 
 Only the volume is measured: speech that is loud enough but mumbled or noisy is kept.
+
+### transcribe
+
+```bash
+node lib/cli.js transcribe <input-video> [output-dir] [--model turbo] [--language ja] [--initial-prompt <text>]
+```
+
+Writes `<output-dir>/<name>.transcript.json`: segments and words with start/end times in seconds, transcribed locally by Whisper. The other outputs read this file.
+
+```json
+{ "language": "ja", "segments": [{ "start_s": 0, "end_s": 4.04, "text": "…", "words": [{ "start_s": 0, "end_s": 0.12, "text": "デ", "probability": 0.95 }] }] }
+```
+
+Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript instead of being smoothed away; on the sample interview this also kept more of the speech. Pass `--initial-prompt` to replace it.
 
 ## Development
 

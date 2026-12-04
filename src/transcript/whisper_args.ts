@@ -1,0 +1,30 @@
+export interface WhisperOptions {
+  model: string;
+  language: string;
+  initialPrompt?: string;
+}
+
+// Whisper imitates the style of the prompt. Without fillers in it, it drops えー / あのー from the
+// transcript, and the filler cut cannot find them; with them it also keeps more of the speech.
+const FILLER_PROMPTS: ReadonlyMap<string, string> = new Map([
+  ["ja", "えー、あのー、まあ、その、えっと、なんか、うん、はい。えーと、あのですね、まあ、そうですね。"],
+]);
+
+export const defaultInitialPrompt = (language: string): string | undefined => FILLER_PROMPTS.get(language);
+
+export const DEFAULT_WHISPER_OPTIONS: WhisperOptions = { model: "turbo", language: "ja" };
+
+const WHISPER_SAMPLE_RATE_HZ = 16_000;
+
+export const buildExtractAudioArgs = (inputPath: string, wavPath: string): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath],
+  ...["-map", "0:a:0", "-vn", "-ac", "1", "-ar", String(WHISPER_SAMPLE_RATE_HZ), "-c:a", "pcm_s16le", wavPath],
+];
+
+// fp16 is off because Whisper only runs it on CUDA and warns on every other device.
+export const buildWhisperArgs = (wavPath: string, outputDir: string, options: WhisperOptions): string[] => [
+  wavPath,
+  ...["--model", options.model, "--language", options.language],
+  ...["--word_timestamps", "True", "--output_format", "json", "--output_dir", outputDir, "--fp16", "False", "--verbose", "False"],
+  ...(options.initialPrompt === undefined ? [] : ["--initial_prompt", options.initialPrompt]),
+];
