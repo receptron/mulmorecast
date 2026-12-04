@@ -43,6 +43,23 @@ describe("findTranscriptGaps", () => {
     ]);
   });
 
+  it("spends no slack at the start or end of the video, where there is no word", () => {
+    const transcript = transcriptOf(segment(2.6, 7.4, "中"));
+    const speech = [
+      { start_s: 0, end_s: 2.6 },
+      { start_s: 7.4, end_s: 10 },
+    ];
+    const gaps = findTranscriptGaps(transcript, speech, 10, { ...DEFAULT_GAP_OPTIONS, maxIsland_s: 0 }).map((gap) => [
+      gap.start_s,
+      gap.end_s,
+      Number(gap.speech_s.toFixed(6)),
+    ]);
+    expect(gaps).toEqual([
+      [0, 2.6, 2.1],
+      [7.4, 10, 2.1],
+    ]);
+  });
+
   it("takes gaps around a short island of words as one, and keeps them apart past the limit", () => {
     const islandOf = (length_s: number): Transcript =>
       transcriptOf(segment(0, 10, "前"), segment(40, 40 + length_s, "島"), segment(70 + length_s, 80 + length_s, "後"));
@@ -82,7 +99,7 @@ describe("findTranscriptGaps", () => {
   });
 
   it("finds the whole video when nothing was transcribed, and nothing in a silent one", () => {
-    expect(findTranscriptGaps(transcriptOf(), ALL_SPEECH, 30)).toEqual([{ start_s: 0, end_s: 30, speech_s: 29 }]);
+    expect(findTranscriptGaps(transcriptOf(), ALL_SPEECH, 30)).toEqual([{ start_s: 0, end_s: 30, speech_s: 30 }]);
     expect(findTranscriptGaps(transcriptOf(), [], 30)).toEqual([]);
   });
 });

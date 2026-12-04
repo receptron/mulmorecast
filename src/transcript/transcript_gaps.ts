@@ -31,21 +31,27 @@ const segmentRanges = (segment: TranscriptSegment): TimeRange[] => {
 export const spokenRanges = (transcript: Transcript): TimeRange[] =>
   transcript.segments.flatMap(segmentRanges).toSorted((first, second) => first.start_s - second.start_s);
 
-const holesBetween = (spoken: readonly TimeRange[], duration_s: number): TimeRange[] => {
-  const holes: TimeRange[] = [];
-  const cursor_s = spoken.reduce((end_s, range) => {
-    holes.push({ start_s: end_s, end_s: range.start_s });
+interface Hole extends TimeRange {
+  afterWord: boolean;
+  beforeWord: boolean;
+}
+
+const holesBetween = (spoken: readonly TimeRange[], duration_s: number): Hole[] => {
+  const holes: Hole[] = [];
+  const cursor_s = spoken.reduce((end_s, range, index) => {
+    holes.push({ start_s: end_s, end_s: range.start_s, afterWord: index > 0, beforeWord: true });
     return Math.max(end_s, range.end_s);
   }, 0);
-  holes.push({ start_s: cursor_s, end_s: duration_s });
+  holes.push({ start_s: cursor_s, end_s: duration_s, afterWord: spoken.length > 0, beforeWord: false });
   return holes.filter((hole) => hole.end_s > hole.start_s);
 };
 
 const overlap_s = (range: TimeRange, others: readonly TimeRange[]): number =>
   others.reduce((sum, other) => sum + Math.max(0, Math.min(range.end_s, other.end_s) - Math.max(range.start_s, other.start_s)), 0);
 
-const speechInside = (hole: TimeRange, speech: readonly TimeRange[], slack_s: number): number =>
-  overlap_s({ start_s: hole.start_s + slack_s, end_s: hole.end_s - slack_s }, speech);
+// The slack belongs to a word, so the start and end of the video give none away.
+const speechInside = (hole: Hole, speech: readonly TimeRange[], slack_s: number): number =>
+  overlap_s({ start_s: hole.start_s + (hole.afterWord ? slack_s : 0), end_s: hole.end_s - (hole.beforeWord ? slack_s : 0) }, speech);
 
 const joinNearGaps = (gaps: readonly TranscriptGap[], maxIsland_s: number): TranscriptGap[] =>
   gaps.reduce<TranscriptGap[]>((joined, gap) => {
@@ -67,7 +73,7 @@ export const findTranscriptGaps = (
 ): TranscriptGap[] =>
   joinNearGaps(
     holesBetween(spokenRanges(transcript), duration_s)
-      .map((hole) => ({ ...hole, speech_s: speechInside(hole, speech, options.wordSlack_s) }))
+      .map((hole) => ({ start_s: hole.start_s, end_s: hole.end_s, speech_s: speechInside(hole, speech, options.wordSlack_s) }))
       .filter((gap) => gap.speech_s >= options.minMissingSpeech_s),
     options.maxIsland_s,
   );
