@@ -11,7 +11,7 @@ import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
 import type { CaptionStyle } from "./style.js";
 import { buildSrt, type Telop } from "./subtitle_files.js";
 import type { TopicLabel } from "./topic_labels.js";
-import { buildTranslatePrompt, parseTranslateReply } from "./translate_prompt.js";
+import { buildTranslatePrompt, type EarlierAnswers, NO_EARLIER_ANSWERS, parseTranslateReply } from "./translate_prompt.js";
 
 // Translations run longer than the Japanese they replace, so batches are smaller than for wording.
 const DEFAULT_TRANSLATE_BATCH = 80;
@@ -35,6 +35,8 @@ export const splitForTranslation = (data: CaptionsData, cuesPerBatch: number): B
 interface Translated {
   cues: (string | undefined)[];
   telops: (string | undefined)[];
+  // The latest answer dropped for running over its limit, by the same position.
+  earlier: EarlierAnswers;
 }
 
 // The language to translate into, and the caption rules whose line length the translation must fit.
@@ -43,42 +45,58 @@ interface Target {
   rules: CaptionRules;
 }
 
-const askOnce = async (batch: Batch, target: Target, text: TextModel): Promise<Translated> => {
-  const prompt = buildTranslatePrompt(batch.cues, batch.telops, target.language, target.rules);
+// One ask, then a re-ask for whatever is still missing, up to this many in all.
+const MAX_ASKS = 3;
+
+const askOnce = async (batch: Batch, target: Target, text: TextModel, earlier: EarlierAnswers): Promise<Translated> => {
+  const prompt = buildTranslatePrompt(batch.cues, batch.telops, target.language, target.rules, earlier);
   const reply = parseTranslateReply(await text.ask(prompt), batch.cues, batch.telops.length, target.language, target.rules);
   return {
     cues: batch.cues.map((_cue, index) => reply.captions.get(index + 1)),
     telops: batch.telops.map((_telop, index) => reply.telops.get(index + 1)),
+    earlier: {
+      cues: batch.cues.map((_cue, index) => reply.tooLongCaptions.get(index + 1)),
+      telops: batch.telops.map((_telop, index) => reply.tooLongTelops.get(index + 1)),
+    },
   };
 };
 
 const missingIndices = (texts: readonly (string | undefined)[]): number[] => texts.flatMap((text, index) => (text === undefined ? [index] : []));
 
-// What came back unusable is asked for once more on its own; anything still missing stops the run, since a
-// translated track with Japanese lines left in it is not one to upload.
+const pick = <Item>(items: readonly Item[], indices: readonly number[]): Item[] => indices.flatMap((index) => items.slice(index, index + 1));
+
+// Each gap takes the re-ask's answer for it; anything the re-ask left alone keeps what it had.
+const fill = <Item>(items: readonly Item[], gaps: readonly number[], again: readonly Item[]): Item[] =>
+  items.map((item, index) => (gaps.includes(index) ? (again.at(gaps.indexOf(index)) ?? item) : item));
+
+const askForGaps = async (batch: Batch, target: Target, text: TextModel, sofar: Translated, asksLeft: number): Promise<Translated> => {
+  const cueGaps = missingIndices(sofar.cues);
+  const telopGaps = missingIndices(sofar.telops);
+  if (asksLeft === 0 || cueGaps.length + telopGaps.length === 0) {
+    return sofar;
+  }
+  const subset = { cues: pick(batch.cues, cueGaps), telops: pick(batch.telops, telopGaps) };
+  const again = await askOnce(subset, target, text, { cues: pick(sofar.earlier.cues, cueGaps), telops: pick(sofar.earlier.telops, telopGaps) });
+  const merged = {
+    cues: fill(sofar.cues, cueGaps, again.cues),
+    telops: fill(sofar.telops, telopGaps, again.telops),
+    earlier: { cues: fill(sofar.earlier.cues, cueGaps, again.earlier.cues), telops: fill(sofar.earlier.telops, telopGaps, again.earlier.telops) },
+  };
+  return askForGaps(batch, target, text, merged, asksLeft - 1);
+};
+
+// What came back unusable is asked for again on its own, with the reason; anything still missing stops the run,
+// since a translated track with Japanese lines left in it is not one to upload.
 const translateBatch = async (batch: Batch, target: Target, text: TextModel): Promise<Batch> => {
-  const first = await askOnce(batch, target, text);
-  const cueGaps = missingIndices(first.cues);
-  const telopGaps = missingIndices(first.telops);
-  const retry =
-    cueGaps.length + telopGaps.length === 0
-      ? { cues: [], telops: [] }
-      : await askOnce(
-          { cues: cueGaps.flatMap((index) => batch.cues.slice(index, index + 1)), telops: telopGaps.flatMap((index) => batch.telops.slice(index, index + 1)) },
-          target,
-          text,
-        );
-  const fill = (texts: readonly (string | undefined)[], gaps: readonly number[], again: readonly (string | undefined)[]): (string | undefined)[] =>
-    texts.map((value, index) => value ?? again.at(gaps.indexOf(index)));
-  const cues = fill(first.cues, cueGaps, retry.cues);
-  const telops = fill(first.telops, telopGaps, retry.telops);
+  const first = await askOnce(batch, target, text, NO_EARLIER_ANSWERS);
+  const { cues, telops } = await askForGaps(batch, target, text, first, MAX_ASKS - 1);
   const unanswered = [
     ...missingIndices(cues).map((index) => batch.cues.at(index)?.start_s),
     ...missingIndices(telops).map((index) => batch.telops.at(index)?.start_s),
   ];
   if (unanswered.length > 0) {
     throw new Error(
-      `no usable ${target.language} translation for the lines at ${unanswered.map((time_s) => formatTimestamp(time_s ?? 0)).join(", ")} (asked twice)`,
+      `no usable ${target.language} translation for the lines at ${unanswered.map((time_s) => formatTimestamp(time_s ?? 0)).join(", ")} (asked ${String(MAX_ASKS)} times)`,
     );
   }
   return {
