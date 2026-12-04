@@ -18,7 +18,7 @@ On the sample, every word gap of 1.5 s or more left after the volume cut was a f
 4. Filler cuts are subtracted from the volume plan's kept ranges, then rendered by frame number as before.
 5. The transcript is moved onto the edited clock (`src/transcript/remap.ts`): a word stays when its middle was kept.
 
-`transcribe` now extracts audio through the same alignment as the cut analysis (first sample on the first video frame, padded to the video length), so transcript times are video times.
+`transcribe` now extracts audio through the same alignment as the cut analysis (first sample on the first video frame, padded or trimmed to the video length), so transcript times are video times.
 
 ## Verification
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { remapTranscript } from "../src/transcript/remap.js";
-import type { Transcript } from "../src/transcript/transcript.js";
+import { parseTranscriptJson, type Transcript } from "../src/transcript/transcript.js";
 
 const PAL = { numerator: 25, denominator: 1 };
 
@@ -33,12 +33,26 @@ describe("remapTranscript", () => {
     ]);
   });
 
-  it("rebuilds the text of a segment that lost words, trimming Whisper's leading spaces", () => {
-    const spaced: Transcript = {
-      language: "ja",
-      segments: [{ start_s: 0, end_s: 3, text: "えー、 YouTube です", words: [word("えー、", 0, 1), word(" YouTube", 1, 2), word(" です", 2, 3)] }],
-    };
-    expect(remapTranscript(spaced, [{ first: 25, last: 74 }], PAL).segments[0]?.text).toBe("YouTube です");
+  it("rebuilds the text of a parsed segment that lost words, with a space only between Latin words", () => {
+    const parsed = parseTranscriptJson(
+      JSON.stringify({
+        language: "ja",
+        segments: [
+          {
+            start_s: 0,
+            end_s: 4,
+            text: "えー、 Open AI の",
+            words: [
+              { text: "えー、", start_s: 0, end_s: 1 },
+              { text: " Open", start_s: 1, end_s: 2 },
+              { text: " AI", start_s: 2, end_s: 3 },
+              { text: "の", start_s: 3, end_s: 4 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(remapTranscript(parsed, [{ first: 25, last: 99 }], PAL).segments[0]?.text).toBe("Open AIの");
   });
 
   it("clamps a kept word that straddles a cut", () => {

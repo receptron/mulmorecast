@@ -16,11 +16,12 @@ describe("buildSelectExpression", () => {
 });
 
 describe("buildAlignedAudioFilters", () => {
-  it("starts audio at the first video frame, pads it to the video's length and restarts the clock", () => {
+  it("starts audio at the first video frame, pads or trims it to the video's length and restarts the clock", () => {
     expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.5, videoDuration_s: 4.2 })).toEqual([
       "aresample=16000:async=1:first_pts=24000",
       "apad=whole_dur=4.2",
       "asetpts=N/SR/TB",
+      "atrim=duration=4.2",
     ]);
   });
 
@@ -38,7 +39,7 @@ describe("buildFilterScript", () => {
   });
 
   it("aligns audio to the video, then cuts it into frames one video frame long, padding the last", () => {
-    expect(script).toContain("[0:a:0]aresample=48000:async=1:first_pts=0,apad=whole_dur=6,asetpts=N/SR/TB,asetnsamples=n=1920:p=1,aselect=");
+    expect(script).toContain("[0:a:0]aresample=48000:async=1:first_pts=0,apad=whole_dur=6,asetpts=N/SR/TB,atrim=duration=6,asetnsamples=n=1920:p=1,aselect=");
   });
 
   it("raises the selection rate when the frame rate needs it", () => {

@@ -35,6 +35,15 @@ const remapWord = (word: TranscriptWord, pieces: readonly KeptPiece[]): Transcri
   return piece === undefined ? undefined : { ...word, start_s: toOutput(piece, word.start_s), end_s: toOutput(piece, word.end_s) };
 };
 
+const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Nd}]/u;
+
+// Word texts come trimmed; Japanese joins without spaces, but two Latin words need one between them.
+const joinWords = (texts: readonly string[]): string =>
+  texts.reduce((joined, text) => {
+    const needsSpace = LATIN_OR_DIGIT.test(joined.at(-1) ?? "") && LATIN_OR_DIGIT.test(text.at(0) ?? "");
+    return needsSpace ? `${joined} ${text}` : `${joined}${text}`;
+  }, "");
+
 const remapSegment = (segment: TranscriptSegment, pieces: readonly KeptPiece[]): TranscriptSegment | undefined => {
   if (segment.words.length === 0) {
     const piece = pieceAt(pieces, (segment.start_s + segment.end_s) / 2);
@@ -47,13 +56,7 @@ const remapSegment = (segment: TranscriptSegment, pieces: readonly KeptPiece[]):
     return undefined;
   }
   // When words were cut the original text would still contain them, so it is rebuilt from the words kept.
-  const text =
-    words.length === segment.words.length
-      ? segment.text
-      : words
-          .map((word) => word.text)
-          .join("")
-          .trim();
+  const text = words.length === segment.words.length ? segment.text : joinWords(words.map((word) => word.text));
   return { ...segment, start_s: first.start_s, end_s: last.end_s, text, words };
 };
 
