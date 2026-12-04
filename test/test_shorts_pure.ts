@@ -84,6 +84,18 @@ describe("planClips", () => {
     ]);
   });
 
+  it("ignores a word Whisper stamped far ahead when placing the end", () => {
+    const word = (text: string, start_s: number, end_s: number) => ({ start_s, end_s, text, probability: 1 });
+    const stray: Transcript = {
+      language: "ja",
+      segments: [
+        { start_s: 0, end_s: 75, text: "本題", words: [word("本", 0, 1), word("題", 40, 41), word("うん", 74, 75)] },
+        { start_s: 42, end_s: 50, text: "次", words: [word("次", 42, 43)] },
+      ],
+    };
+    expect(planClips([pick(0, 0)], stray, DEFAULT_SHORT_LIMITS).clips.map((clip) => clip.end_s)).toEqual([41 + CLIP_TAIL_S]);
+  });
+
   it("rejects clips outside the length range, with long titles, or overlapping an earlier one, in time order", () => {
     const plan = planClips(
       [pick(200, 260), pick(0, 10), pick(0, 200), pick(30, 80, "あ".repeat(21)), pick(40, 90), pick(70, 120)],

@@ -1,3 +1,4 @@
+import { dropStrayWords } from "../transcript/stray_words.js";
 import type { Transcript, TranscriptSegment } from "../transcript/transcript.js";
 import type { ShortLimits, ShortPick } from "./shorts_prompt.js";
 
@@ -34,8 +35,11 @@ const toSpokenLine = (segment: TranscriptSegment): SpokenLine => {
   return { start_s: first?.start_s ?? segment.start_s, end_s: last?.end_s ?? segment.end_s };
 };
 
+// A word Whisper stamped far from its neighbours would stretch a clip to it, so only words in time order count.
 const spokenLines = (transcript: Transcript): { line: SpokenLine; start_s: number }[] =>
-  transcript.segments.filter((segment) => segment.text.trim() !== "").map((segment) => ({ line: toSpokenLine(segment), start_s: segment.start_s }));
+  dropStrayWords(transcript)
+    .segments.filter((segment) => segment.text.trim() !== "")
+    .map((segment) => ({ line: toSpokenLine(segment), start_s: segment.start_s }));
 
 // The model read each line's start rounded down to the second, so the line is the one whose start is nearest.
 const nearestIndex = (time_s: number, starts: readonly number[], from: number): number =>
