@@ -129,6 +129,26 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
   );
 });
 
+describe("makeCaptions with hand telops", () => {
+  const captionWith = async (name: string, handTelops: readonly { start_s: number; text: string }[]) => {
+    const transcriptPath = path.join(workDir, `${name}.json`);
+    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    const run: CommandRunner = (command) => Promise.resolve(command === "claude" ? REPLY : "");
+    const paths = { srtPath: path.join(workDir, `${name}.srt`), videoPath: path.join(workDir, `${name}.mp4`) };
+    return makeCaptions("talk.mp4", transcriptPath, paths, { ...DEFAULT_CAPTION_OPTIONS, handTelops }, builtinToolkit(run));
+  };
+
+  it("lets a hand telop replace a generated one nearby", async () => {
+    const edit = await captionWith("handnear", [{ start_s: 3, text: "手動" }]);
+    expect(edit.telops).toEqual([{ start_s: 3, text: "手動" }]);
+  });
+
+  it("keeps a generated telop far from every hand one", async () => {
+    const edit = await captionWith("handfar", [{ start_s: 100, text: "手動" }]);
+    expect(edit.telops.map((telop) => telop.text)).toEqual(["天気の話", "手動"]);
+  });
+});
+
 describe("makeCaptions before rendering", () => {
   const refuses = async (name: string, segment: unknown, message: RegExp): Promise<void> => {
     const calls: string[] = [];

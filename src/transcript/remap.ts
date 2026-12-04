@@ -1,4 +1,4 @@
-import type { FrameRange, FrameRate } from "../video/frame_grid.js";
+import { type FrameRange, type FrameRate, toFrameIndex } from "../video/frame_grid.js";
 import { joinWords } from "./join_words.js";
 import type { Transcript, TranscriptSegment, TranscriptWord } from "./transcript.js";
 
@@ -50,6 +50,21 @@ const remapSegment = (segment: TranscriptSegment, pieces: readonly KeptPiece[]):
   // When words were cut the original text would still contain them, so it is rebuilt from the words kept.
   const text = words.length === segment.words.length ? segment.text : joinWords(words.map((word) => word.text));
   return { ...segment, start_s: first.start_s, end_s: last.end_s, text, words };
+};
+
+const frameCount = (range: FrameRange): number => range.last - range.first + 1;
+
+// A moment of the source on the edited video's clock; undefined when its frame was cut. It is snapped to a frame
+// the same way the cuts are, so a moment written at a cut's end lands on the first kept frame instead of just before it.
+export const toEditedTime = (time_s: number, ranges: readonly FrameRange[], frameRate: FrameRate): number | undefined => {
+  const frame = toFrameIndex(time_s, frameRate);
+  const index = ranges.findIndex((range) => frame >= range.first && frame <= range.last);
+  const range = ranges.at(index);
+  if (index < 0 || range === undefined) {
+    return undefined;
+  }
+  const framesBefore = ranges.slice(0, index).reduce((sum, earlier) => sum + frameCount(earlier), 0);
+  return ((framesBefore + frame - range.first) * frameRate.denominator) / frameRate.numerator;
 };
 
 // Moves a transcript of the source onto the edited video's clock, dropping what was cut.

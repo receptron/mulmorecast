@@ -27,8 +27,24 @@ describe("parseHandEdits", () => {
     expect(edits.cuts[1]).toStrictEqual({ start_s: 600, end_s: 605 });
   });
 
-  it("treats an empty object as no cuts", () => {
-    expect(parseHandEdits("{}")).toStrictEqual({ cuts: [] });
+  it("treats an empty object as no cuts and no telops", () => {
+    expect(parseHandEdits("{}")).toStrictEqual({ cuts: [], telops: [] });
+  });
+
+  it("reads telops on the original clock, trimmed, with an optional note", () => {
+    const edits = parseHandEdits('{"telops": [{"at": "5:10", "text": " 中島さん登場 ", "note": "guest"}, {"at": 12.5, "text": "本題"}]}');
+    expect(edits).toStrictEqual({
+      cuts: [],
+      telops: [
+        { at_s: 310, text: "中島さん登場" },
+        { at_s: 12.5, text: "本題" },
+      ],
+    });
+  });
+
+  it("reads cuts and telops side by side", () => {
+    const edits = parseHandEdits('{"cuts": [{"start": "0:00", "end": "2:02"}], "telops": [{"at": "3:00", "text": "本題"}]}');
+    expect(edits).toStrictEqual({ cuts: [{ start_s: 0, end_s: 122 }], telops: [{ at_s: 180, text: "本題" }] });
   });
 
   it.each([
@@ -41,6 +57,15 @@ describe("parseHandEdits", () => {
     ['{"cuts": [{"start": "0:10", "end": "0:10"}]}', "cuts[0] ends before it starts"],
     ['{"cuts": [{"start": "0:00", "end": "0:10", "why": "x"}]}', 'unknown key "why"'],
     ['{"cuts": [{"start": "0:00", "end": "0:10", "note": 1}]}', "note must be text"],
+    ['{"telops": {}}', "telops must be a list"],
+    ['{"telops": ["本題"]}', "telops[0] must be"],
+    ['{"telops": [{"text": "本題"}]}', "telops[0].at must be"],
+    ['{"telops": [{"at": "9:99", "text": "本題"}]}', "telops[0].at must be"],
+    ['{"telops": [{"at": "1:00"}]}', "telops[0].text must be non-empty text"],
+    ['{"telops": [{"at": "1:00", "text": "  "}]}', "telops[0].text must be non-empty text"],
+    ['{"telops": [{"at": "1:00", "text": 3}]}', "telops[0].text must be non-empty text"],
+    ['{"telops": [{"at": "1:00", "text": "x", "start": "1:00"}]}', 'unknown key "start"'],
+    ['{"telops": [{"at": "1:00", "text": "x", "note": false}]}', "telops[0].note must be text"],
   ])("rejects %s", (jsonText, message) => {
     expect(() => parseHandEdits(jsonText)).toThrow(message);
   });
