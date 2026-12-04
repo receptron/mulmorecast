@@ -34,6 +34,8 @@ const USAGE = [
   "    --style           the captions style JSON (fonts, sizes, colours of the captions and of the title)",
   `    --min-length      shortest short in seconds (default ${String(DEFAULT_SHORT_LIMITS.minLength_s)})`,
   `    --max-length      longest short in seconds (default ${String(DEFAULT_SHORT_LIMITS.maxLength_s)})`,
+  '    --topic           what the shorts should be about, e.g. --topic "Bill Gates"; give it again for more topics',
+  "               each short opens with a hook line, emphasises its keywords in the captions, and pops in its telops",
   "  review       open a local page (127.0.0.1 only) to watch <name>.edited.mp4 with its transcript, mark cuts and telops,",
   "               and add them to <name>.edits.json; give it the same input as video, and run video then captions to apply",
   `    --port            port to listen on (default ${String(DEFAULT_REVIEW_PORT)})`,
@@ -92,6 +94,7 @@ export interface ThumbnailCommand extends StyledCommand {
 export interface ShortsCommand extends StyledCommand {
   kind: "shorts";
   limits: ShortLimits;
+  topics: string[];
 }
 
 export interface ReviewCommand extends InputAndOutput {
@@ -234,8 +237,25 @@ const parseStyledCommand = (kind: "thumbnail", argv: readonly string[]): ParsedC
   return { command: { kind, ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
 };
 
+const readTopics = (values: readonly string[] | undefined): string[] =>
+  (values ?? []).map((value) => {
+    const topic = value.replaceAll(/\s+/gu, " ").trim();
+    if (topic === "") {
+      throw new Error('--topic needs some words, such as --topic "Bill Gates"');
+    }
+    return topic;
+  });
+
+const SHORTS_OPTIONS = {
+  ...CONFIG_OPTION,
+  style: { type: "string" },
+  "min-length": { type: "string" },
+  "max-length": { type: "string" },
+  topic: { type: "string", multiple: true },
+} as const;
+
 const parseShortsCommand = (argv: readonly string[]): ParsedCommand => {
-  const options = { ...CONFIG_OPTION, style: { type: "string" }, "min-length": { type: "string" }, "max-length": { type: "string" } } as const;
+  const options = SHORTS_OPTIONS;
   const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, options)));
   const minLength_s = parsePositiveNumber("min-length", values["min-length"], DEFAULT_SHORT_LIMITS.minLength_s);
   const maxLength_s = parsePositiveNumber("max-length", values["max-length"], DEFAULT_SHORT_LIMITS.maxLength_s);
@@ -244,7 +264,8 @@ const parseShortsCommand = (argv: readonly string[]): ParsedCommand => {
   }
   const stylePath = values.style;
   const limits = { ...DEFAULT_SHORT_LIMITS, minLength_s, maxLength_s };
-  return { command: { kind: "shorts", ...readInputAndOutput(positionals), limits, ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
+  const topics = readTopics(values.topic);
+  return { command: { kind: "shorts", ...readInputAndOutput(positionals), limits, topics, ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
 };
 
 const COMMAND_KINDS: readonly Command["kind"][] = ["video", "review", "transcribe", "check", "blog", "podcast", "captions", "thumbnail", "shorts"];

@@ -22,9 +22,12 @@ Caption example (pixels of a 1920x1080 frame, scaled to the video):
   "speakerColors": { "host": "#8FD8FF" },
   "telop": { "font": "Hiragino Sans", "size": 100 },
   "telopRenderer": "html",
-  "htmlTelop": { "band": "#E8175D", "label": "POINT" }
+  "htmlTelop": { "band": "#E8175D", "label": "POINT" },
+  "shorts": { "hook": { "size": 130, "outlineColor": "#E8175D" }, "emphasisColor": "#FFE600", "emphasisScale_pct": 125 }
 }
 ```
+
+`shorts` only changes shorts: the opening hook line (`hook`, `hookDuration_s`) and the emphasised keywords in the captions (`emphasisColor`, `emphasisScale_pct`).
 
 `"telopRenderer": "html"` needs `npx playwright-core install chromium-headless-shell` once.
 

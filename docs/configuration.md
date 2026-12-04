@@ -81,12 +81,22 @@ With `"telopRenderer": "html"`, the telop text still takes `telop.font`, `size`,
 
 ### Shorts
 
-`shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; their margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). `telopDuration_s`, `telopRenderer` and `htmlTelop` do not apply. The length range is set on the command line:
+`shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; their margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). Telops inside a clip use `telop` and `telopDuration_s`; `telopRenderer` and `htmlTelop` do not apply (they are always drawn as outlined text). What only shorts draw is under `shorts`:
 
-| Option         | Default | Meaning                    |
-| -------------- | ------- | -------------------------- |
-| `--min-length` | `30`    | shortest short, in seconds |
-| `--max-length` | `90`    | longest short, in seconds  |
+| Field                      | Default                                                                                                                               | Meaning                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `shorts.hook`              | `{ "font": "Hiragino Sans", "size": 120, "color": "#FFFFFF", "outlineColor": "#E8175D", "outline": 10, "bold": true, "margin": 560 }` | the opening line; `margin` is from the top, and the clip's telops take the same place once it has gone |
+| `shorts.hookDuration_s`    | `2.5`                                                                                                                                 | how long the opening line stays                                                                        |
+| `shorts.emphasisColor`     | `"#FFE600"`                                                                                                                           | colour of the emphasised words in the captions                                                         |
+| `shorts.emphasisScale_pct` | `120`                                                                                                                                 | their size, in percent of the caption size                                                             |
+
+Other keys in `shorts` are errors. The rest is set on the command line:
+
+| Option         | Default | Meaning                                                                          |
+| -------------- | ------- | -------------------------------------------------------------------------------- |
+| `--min-length` | `30`    | shortest short, in seconds                                                       |
+| `--max-length` | `90`    | longest short, in seconds                                                        |
+| `--topic`      | none    | what the shorts should be about; repeat it for several topics (none: any moment) |
 
 ## Thumbnail style: `thumbnail --style`
 

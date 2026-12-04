@@ -27,6 +27,15 @@ interface HtmlTelopStyle {
   label: string;
 }
 
+// What only shorts draw: the opening line, and the look of emphasised words in captions.
+export interface ShortsStyle {
+  // Its margin is from the top; telops inside a short take the same place once the hook has gone.
+  hook: TextStyle;
+  hookDuration_s: number;
+  emphasisColor: string;
+  emphasisScale_pct: number;
+}
+
 export interface CaptionStyle {
   caption: TextStyle;
   speakerColors: SpeakerColors;
@@ -36,6 +45,7 @@ export interface CaptionStyle {
   // "html" draws telops as designed banners in a headless browser; "ass" as outlined text with the captions.
   telopRenderer: TelopRenderer;
   htmlTelop: HtmlTelopStyle;
+  shorts: ShortsStyle;
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
@@ -45,6 +55,12 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   telopDuration_s: 4,
   telopRenderer: "ass",
   htmlTelop: { band: "#E8175D", bandShade: "#7A002C", border: "#FFFFFF", label: "" },
+  shorts: {
+    hook: { font: "Hiragino Sans", size: 120, color: "#FFFFFF", outlineColor: "#E8175D", outline: 10, bold: true, margin: 560 },
+    hookDuration_s: 2.5,
+    emphasisColor: "#FFE600",
+    emphasisScale_pct: 120,
+  },
 };
 
 const HEX_COLOR = /^#[\dA-Fa-f]{6}$/u;
@@ -187,6 +203,27 @@ const readHtmlTelopStyle = (value: unknown, fallback: HtmlTelopStyle): HtmlTelop
   };
 };
 
+const SHORTS_KEYS: readonly string[] = ["hook", "hookDuration_s", "emphasisColor", "emphasisScale_pct"];
+
+const readShortsStyle = (value: unknown, fallback: ShortsStyle): ShortsStyle => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!isRecord(value)) {
+    throw new Error("style: shorts must be an object");
+  }
+  const unknownKey = Object.keys(value).find((key) => !SHORTS_KEYS.includes(key));
+  if (unknownKey !== undefined) {
+    throw new Error(`style: shorts.${unknownKey} is not one of ${SHORTS_KEYS.join(", ")}`);
+  }
+  return {
+    hook: readTextStyle(value["hook"], fallback.hook, "shorts.hook"),
+    hookDuration_s: readNumber(value["hookDuration_s"], fallback.hookDuration_s, "shorts.hookDuration_s"),
+    emphasisColor: readColor(value["emphasisColor"], fallback.emphasisColor, "shorts.emphasisColor"),
+    emphasisScale_pct: readNumber(value["emphasisScale_pct"], fallback.emphasisScale_pct, "shorts.emphasisScale_pct"),
+  };
+};
+
 // Every field is optional; what the file leaves out keeps the default.
 export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
   const json: unknown = JSON.parse(jsonText);
@@ -200,5 +237,6 @@ export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
     telopDuration_s: readNumber(json["telopDuration_s"], DEFAULT_CAPTION_STYLE.telopDuration_s, "telopDuration_s"),
     telopRenderer: readRenderer(json["telopRenderer"], DEFAULT_CAPTION_STYLE.telopRenderer),
     htmlTelop: readHtmlTelopStyle(json["htmlTelop"], DEFAULT_CAPTION_STYLE.htmlTelop),
+    shorts: readShortsStyle(json["shorts"], DEFAULT_CAPTION_STYLE.shorts),
   };
 };

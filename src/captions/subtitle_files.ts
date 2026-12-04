@@ -29,7 +29,7 @@ const CAPTION_STYLE_NAME = "Caption";
 
 const COLOURED_SPEAKERS: readonly Speaker[] = SPEAKERS.filter((speaker) => speaker !== "guest");
 
-const speakerStyleName = (speaker: Speaker | undefined): string =>
+export const speakerStyleName = (speaker: Speaker | undefined): string =>
   speaker === undefined || speaker === "guest" ? CAPTION_STYLE_NAME : `${CAPTION_STYLE_NAME}-${speaker}`;
 
 // One style per speaker colour; the guest takes the plain caption style.
