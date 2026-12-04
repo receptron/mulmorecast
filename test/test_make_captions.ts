@@ -43,11 +43,12 @@ const withFakeClaude = (prompts: string[]): CommandRunner => {
   };
 };
 
-const makeBlackVideo = async (outputPath: string): Promise<void> => {
+// start_s moves the file's timestamps, as a recording cut from a longer one may have.
+const makeBlackVideo = async (outputPath: string, start_s = 0): Promise<void> => {
   await runCommand("ffmpeg", [
     ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=640x360:r=25:d=${String(DURATION_S)}`],
     ...["-f", "lavfi", "-i", `sine=frequency=330:sample_rate=48000:duration=${String(DURATION_S)}`],
-    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", outputPath],
+    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-output_ts_offset", String(start_s), outputPath],
   ]);
 };
 
@@ -141,13 +142,14 @@ const NOT_MAGENTA_V_MAX = 170;
 const HTML_STYLE = parseCaptionStyle(JSON.stringify({ telopRenderer: "html" }));
 
 describe.skipIf(!libassReady || !browserReady)("makeCaptions with HTML telops, end to end (needs ffmpeg 7+ with libass and Playwright's browser)", () => {
-  it(
-    "lays the designed banner over the video only while the telop is on",
-    async () => {
-      const inputPath = path.join(workDir, "html.mp4");
-      const transcriptPath = path.join(workDir, "html.transcript.json");
-      const paths = { srtPath: path.join(workDir, "out", "html.srt"), videoPath: path.join(workDir, "out", "html.captioned.mp4") };
-      await makeBlackVideo(inputPath);
+  it.each([[0], [5]])(
+    "lays the designed banner over the video only while the telop is on (input timestamps starting at %f s)",
+    async (start_s) => {
+      const name = `html${String(start_s)}`;
+      const inputPath = path.join(workDir, `${name}.mp4`);
+      const transcriptPath = path.join(workDir, `${name}.transcript.json`);
+      const paths = { srtPath: path.join(workDir, "out", `${name}.srt`), videoPath: path.join(workDir, "out", `${name}.captioned.mp4`) };
+      await makeBlackVideo(inputPath, start_s);
       writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
 
       const edit = await makeCaptions(inputPath, transcriptPath, paths, { ...DEFAULT_CAPTION_OPTIONS, style: HTML_STYLE }, builtinToolkit(withFakeClaude([])));
