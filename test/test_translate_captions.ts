@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
 import { breakLines } from "../src/captions/line_breaks.js";
 import { makeTranslatedCaptions, splitForTranslation, translateCaptions } from "../src/captions/translate_captions.js";
-import { buildTranslatePrompt, isLanguageCode, limitsFor, parseTranslateReply } from "../src/captions/translate_prompt.js";
+import { buildTranslatePrompt, canonicalLanguageTag, limitsFor, parseTranslateReply } from "../src/captions/translate_prompt.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildTranslatedCaptionPaths } from "../src/outputs.js";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
@@ -68,14 +68,27 @@ describe("English line breaks", () => {
 });
 
 describe("translation prompt and reply", () => {
-  it("accepts language tags only", () => {
-    expect(["en", "zh-TW", "pt-BR", "fil"].every(isLanguageCode)).toBe(true);
-    expect(["", "EN", "english", "en-", "en-US-x", "../en", "en us"].some(isLanguageCode)).toBe(false);
+  it("canonicalises language tags and refuses anything else", () => {
+    const accepted = [
+      ["en", "en"],
+      ["EN", "en"],
+      ["zh-tw", "zh-TW"],
+      ["zh-hant-tw", "zh-Hant-TW"],
+      ["sr-Latn", "sr-Latn"],
+      ["en-x-test", "en-x-test"],
+      ["fil", "fil"],
+    ];
+    expect(accepted.map(([text = ""]) => canonicalLanguageTag(text))).toEqual(accepted.map(([, tag]) => tag));
+    expect(["", "english", "en-", "en us", "../en", "en/x", "x-foo", "i-klingon", "und"].map(canonicalLanguageTag)).toEqual(
+      Array.from({ length: 9 }, () => undefined),
+    );
   });
 
   it("limits wide-script languages to the Japanese lengths and others to Latin ones", () => {
     expect(limitsFor("en")).toEqual({ maxCaptionChars: 80, maxTelopChars: 40 });
     expect(limitsFor("zh-TW")).toEqual({ maxCaptionChars: 32, maxTelopChars: 18 });
+    expect(limitsFor("ko")).toEqual({ maxCaptionChars: 32, maxTelopChars: 18 });
+    expect(limitsFor("kok")).toEqual({ maxCaptionChars: 80, maxTelopChars: 40 });
   });
 
   it("numbers captions and telops and names the language and limits", () => {
@@ -108,6 +121,29 @@ describe("translation prompt and reply", () => {
     expect([...parsed.captions]).toEqual([[1, "Hello there"]]);
     expect([...parsed.telops]).toEqual([[1, "Below shiitake"]]);
     expect(() => parseTranslateReply("no json", 1, 0, "en")).toThrow("no JSON translation");
+  });
+
+  it("drops an id answered twice, even when one of the answers is unusable", () => {
+    const parsed = parseTranslateReply(
+      reply(
+        [
+          [1, "first"],
+          [1, "second"],
+          [2, "kept"],
+          [3, "fits"],
+          [3, "x".repeat(81)],
+        ],
+        [
+          [1, "one"],
+          [1, "again"],
+        ],
+      ),
+      3,
+      1,
+      "en",
+    );
+    expect([...parsed.captions]).toEqual([[2, "kept"]]);
+    expect([...parsed.telops]).toEqual([]);
   });
 });
 
