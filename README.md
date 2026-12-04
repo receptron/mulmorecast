@@ -11,7 +11,7 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: `video`, `transcribe`, `check`, `blog`, `podcast`, `captions` and `thumbnail` work.
+> Status: `video`, `transcribe`, `check`, `blog`, `podcast`, `captions`, `thumbnail` and `review` work.
 
 ## Requirements
 
