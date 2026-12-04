@@ -1,4 +1,5 @@
 import type { FrameRange, FrameRate } from "../video/frame_grid.js";
+import { joinWords } from "./join_words.js";
 import type { Transcript, TranscriptSegment, TranscriptWord } from "./transcript.js";
 
 interface KeptPiece {
@@ -34,15 +35,6 @@ const remapWord = (word: TranscriptWord, pieces: readonly KeptPiece[]): Transcri
   const piece = pieceAt(pieces, (word.start_s + word.end_s) / 2);
   return piece === undefined ? undefined : { ...word, start_s: toOutput(piece, word.start_s), end_s: toOutput(piece, word.end_s) };
 };
-
-const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Nd}]/u;
-
-// Word texts come trimmed; Japanese joins without spaces, but two Latin words need one between them.
-const joinWords = (texts: readonly string[]): string =>
-  texts.reduce((joined, text) => {
-    const needsSpace = LATIN_OR_DIGIT.test(joined.at(-1) ?? "") && LATIN_OR_DIGIT.test(text.at(0) ?? "");
-    return needsSpace ? `${joined} ${text}` : `${joined}${text}`;
-  }, "");
 
 const remapSegment = (segment: TranscriptSegment, pieces: readonly KeptPiece[]): TranscriptSegment | undefined => {
   if (segment.words.length === 0) {
