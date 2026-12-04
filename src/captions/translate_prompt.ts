@@ -1,4 +1,5 @@
 import { isRecord } from "../is_record.js";
+import { keepUniqueIds } from "../llm/unique_ids.js";
 import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTimestamp } from "../transcript/timestamps.js";
 import type { Cue } from "./cues.js";
@@ -14,16 +15,26 @@ const WIDE_LANGUAGES = ["ja", "zh", "ko"];
 const LATIN_LIMITS: TranslationLimits = { maxCaptionChars: 80, maxTelopChars: 40 };
 const WIDE_LIMITS: TranslationLimits = { maxCaptionChars: 32, maxTelopChars: 18 };
 
-export const limitsFor = (language: string): TranslationLimits =>
-  WIDE_LANGUAGES.some((code) => language.toLowerCase().startsWith(code)) ? WIDE_LIMITS : LATIN_LIMITS;
+const primaryLanguage = (tag: string): string => (tag.split("-").at(0) ?? "").toLowerCase();
+
+export const limitsFor = (language: string): TranslationLimits => (WIDE_LANGUAGES.includes(primaryLanguage(language)) ? WIDE_LIMITS : LATIN_LIMITS);
 
 const PRIMARY_TAG = /^[a-z]{2,3}$/u;
-const REGION_TAG = /^[A-Za-z0-9]{2,8}$/u;
+const FILE_NAME_SAFE = /^[A-Za-z0-9-]+$/u;
 
-// A language tag such as "en", "zh-TW" or "pt-BR": it names output files, so nothing else gets through.
-export const isLanguageCode = (text: string): boolean => {
-  const [primary = "", region, ...rest] = text.split("-");
-  return PRIMARY_TAG.test(primary) && (region === undefined || REGION_TAG.test(region)) && rest.length === 0;
+const canonicalOrUndefined = (text: string): string | undefined => {
+  try {
+    return Intl.getCanonicalLocales(text).at(0);
+  } catch {
+    return undefined;
+  }
+};
+
+// The canonical form of a language tag ("EN" -> "en", "zh-hant-tw" -> "zh-Hant-TW"), or undefined; it names output files.
+export const canonicalLanguageTag = (text: string): string | undefined => {
+  const tag = canonicalOrUndefined(text);
+  const usable = tag !== undefined && FILE_NAME_SAFE.test(tag) && PRIMARY_TAG.test(primaryLanguage(tag)) && primaryLanguage(tag) !== "und";
+  return usable ? tag : undefined;
 };
 
 const instructions = (language: string, limits: TranslationLimits): string[] => [
@@ -58,16 +69,14 @@ export interface TranslateReply {
 
 const isTranslateReply = (value: unknown): boolean => isRecord(value) && Array.isArray(value["captions"]);
 
+const toTextEntry = (entry: unknown): [number, string][] =>
+  isRecord(entry) && typeof entry["id"] === "number" && typeof entry["text"] === "string" ? [[entry["id"], entry["text"].replaceAll(/\s+/gu, " ").trim()]] : [];
+
 const readTexts = (entries: unknown, count: number, maxChars: number): Map<number, string> =>
   new Map(
-    (Array.isArray(entries) ? entries : []).flatMap((entry: unknown): [number, string][] => {
-      if (!isRecord(entry) || typeof entry["id"] !== "number" || typeof entry["text"] !== "string") {
-        return [];
-      }
-      const text = entry["text"].replaceAll(/\s+/gu, " ").trim();
-      const usable = Number.isInteger(entry["id"]) && entry["id"] >= 1 && entry["id"] <= count && text !== "" && Array.from(text).length <= maxChars;
-      return usable ? [[entry["id"], text]] : [];
-    }),
+    [...keepUniqueIds((Array.isArray(entries) ? entries : []).flatMap(toTextEntry))].filter(
+      ([id, text]) => Number.isInteger(id) && id >= 1 && id <= count && text !== "" && Array.from(text).length <= maxChars,
+    ),
   );
 
 export const parseTranslateReply = (reply: string, cueCount: number, telopCount: number, language: string): TranslateReply => {

@@ -174,6 +174,7 @@ describe("parseCli", () => {
       command: { kind: "captions", inputPath: "talk.edited.mp4", outputDir: "output", translate: "en" },
       configPath: undefined,
     });
+    expect(parseCli(["captions", "talk.edited.mp4", "--translate", "zh-hant-tw"])).toMatchObject({ ok: true, command: { translate: "zh-Hant-TW" } });
     expect(failureMessage(["captions", "talk.mp4", "--translate", "../x"])).toContain("--translate takes a language tag");
     expect(failureMessage(["captions", "talk.mp4", "--translate", "English"])).toContain("--translate takes a language tag");
   });

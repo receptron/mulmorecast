@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { isLanguageCode } from "./captions/translate_prompt.js";
+import { canonicalLanguageTag } from "./captions/translate_prompt.js";
 import { DEFAULT_SHORT_LIMITS, type ShortLimits } from "./shorts/shorts_prompt.js";
 import { DEFAULT_WHISPER_OPTIONS } from "./transcript/whisper_args.js";
 import { type CutOptions, DEFAULT_CUT_OPTIONS } from "./video/plan_cuts.js";
@@ -25,7 +25,7 @@ const USAGE = [
   "  podcast      make <name>.podcast.mp3: chapters chosen by the text model from <name>.transcript.json, jingles, loudness",
   "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by the text model",
   "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
-  "    --translate       a language tag (en, zh-TW, ...): translate <name>.captions.json from an earlier run into",
+  "    --translate       a language tag (en, zh-TW, zh-Hant-TW, ...): translate <name>.captions.json from an earlier run into",
   "                      <name>.<tag>.srt, <name>.<tag>.captions.json and <name>.<tag>.captioned.mp4",
   "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
@@ -207,18 +207,23 @@ const parsePlainCommand = (kind: "blog" | "podcast", argv: readonly string[]): P
   return { command: { kind, ...readInputAndOutput(positionals) }, configPath };
 };
 
+const readLanguageTag = (text: string): string => {
+  const tag = canonicalLanguageTag(text);
+  if (tag === undefined) {
+    throw new Error(`--translate takes a language tag such as en, zh-TW or zh-Hant-TW, got "${text}"`);
+  }
+  return tag;
+};
+
 const parseCaptionsCommand = (argv: readonly string[]): ParsedCommand => {
   const options = { ...CONFIG_OPTION, style: { type: "string" }, translate: { type: "string" } } as const;
   const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, options)));
   const { style: stylePath, translate } = values;
-  if (translate !== undefined && !isLanguageCode(translate)) {
-    throw new Error(`--translate takes a language tag such as en or zh-TW, got "${translate}"`);
-  }
   const command: CaptionsCommand = {
     kind: "captions",
     ...readInputAndOutput(positionals),
     ...(stylePath === undefined ? {} : { stylePath }),
-    ...(translate === undefined ? {} : { translate }),
+    ...(translate === undefined ? {} : { translate: readLanguageTag(translate) }),
   };
   return { command, configPath };
 };
