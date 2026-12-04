@@ -356,6 +356,34 @@ describe("makeTranslatedCaptions", () => {
     expect(parseCaptionsData(readFileSync(paths.dataPath, "utf8"))).toEqual(translated);
   });
 
+  it("wraps the translated SRT by the source's caption rules", async () => {
+    const sourceDataPath = path.join(workDir, "compact.captions.json");
+    writeFileSync(sourceDataPath, serializeCaptions({ ...DATA, rules: "compact" }));
+    const longLine = "The software market was smaller than shiitake farms";
+    const run: CommandRunner = (command, _args, input) =>
+      Promise.resolve(
+        command === "claude"
+          ? reply(
+              [
+                [1, "Hello"],
+                [2, longLine],
+                [3, "Smaller than shiitake"],
+              ],
+              [[1, "Below shiitake"]],
+            )
+          : (input ?? ""),
+      );
+    const paths = buildTranslatedCaptionPaths(path.join(workDir, "compact.mp4"), workDir, "en");
+    const translated = await makeTranslatedCaptions(
+      { inputPath: "compact.mp4", sourceDataPath, paths, language: "en", style: DEFAULT_CAPTION_STYLE },
+      builtinToolkit(run),
+    );
+    const compactLines = breakLines(longLine, CAPTION_RULES.compact.maxLineChars);
+    expect(compactLines).not.toEqual(breakLines(longLine, CAPTION_RULES.youtube.maxLineChars));
+    expect(readFileSync(paths.srtPath, "utf8")).toContain(compactLines.join("\n"));
+    expect(translated.rules).toBe("compact");
+  });
+
   it("refuses worded captions with nothing in them before asking the model", async () => {
     const sourceDataPath = path.join(workDir, "empty.captions.json");
     writeFileSync(sourceDataPath, serializeCaptions({ cues: [], telops: [], topics: [] }));

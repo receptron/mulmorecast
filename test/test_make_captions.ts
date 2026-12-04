@@ -5,7 +5,8 @@ import path from "node:path";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildBurnArgs, quoteFilterPath } from "../src/captions/burn_args.js";
-import { CAPTION_RULES } from "../src/captions/caption_rules.js";
+import { CAPTION_RULES, captionSize } from "../src/captions/caption_rules.js";
+import { breakLines } from "../src/captions/line_breaks.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { libassReady } from "./ffmpeg_ready.js";
@@ -344,15 +345,22 @@ describe("makeCaptions topic labels", () => {
     expect(unquoteFilterPath(quoteFilterPath("/work/it's: odd\\dir/c.ass", "posix"))).toBe("/work/it's: odd\\dir/c.ass");
   });
 
-  const captionWithTopics = async (name: string, topicReply: string, style = DEFAULT_CAPTION_OPTIONS.style, rules = DEFAULT_CAPTION_OPTIONS.rules) => {
+  const captionWithTopics = async (
+    name: string,
+    topicReply: string,
+    style = DEFAULT_CAPTION_OPTIONS.style,
+    rules = DEFAULT_CAPTION_OPTIONS.rules,
+    transcript: unknown = TRANSCRIPT,
+    captionReply = REPLY,
+  ) => {
     const transcriptPath = path.join(workDir, `${name}.json`);
-    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    writeFileSync(transcriptPath, JSON.stringify(transcript));
     const prompts: string[] = [];
     const burnedAss: string[] = [];
     const run: CommandRunner = (command, args, input) => {
       if (command === "claude") {
         prompts.push(input ?? "");
-        return Promise.resolve((input ?? "").includes('{"topics"') ? topicReply : REPLY);
+        return Promise.resolve((input ?? "").includes('{"topics"') ? topicReply : captionReply);
       }
       const assPath = assPathIn(args);
       if (assPath !== undefined) {
@@ -393,6 +401,34 @@ describe("makeCaptions topic labels", () => {
     expect(result.prompts[0]).toContain("1 秒に 4 文字");
     expect(result.prompts[0]).toMatch(/\[1\] 0:00 （最大 \d+ 文字） /u);
     expect(result.data.rules).toBe("film");
+  });
+
+  it("groups, wraps and sizes the captions by the chosen rules through to the files and the burn", async () => {
+    // Nine unbroken four-character words: one cue under compact's two lines of 20, two under youtube's lines of 16.
+    const spoken = ["経済成長", "技術革新", "市場拡大", "人材育成", "研究開発", "国際競争", "産業構造", "情報通信", "社会基盤"];
+    const transcript = {
+      language: "ja",
+      segments: [
+        {
+          start_s: 0,
+          end_s: 2.7,
+          text: spoken.join(""),
+          words: spoken.map((text, index) => ({ start_s: index * 0.3, end_s: (index + 1) * 0.3, text, probability: 0.9 })),
+        },
+      ],
+    };
+    const caption = spoken.join("");
+    const captionReply = JSON.stringify({ captions: [{ id: 1, text: caption }], telops: [] });
+    const result = await captionWithTopics("compact", "sorry", DEFAULT_CAPTION_OPTIONS.style, CAPTION_RULES.compact, transcript, captionReply);
+    const compactLines = breakLines(caption, CAPTION_RULES.compact.maxLineChars);
+    expect(compactLines).not.toEqual(breakLines(caption, CAPTION_RULES.youtube.maxLineChars));
+    expect(result.prompts[0]).toContain("[1] ");
+    expect(result.prompts[0]).not.toContain("[2] ");
+    expect(result.edit.cues.map((entry) => entry.text)).toEqual([caption]);
+    expect(readFileSync(path.join(workDir, "compact.srt"), "utf8")).toContain(compactLines.join("\n"));
+    expect(result.burnedAss[0]).toContain(compactLines.join("\\N"));
+    expect(result.burnedAss[0]).toContain(`Hiragino Sans,${String(captionSize(CAPTION_RULES.compact, DEFAULT_CAPTION_OPTIONS.style.caption.size))},`);
+    expect(result.data.rules).toBe("compact");
   });
 
   it("does not ask for labels when showTopics is false", async () => {
