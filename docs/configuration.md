@@ -1,0 +1,144 @@
+# Configuration
+
+[日本語](ja/configuration.md) · [README](../README.md)
+
+All settings are JSON files. Every field is optional unless marked otherwise; a field left out keeps its default. Unknown keys are errors where noted, so a typo is reported instead of silently ignored.
+
+## Hand edits: `<name>.edits.json`
+
+Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the recording's name. Written by you, or appended to by `review`.
+
+```json
+{
+  "cuts": [{ "start": "0:00", "end": "2:02", "note": "before the greeting" }],
+  "telops": [{ "at": "5:10", "text": "Guest arrives" }]
+}
+```
+
+| Field           | Type | Meaning                                             |
+| --------------- | ---- | --------------------------------------------------- |
+| `cuts[].start`  | time | required; where the cut starts                      |
+| `cuts[].end`    | time | required; where it ends; must be after `start`      |
+| `cuts[].note`   | text | optional; a reminder for you, ignored by the tools  |
+| `telops[].at`   | time | required; when the telop appears                    |
+| `telops[].text` | text | required; not blank; surrounding spaces are trimmed |
+| `telops[].note` | text | optional                                            |
+
+- **Times are on the original recording's clock**, so they stay put when the automatic cuts change. A time is `m:ss`, `h:mm:ss` (either with a `.fraction`) or a number of seconds.
+- Both lists are optional. Any other key, at the top level or in an entry, is an error.
+- A telop whose moment was cut is reported and left out.
+- `review` appends new entries after the existing ones with `"note": "review"`, keeping what was there as written.
+
+After editing, run `video` and then `captions` again.
+
+## Caption style: `captions --style`
+
+```bash
+node lib/cli.js captions output/talk.edited.mp4 --style style.json
+```
+
+Sizes, outlines and margins are in pixels of a 1920x1080 frame and scale with the video. Colours are `#RRGGBB`.
+
+```json
+{
+  "caption": { "font": "Hiragino Sans", "size": 76, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
+  "speakerColors": { "host": "#8FD8FF", "other": "#B9F5A0" },
+  "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 60 },
+  "telopDuration_s": 4,
+  "telopRenderer": "ass",
+  "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" }
+}
+```
+
+The block above is the full default.
+
+### `caption` and `telop` (text style)
+
+| Field          | Default (caption / telop) | Meaning                                                                 |
+| -------------- | ------------------------- | ----------------------------------------------------------------------- |
+| `font`         | `Hiragino Sans`           | font family; may not contain a comma, a line break or `" ' < > \ ; { }` |
+| `size`         | `76` / `92`               | font size                                                               |
+| `color`        | `#FFFFFF` / `#FFE600`     | text colour; for captions, the guest's colour                           |
+| `outlineColor` | `#000000` / `#1A1A1A`     | outline colour                                                          |
+| `outline`      | `5` / `7`                 | outline width                                                           |
+| `bold`         | `true` / `true`           | bold text                                                               |
+| `margin`       | `50` / `60`               | distance from the frame edge: bottom for captions, top for telops       |
+
+### Other fields
+
+| Field                 | Default   | Meaning                                                                                    |
+| --------------------- | --------- | ------------------------------------------------------------------------------------------ |
+| `speakerColors.host`  | `#8FD8FF` | caption colour for the interviewer                                                         |
+| `speakerColors.other` | `#B9F5A0` | caption colour for anyone else; the guest takes `caption.color` (other keys are errors)    |
+| `telopDuration_s`     | `4`       | seconds a telop stays on screen                                                            |
+| `telopRenderer`       | `ass`     | `ass`: outlined text with the captions; `html`: designed banners (needs headless Chromium) |
+| `htmlTelop.band`      | `#E8175D` | banner colour                                                                              |
+| `htmlTelop.bandShade` | `#7A002C` | the drop shade under the banner                                                            |
+| `htmlTelop.border`    | `#FFFFFF` | banner border                                                                              |
+| `htmlTelop.label`     | `""`      | a small corner tag such as `POINT`; empty for none                                         |
+
+With `"telopRenderer": "html"`, the telop text still takes `telop.font`, `size`, `color` and `outlineColor`. Other keys in `htmlTelop` are errors.
+
+## Thumbnail style: `thumbnail --style`
+
+Sizes are in pixels of the 1280x720 thumbnail. Full default:
+
+```json
+{
+  "text": { "font": "Hiragino Sans", "size": 118, "color": "#FFE600", "outlineColor": "#000000", "outline": 9, "bold": true, "margin": 36 },
+  "maxLineChars": 9,
+  "bandOpacity": 0.45,
+  "bandHeight": 300,
+  "maxZoom": 1.3
+}
+```
+
+| Field          | Default | Meaning                                                                         |
+| -------------- | ------- | ------------------------------------------------------------------------------- |
+| `text`         | above   | the catch line's text style; same fields as `caption` above                     |
+| `maxLineChars` | `9`     | characters per line before the catch line breaks; a whole number, 1+            |
+| `bandOpacity`  | `0.45`  | darkness of the band behind the text, from 0 (none) to 1 (black)                |
+| `bandHeight`   | `300`   | height of that band                                                             |
+| `maxZoom`      | `1.3`   | how far the picture may be enlarged towards the face; `1` keeps the whole frame |
+
+## Providers and plugins: `mulmorecast.config.json`
+
+Read from the working directory, or from the file given with `--config <file>` (accepted by every command, before or after the command name).
+
+```json
+{
+  "plugins": ["./examples/plugins/openai_compatible.ts"],
+  "text": { "provider": "openai-compatible", "options": { "baseUrl": "http://localhost:11434/v1", "model": "llama3.1" } },
+  "transcriber": { "provider": "whisper-cli", "options": { "model": "turbo", "language": "ja" } }
+}
+```
+
+| Field                  | Default       | Meaning                                                                                                                      |
+| ---------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`              | `[]`          | modules to load; a path is resolved from the config file's directory, anything else is imported as a package installed there |
+| `text.provider`        | `claude-code` | the text provider: blog, podcast chapters, caption wording and speakers, thumbnail line                                      |
+| `text.options`         | `{}`          | passed to that provider                                                                                                      |
+| `transcriber.provider` | `whisper-cli` | the transcriber: `transcribe`, `check --fill`                                                                                |
+| `transcriber.options`  | `{}`          | passed to that provider                                                                                                      |
+
+Other keys, at the top level or inside `text` / `transcriber`, are errors.
+
+### `whisper-cli` options
+
+| Option          | Default                                    | Meaning                                                           |
+| --------------- | ------------------------------------------ | ----------------------------------------------------------------- |
+| `model`         | `turbo`                                    | Whisper model                                                     |
+| `language`      | `ja`                                       | spoken language                                                   |
+| `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off |
+
+An unknown option is an error. `--model`, `--language` and `--initial-prompt` on the command line win over the file.
+
+### Writing a plugin
+
+A plugin is a module that exports `providers`, a list of `{ kind: "text" | "transcriber", name, create(options, context) }`. `create` returns `{ name, ask(prompt) }` for text or `{ name, transcribe({ wavPath, source }) }` for a transcriber; the transcript's times must be the WAV's times (types in `src/providers/types.ts`). A provider name used twice is an error, and an unknown name lists the known ones. Plugins are code you run: load only modules you trust.
+
+`examples/plugins/openai_compatible.ts` is a text provider for any OpenAI-compatible chat API (`model` is required; `baseUrl`, `apiKeyEnv` (default `OPENAI_API_KEY`) and `timeout_ms` are optional). Node 24 and later load a `.ts` plugin directly.
+
+## Podcast sound: `assets/podcast/*.json`
+
+`intro.json`, `stinger.json` and `outro.json` are [jinglescript](https://www.npmjs.com/package/jinglescript) scores. Edit them to change the show's sound; the same score always renders the same audio.

@@ -1,0 +1,71 @@
+# How it works
+
+[日本語](ja/how-it-works.md) · [README](../README.md)
+
+The pipeline has two halves. `transcribe` and `video` work on the recording; every other step works on the edited video and its transcript, so all their times are on the edited video's clock.
+
+```
+recording ──transcribe──▶ transcript ──┐
+    │                                   ▼
+    └──────────────video (+ edits.json)──▶ edited video + edited transcript + telops + edit map
+                                              │
+                    ┌──────────┬──────────┬───┴──────┬──────────┐
+                 captions   thumbnail   podcast     blog      review ──▶ edits.json
+```
+
+## transcribe
+
+Whisper runs locally (`whisper` of openai-whisper) and returns segments and words with start and end times in seconds.
+
+- **Fillers are kept on purpose.** Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript where `video` can find and cut them. The prompt is given to every 30-second window (`--carry_initial_prompt`): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file.
+- **Skipped speech is refilled.** Whisper sometimes skips whole windows. After transcribing, the audio level is measured as `video` does it, and every stretch between words that holds enough speech-level audio is cut out and transcribed again on its own; the words it returns replace whatever was there (stray words left between skipped windows are usually a line from elsewhere said again). This repeats a limited number of times; anything still missing is printed with its times. `check` runs the same detection on an existing transcript, and `check --fill` the same repair.
+
+## video
+
+1. **Level-based cuts.** The audio level is measured in short windows. The reference "speech level" is a high percentile of the recording's own levels, and anything more than `--margin-db` below it counts as too quiet, so the threshold follows the recording instead of a fixed dB value that is too strict for a quiet microphone and too loose for a loud one. Quiet parts shorter than `--min-cut` stay. A little is kept before speech and more after it, because sentence endings (especially in Japanese) trail off quietly. Only the volume is measured: speech that is loud enough but mumbled is kept.
+2. **Filler cuts.** With a transcript, Japanese fillers are cut: drawn-out hesitations (えー, えーと, あのー, そのー, うーん…) always, and words that also carry meaning (まあ, あの, その, なんか) only when set apart by pauses. Replies such as はい / ええ stay. Each cut runs between the words around the filler, moved to the quietest point near them so word edges are not clipped.
+3. **Hand cuts** from `<name>.edits.json` are taken out on top (see [Configuration](configuration.md#hand-edits-nameeditsjson)).
+4. **Frame-grid sync.** Audio is first aligned to the first video frame (streams may start at different times). Every cut is then snapped to whole video frames, and video and audio are cut at the same frame numbers, so lip sync holds however many cuts there are. The output ends with the video track even when the audio runs longer. Constant-frame-rate input is assumed.
+5. **Loudness.** What remains is normalised to -14 LUFS, the level YouTube normalises to.
+
+Then the side files are written:
+
+- `<name>.edited.transcript.json`: the transcript moved onto the edited clock (a word stays when its middle was kept, with its edges clamped to the kept piece; the rest is dropped).
+- `<name>.edited.telops.json`: hand telops moved to where their moment ended up; a telop whose moment was cut is reported and left out. Always written, empty when there are none, so an old list does not linger.
+- `<name>.edited.map.json`: which frames of the recording the edited video holds. It is removed before rendering and written only after the render succeeds, so a map on disk always describes the video beside it.
+
+## review
+
+`review` serves one page on `127.0.0.1` that plays the edited video beside its transcript and the current telops. Marks are made on the edited clock; on save the server turns them back into the recording's clock through the edit map and appends them to `<name>.edits.json`, after the entries already there, which are kept as written, notes included. New entries get `"note": "review"`. The file is replaced atomically and saves run one at a time.
+
+Because the page can write a file, it only answers requests addressed to its own host and port, and only accepts saves that carry the page's own `Origin` and a JSON body under a size cap. Internal errors are logged in the terminal, not sent to the page.
+
+## captions
+
+1. **Cues from word timings.** Fillers are dropped, and a caption ends at a pause, within two lines of 16 characters and six seconds.
+2. **The text model** tidies each caption against the sentence-level transcript (fillers, misheard and dropped words), says who is speaking (`guest`: the person interviewed or the main speaker; `host`: the interviewer; `other`), and picks telops: short phrases shown large at the top for a few seconds, spaced out so they stay rare. Long talks are sent in batches. Where its answer for a caption is unusable, the caption keeps the transcribed words.
+3. **Hand telops** from `<name>.telops.json` are merged in; the model's own telops that come too close to a hand one are dropped.
+4. **Output.** The SRT is written for YouTube's caption track, and captions and telops are burned in through an ASS subtitle file (audio copied as is). Burned-in captions are coloured by speaker.
+
+**HTML telops.** With `"telopRenderer": "html"`, each telop is an HTML page (a slanted banner with a border and a drop shade, and an optional corner tag) rendered to a transparent PNG at the video's size by a local headless Chromium. Sizes are designed on a 1920-wide frame and zoomed to the real width. The PNGs are joined into one image stream by ffmpeg's concat demuxer, with a blank image between telops, and laid over the captioned picture in the same pass, so even a long talk burns in once. Telops that would overlap are cut short where the next one starts.
+
+## thumbnail
+
+1. The text model reads the transcript and answers with a catch line of up to 16 characters and up to three moments where it is said. A line that comes back too long is sent back once.
+2. Candidate frames are taken around those moments and across the whole video, and scored on this machine. A face detector ([Human](https://github.com/vladmandic/human), WebAssembly, models shipped in the package) finds the speaker's face, how far it is turned, and whether the eyes are shut or looking down; sharpness, stillness (little change a fifth of a second either side) and exposure break ties.
+3. The picture is cropped towards the face (up to `maxZoom`), the catch line is drawn large on the side away from the face over a dark band, and the result is saved as a 1280x720 JPEG.
+
+## podcast
+
+1. The text model picks a title and chapters (where the topic changes). Each chapter start is moved to the nearest spoken line, and chapters shorter than a minute are merged into the one before.
+2. [jinglescript](https://www.npmjs.com/package/jinglescript) renders an intro, a chapter stinger and an outro from the scores in `assets/podcast/` (`intro.json`, `stinger.json`, `outro.json`). The same scores give the same audio every time; edit them to change the show's sound.
+3. ffmpeg plays the intro, chapter 1, then a pause, the stinger and a pause before each next chapter, and the outro. Jingles sit a little under the speech; the whole is normalised to -16 LUFS / -1.5 dBTP; the title and ID3 chapters are written into the MP3. Each later chapter starts at the pause before its stinger, so a jump plays the stinger first.
+
+## blog
+
+1. The text model writes an article from the timed transcript: a title, a lead, sections, quotes, and a `## チャプター` list in the `m:ss 見出し` form YouTube turns into chapters. Fillers and misrecognitions are cleaned up; facts not in the transcript are not added.
+2. [chaff](https://www.npmjs.com/package/chaffjs) checks it as an owned-media article. If it finds anything, the model rewrites once following chaff's plan, and the counts before and after are printed.
+
+## Providers
+
+Steps that call an AI go through a provider: a `text` provider (blog, podcast chapters, caption wording and speakers, thumbnail line) and a `transcriber` (transcribe, check --fill). The built-ins are Claude Code (`claude -p`) and local Whisper; either can be replaced by a plugin. See [Providers and plugins](configuration.md#providers-and-plugins-mulmorecastconfigjson).
