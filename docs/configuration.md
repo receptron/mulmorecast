@@ -113,7 +113,7 @@ Line length, number of lines and reading speed of the captions. Punctuation is n
 | `film`    | 13                  | 2     | 100%                             | each caption shortened to what can be read at 4 characters a second while it is shown |
 | `compact` | 20                  | 2     | 80%                              | tidied as spoken                                                                      |
 
-With `film`, the text model gets a limit for every caption (at least 4 characters, at most the two lines); a caption whose answer is longer keeps the transcribed words and is counted as kept. The chosen preset is saved as `rules` in `<name>.captions.json`; `--translate` wraps by it and cannot be given `--caption-rules` itself. Shorts keep their own vertical layout whatever the preset.
+With `film`, the text model gets a limit for every caption (at least 4 characters, at most the two lines); the limit is best effort: a caption whose answer is longer keeps the transcribed words and is counted as kept. The chosen preset is saved as `rules` in `<name>.captions.json`; `--translate` wraps by it (under `film`, each translated caption gets the same per-caption limit, counted in the target's own characters) and cannot be given `--caption-rules` itself. Shorts keep their own vertical layout whatever the preset.
 
 ## Thumbnail style: `thumbnail --style`
 

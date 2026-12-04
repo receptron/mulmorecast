@@ -45,7 +45,7 @@ interface Target {
 
 const askOnce = async (batch: Batch, target: Target, text: TextModel): Promise<Translated> => {
   const prompt = buildTranslatePrompt(batch.cues, batch.telops, target.language, target.rules);
-  const reply = parseTranslateReply(await text.ask(prompt), batch.cues.length, batch.telops.length, target.language, target.rules);
+  const reply = parseTranslateReply(await text.ask(prompt), batch.cues, batch.telops.length, target.language, target.rules);
   return {
     cues: batch.cues.map((_cue, index) => reply.captions.get(index + 1)),
     telops: batch.telops.map((_telop, index) => reply.telops.get(index + 1)),

@@ -26,6 +26,8 @@ describe("caption rules", () => {
     expect(captionCharLimit(CAPTION_RULES.film, cue(0, 2.9))).toBe(11);
     expect(captionCharLimit(CAPTION_RULES.film, cue(0, 0.3))).toBe(4);
     expect(captionCharLimit(CAPTION_RULES.film, cue(0, 30))).toBe(26);
+    expect(captionCharLimit(CAPTION_RULES.film, cue(5, 5))).toBe(4);
+    expect(captionCharLimit(CAPTION_RULES.film, cue(5, 4))).toBe(4);
   });
 
   it("scales the caption size and sets the cue line length", () => {

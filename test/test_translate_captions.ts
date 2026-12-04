@@ -2,10 +2,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
 import { breakLines, LATIN_CHARS_PER_WIDE_CHAR } from "../src/captions/line_breaks.js";
 import { makeTranslatedCaptions, splitForTranslation, translateCaptions } from "../src/captions/translate_captions.js";
-import { buildTranslatePrompt, canonicalLanguageTag, limitsFor, parseTranslateReply } from "../src/captions/translate_prompt.js";
+import { buildTranslatePrompt, canonicalLanguageTag, limitsFor, parseTranslateReply, translationCharLimit } from "../src/captions/translate_prompt.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildTranslatedCaptionPaths } from "../src/outputs.js";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
@@ -118,13 +119,36 @@ describe("translation prompt and reply", () => {
           [2, "no telop 2"],
         ],
       )}`,
-      3,
+      DATA.cues,
       1,
       "en",
     );
     expect([...parsed.captions]).toEqual([[1, "Hello there"]]);
     expect([...parsed.telops]).toEqual([[1, "Below shiitake"]]);
-    expect(() => parseTranslateReply("no json", 1, 0, "en")).toThrow("no JSON translation");
+    expect(() => parseTranslateReply("no json", DATA.cues.slice(0, 1), 0, "en")).toThrow("no JSON translation");
+  });
+
+  it("holds each film translation to what can be read while its caption shows", () => {
+    const cues = [
+      { start_s: 0, end_s: 1, text: "短い" },
+      { start_s: 1, end_s: 9, text: "長く話している字幕" },
+    ];
+    const prompt = buildTranslatePrompt(cues, [], "en", CAPTION_RULES.film);
+    expect(prompt).toContain("[1] 0:00 （最大 6 文字） 短い");
+    expect(prompt).toContain("[2] 0:01 （最大 39 文字） 長く話している字幕");
+    expect(translationCharLimit({ start_s: 0, end_s: 1, text: "短い" }, "ja", CAPTION_RULES.film)).toBe(4);
+    const parsed = parseTranslateReply(
+      reply([
+        [1, "Too long"],
+        [2, "Fits"],
+      ]),
+      cues,
+      0,
+      "en",
+      CAPTION_RULES.film,
+    );
+    expect([...parsed.captions]).toEqual([[2, "Fits"]]);
+    expect([...parseTranslateReply(reply([[1, "Too long"]]), cues, 0, "en").captions]).toEqual([[1, "Too long"]]);
   });
 
   it("drops an id answered twice, even when one of the answers is unusable", () => {
@@ -142,7 +166,7 @@ describe("translation prompt and reply", () => {
           [1, "again"],
         ],
       ),
-      3,
+      DATA.cues,
       1,
       "en",
     );
@@ -278,8 +302,8 @@ describe("translateCaptions", () => {
         reply(
           [
             [1, "Hello"],
-            [2, "The software market is small"],
-            [3, "Smaller than shiitake"],
+            [2, "Tiny market"],
+            [3, "Tinier"],
           ],
           [[1, "Below shiitake"]],
         ),
@@ -287,7 +311,7 @@ describe("translateCaptions", () => {
       prompts,
     );
     const translated = await translateCaptions({ ...DATA, rules: "film" }, "en", text);
-    expect(prompts[0]).toContain("1 つの字幕は 39 文字以内");
+    expect(prompts[0]).toMatch(/\[1\] 0:00 （最大 \d+ 文字） こんにちは/u);
     expect(translated.rules).toBe("film");
   });
 

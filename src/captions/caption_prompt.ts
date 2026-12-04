@@ -22,7 +22,7 @@ const NO_PUNCTUATION = "句読点は使わず、区切りは全角ではなく�
 const lengthRule = (rules: CaptionRules): string =>
   rules.maxCharsPerSecond === undefined
     ? `- 1 つの字幕は ${String(rules.maxLineChars * rules.maxLines)} 文字以内。${NO_PUNCTUATION}`
-    : `- 字幕は 1 秒に ${String(rules.maxCharsPerSecond)} 文字までしか読めません。各字幕は行頭の（最大 N 文字）に収まるよう、意味を保って短く要約してください。${NO_PUNCTUATION}`;
+    : `- 字幕は 1 秒に ${String(rules.maxCharsPerSecond)} 文字までしか読めません。各字幕は、時刻の後にある（最大 N 文字）の N 文字以内に収まるよう、意味を保って短く要約してください。${NO_PUNCTUATION}`;
 
 const instructions = (rules: CaptionRules): string[] => [
   "あなたは動画の字幕編集者です。インタビュー動画の字幕を整え、テロップを選んでください。",
