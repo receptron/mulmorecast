@@ -26,11 +26,17 @@ export const buildLoudnessArgs = (inputPath: string, window_s: number, timeline:
 };
 
 // `-/filter_complex <file>` (ffmpeg 7+) reads the graph from a file: hundreds of ranges overflow a
-// Windows command line. `-shortest` stops at the last video frame when the audio track runs longer and
-// the container does not say by how much (Matroska has no per-stream duration). `-r` gives the last frame
-// a duration again after setpts renumbers it; without one the mp4 edit list hides that frame.
-export const buildRenderArgs = (inputPath: string, filterScriptPath: string, outputPath: string, frameRate: FrameRate): string[] => [
+// Windows command line. `-r` gives the last frame a duration again after setpts renumbers it; without one
+// the mp4 edit list hides that frame. `-shortest` stops at the last video frame when the audio runs longer
+// and the container does not say by how much (Matroska has no per-stream duration).
+// 32-bit float carries loudnorm's output to the AAC encoder as it was in one pass; RF64 lifts WAV's 4 GB limit.
+export const buildAudioRenderArgs = (inputPath: string, filterScriptPath: string, audioPath: string): string[] => [
   ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath],
+  ...["-/filter_complex", filterScriptPath, "-map", "[a]", "-c:a", "pcm_f32le", "-rf64", "auto", audioPath],
+];
+
+export const buildVideoRenderArgs = (inputPath: string, filterScriptPath: string, audioPath: string, outputPath: string, frameRate: FrameRate): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath, "-i", audioPath],
   ...["-/filter_complex", filterScriptPath, "-map", "[v]", "-map", "[a]", "-r", `${frameRate.numerator}/${frameRate.denominator}`, "-shortest"],
   ...["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"],
   outputPath,
