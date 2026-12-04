@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises";
+import { writeFileAtomic } from "../atomic_write.js";
 import { isRecord } from "../is_record.js";
 import type { FrameRange, FrameRate } from "../video/frame_grid.js";
 
@@ -30,4 +32,13 @@ export const parseEditMap = (jsonText: string): EditMap => {
     throw new Error("frameRanges must be non-empty, in order and not overlapping");
   }
   return { frameRate: json["frameRate"], frameRanges: ranges };
+};
+
+// The old map is removed before the render and the new one written only after it succeeds, so a map on disk
+// always describes the edited video beside it; a failed or interrupted render leaves none, and review asks for video.
+export const renderWithEditMap = async <Result>(mapPath: string, render: () => Promise<Result>, mapOf: (result: Result) => EditMap): Promise<Result> => {
+  await rm(mapPath, { force: true });
+  const result = await render();
+  await writeFileAtomic(mapPath, serializeEditMap(mapOf(result)));
+  return result;
 };

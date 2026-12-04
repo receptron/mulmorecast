@@ -158,6 +158,19 @@ describe("review server", () => {
     expect(() => readFileSync(session.editsPath)).toThrow();
   });
 
+  it("keeps every entry when saves overlap", async () => {
+    const session = newSession("overlap");
+    const port = await start(session);
+    const saves = Array.from({ length: 10 }, (_, index) => postEdits(port, { telops: [{ at_s: index * 0.4, text: `t${String(index)}` }] }));
+    const replies = await Promise.all(saves);
+    expect(replies.map((reply) => reply.status)).toEqual(Array.from({ length: 10 }, () => 200));
+    expect(
+      readFileSync(session.editsPath, "utf8")
+        .match(/"text": "t\d"/gu)
+        ?.toSorted(),
+    ).toEqual(Array.from({ length: 10 }, (_, index) => `"text": "t${String(index)}"`));
+  });
+
   it("refuses a save from another origin or not sent as JSON", async () => {
     const port = await start(newSession("origin"));
     expect((await postEdits(port, { cuts: [] }, { origin: "http://evil.example" })).status).toBe(403);

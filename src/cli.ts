@@ -33,7 +33,7 @@ import { type HandEdits, parseHandEdits } from "./video/hand_edits.js";
 import type { Telop } from "./captions/subtitle_files.js";
 import { totalDuration_s } from "./video/plan_cuts.js";
 import { readIfPresent, writeEditedTelops } from "./side_files.js";
-import { serializeEditMap } from "./review/edit_map.js";
+import { renderWithEditMap } from "./review/edit_map.js";
 import { listenForReview, loadReviewSession } from "./review/review_session.js";
 
 const readTranscriptIfPresent = (transcriptPath: string): Promise<Transcript | undefined> => readIfPresent(transcriptPath, parseTranscriptJson, "read");
@@ -52,7 +52,12 @@ const runVideo = async (command: VideoCommand): Promise<void> => {
   const transcript = await readTranscriptIfPresent(outputPaths.transcript);
   const handEdits = (await readIfPresent(outputPaths.edits, parseHandEdits)) ?? NO_HAND_EDITS;
   const handCuts = handEdits.cuts;
-  const result = await editVideo(command.inputPath, outputPaths.video, command.cutOptions, transcript, handCuts);
+  const editedPaths = buildOutputPaths(outputPaths.video, command.outputDir);
+  const result = await renderWithEditMap(
+    editedPaths.editMap,
+    () => editVideo(command.inputPath, outputPaths.video, command.cutOptions, transcript, handCuts),
+    (rendered) => ({ frameRanges: rendered.frameRanges, frameRate: rendered.timeline.frameRate }),
+  );
   if (handCuts.length > 0) {
     console.log(`hand cuts from ${outputPaths.edits}: ${String(handCuts.length)}, ${totalDuration_s(handCuts).toFixed(1)}s`);
   }
@@ -70,11 +75,8 @@ const runVideo = async (command: VideoCommand): Promise<void> => {
   if (transcript !== undefined) {
     console.log(await writeEditedTranscript(transcript, result, outputPaths.video, command.outputDir));
   }
-  const editedPaths = buildOutputPaths(outputPaths.video, command.outputDir);
-  const clock = { frameRanges: result.frameRanges, frameRate: result.timeline.frameRate };
-  await writeEditedTelops(handEdits, clock, editedPaths.telops);
+  await writeEditedTelops(handEdits, { frameRanges: result.frameRanges, frameRate: result.timeline.frameRate }, editedPaths.telops);
   console.log(editedPaths.telops);
-  await writeFile(editedPaths.editMap, serializeEditMap(clock));
   console.log(editedPaths.editMap);
 };
 

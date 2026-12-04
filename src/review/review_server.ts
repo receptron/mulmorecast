@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { writeFileAtomic } from "../atomic_write.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { appendToEditsJson } from "./append_edits.js";
@@ -86,7 +87,7 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   const additions = failingWith(HTTP_BAD_REQUEST, () => parseReviewRequest(body, session.map));
   const existing = await readExisting(session.editsPath);
   const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(existing, additions, REVIEW_NOTE));
-  await writeFile(session.editsPath, merged);
+  await writeFileAtomic(session.editsPath, merged);
   const counts = `${String(additions.cuts.length)} cuts, ${String(additions.telops.length)} telops`;
   sendJson(response, HTTP_OK, { message: `${counts} saved to ${session.editsPath}. ${session.nextSteps}` });
 };
@@ -127,7 +128,18 @@ const isOwnOrigin = (request: IncomingMessage): boolean => {
   return origin === undefined || origin === `http://${request.headers.host ?? ""}`;
 };
 
-const route = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+// Saves run one at a time: each reads the file the previous one wrote, so overlapping saves cannot drop each other's entries.
+interface SaveQueue {
+  tail: Promise<void>;
+}
+
+const queueSave = async (queue: SaveQueue, save: () => Promise<void>): Promise<void> => {
+  const run = queue.tail.then(save);
+  queue.tail = run.catch(() => undefined);
+  await run;
+};
+
+const route = async (session: ReviewSession, queue: SaveQueue, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   const path = new URL(request.url ?? "/", "http://localhost").pathname;
   if ((request.method === "GET" || request.method === "HEAD") && path === "/") {
     response.writeHead(HTTP_OK, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
@@ -142,19 +154,20 @@ const route = async (session: ReviewSession, request: IncomingMessage, response:
     if (!isOwnOrigin(request)) {
       throw new RequestError(HTTP_FORBIDDEN, "cross-origin request refused");
     }
-    await saveEdits(session, request, response);
+    await queueSave(queue, async () => saveEdits(session, request, response));
     return;
   }
   throw new RequestError(HTTP_NOT_FOUND, "not found");
 };
 
 export const createReviewServer = (session: ReviewSession): Server => {
+  const queue: SaveQueue = { tail: Promise.resolve() };
   const server: Server = createServer((request, response) => {
     if (!isOwnHost(request, server)) {
       sendJson(response, HTTP_FORBIDDEN, { error: "unexpected Host" });
       return;
     }
-    route(session, request, response).catch((error: unknown) => {
+    route(session, queue, request, response).catch((error: unknown) => {
       const status = error instanceof RequestError ? error.status : HTTP_SERVER_ERROR;
       const message = error instanceof Error ? error.message : String(error);
       if (response.headersSent) {
