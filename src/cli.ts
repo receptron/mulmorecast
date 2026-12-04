@@ -9,13 +9,16 @@ import {
   type CheckCommand,
   type Command,
   type ThumbnailCommand,
+  type TranscriberFlags,
   parseCli,
   type PodcastCommand,
   type TranscribeCommand,
   type VideoCommand,
 } from "./cli_args.js";
 import { buildOutputPaths } from "./outputs.js";
-import { makePodcast } from "./podcast/make_podcast.js";
+import { DEFAULT_PODCAST_OPTIONS, makePodcast } from "./podcast/make_podcast.js";
+import { loadToolkit } from "./providers/load_toolkit.js";
+import type { Toolkit } from "./providers/types.js";
 import { makeThumbnail } from "./thumbnail/make_thumbnail.js";
 import { DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle, type ThumbnailStyle } from "./thumbnail/thumbnail_style.js";
 import { remapTranscript } from "./transcript/remap.js";
@@ -76,19 +79,18 @@ const printGapReport = (report: GapReport): void => {
   });
 };
 
-const runTranscribe = async (command: TranscribeCommand): Promise<void> => {
+const runTranscribe = async (command: TranscribeCommand, tools: Toolkit): Promise<void> => {
   const outputPath = buildOutputPaths(command.inputPath, command.outputDir).transcript;
-  const result = await transcribe(command.inputPath, outputPath, command.whisperOptions);
+  const result = await transcribe(command.inputPath, outputPath, tools);
   const wordCount = result.transcript.segments.reduce((count, segment) => count + segment.words.length, 0);
   console.log(`${String(result.transcript.segments.length)} segments, ${String(wordCount)} words`);
   printGapReport(result);
   console.log(outputPath);
 };
 
-const runCheck = async (command: CheckCommand): Promise<void> => {
+const runCheck = async (command: CheckCommand, tools: Toolkit): Promise<void> => {
   const transcriptPath = buildOutputPaths(command.inputPath, command.outputDir).transcript;
-  const options = { fill: command.fill, whisperOptions: command.whisperOptions, gapOptions: DEFAULT_GAP_OPTIONS };
-  const report = await checkTranscript(command.inputPath, transcriptPath, options);
+  const report = await checkTranscript(command.inputPath, transcriptPath, { fill: command.fill, gapOptions: DEFAULT_GAP_OPTIONS }, tools);
   printGapReport(report);
   if (report.remaining.length > 0) {
     throw new Error(`${transcriptPath}: ${String(report.remaining.length)} gaps with speech and no words${command.fill ? "" : " (--fill transcribes them)"}`);
@@ -96,17 +98,17 @@ const runCheck = async (command: CheckCommand): Promise<void> => {
   console.log(`${transcriptPath}: no speech missing`);
 };
 
-const runBlog = async (command: BlogCommand): Promise<void> => {
+const runBlog = async (command: BlogCommand, tools: Toolkit): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
-  const { before, after, rewritten } = await writeBlog(outputPaths.transcript, outputPaths.blog);
+  const { before, after, rewritten } = await writeBlog(outputPaths.transcript, outputPaths.blog, tools);
   const findings = (summary: typeof before): string => `${String(summary.ruleCount)} rules, ${String(summary.signalCount)} signals`;
   console.log(rewritten ? `chaff: ${findings(before)} -> rewritten -> ${findings(after)}` : "chaff: nothing to fix");
   console.log(outputPaths.blog);
 };
 
-const runPodcast = async (command: PodcastCommand): Promise<void> => {
+const runPodcast = async (command: PodcastCommand, tools: Toolkit): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
-  const { outline, layout } = await makePodcast(command.inputPath, outputPaths.transcript, outputPaths.podcast);
+  const { outline, layout } = await makePodcast(command.inputPath, outputPaths.transcript, outputPaths.podcast, DEFAULT_PODCAST_OPTIONS, tools);
   console.log(`${outline.title} (${formatTimestamp(layout.duration_s)})`);
   layout.chapterMarks.forEach((mark) => {
     console.log(`${formatTimestamp(mark.start_s)} ${mark.title}`);
@@ -125,41 +127,46 @@ const readStyle = async <Style>(stylePath: string | undefined, fallback: Style, 
   }
 };
 
-const runCaptions = async (command: CaptionsCommand): Promise<void> => {
+const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
   const style: CaptionStyle = await readStyle(command.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
   const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo };
-  const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style });
+  const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style }, tools);
   console.log(`${String(edit.cues.length)} captions (${String(edit.unchanged)} kept as transcribed), ${String(edit.telops.length)} telops`);
   console.log(outputPaths.captions);
   console.log(outputPaths.captionedVideo);
 };
 
-const runThumbnail = async (command: ThumbnailCommand): Promise<void> => {
+const runThumbnail = async (command: ThumbnailCommand, tools: Toolkit): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
   const style: ThumbnailStyle = await readStyle(command.stylePath, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle);
-  const result = await makeThumbnail(command.inputPath, outputPaths.transcript, outputPaths.thumbnail, style);
+  const result = await makeThumbnail(command.inputPath, outputPaths.transcript, outputPaths.thumbnail, style, tools);
   const face = result.faceFound ? "" : ", no face found in any candidate";
   console.log(`"${result.catchLine}" on the frame at ${formatTimestamp(result.time_s)} (best of ${String(result.candidateCount)}${face})`);
   console.log(outputPaths.thumbnail);
 };
 
-const runCommand = (command: Command): Promise<void> => {
+const transcriberFlagsOf = (command: Command): TranscriberFlags =>
+  command.kind === "transcribe" || command.kind === "check" ? command.transcriberOptions : {};
+
+const runCommand = async (command: Command, configPath: string | undefined): Promise<void> => {
+  if (command.kind === "video") {
+    return runVideo(command);
+  }
+  const tools = await loadToolkit({ configPath, transcriberOptions: transcriberFlagsOf(command) });
   switch (command.kind) {
-    case "video":
-      return runVideo(command);
     case "transcribe":
-      return runTranscribe(command);
+      return runTranscribe(command, tools);
     case "check":
-      return runCheck(command);
+      return runCheck(command, tools);
     case "blog":
-      return runBlog(command);
+      return runBlog(command, tools);
     case "podcast":
-      return runPodcast(command);
+      return runPodcast(command, tools);
     case "captions":
-      return runCaptions(command);
+      return runCaptions(command, tools);
     case "thumbnail":
-      return runThumbnail(command);
+      return runThumbnail(command, tools);
   }
 };
 
@@ -170,7 +177,7 @@ const main = async (argv: readonly string[]): Promise<number> => {
     return 1;
   }
   try {
-    await runCommand(parsed.command);
+    await runCommand(parsed.command, parsed.configPath);
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

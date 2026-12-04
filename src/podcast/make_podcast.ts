@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseScore, renderToFiles } from "jinglescript";
-import { askClaude } from "../llm/ask_claude.js";
-import { type CommandRunner, runCommand } from "../run_command.js";
+import { builtinToolkit } from "../providers/load_toolkit.js";
+import type { TextModel, Toolkit } from "../providers/types.js";
+import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
 import { buildProbeArgs } from "../video/ffmpeg_args.js";
 import { parseProbe } from "../video/probe.js";
@@ -18,7 +19,7 @@ export interface PodcastOptions {
   minChapter_s: number;
 }
 
-const DEFAULT_PODCAST_OPTIONS: PodcastOptions = { pause_s: 0.6, minChapter_s: DEFAULT_MIN_CHAPTER_S };
+export const DEFAULT_PODCAST_OPTIONS: PodcastOptions = { pause_s: 0.6, minChapter_s: DEFAULT_MIN_CHAPTER_S };
 
 // The scores ship beside lib/ and src/, two levels up from this file in both.
 const SCORE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "assets", "podcast");
@@ -48,12 +49,12 @@ const readSpeechDuration_s = async (inputPath: string, run: CommandRunner): Prom
   return probe.audioDuration_s;
 };
 
-const outline = async (transcriptPath: string, minChapter_s: number, run: CommandRunner): Promise<PodcastOutline> => {
+const outline = async (transcriptPath: string, minChapter_s: number, text: TextModel): Promise<PodcastOutline> => {
   const transcript = await readTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${transcriptPath} has no speech to make a podcast from`);
   }
-  return parseOutlineReply(await askClaude(run, buildOutlinePrompt(transcript)), transcript, minChapter_s);
+  return parseOutlineReply(await text.ask(buildOutlinePrompt(transcript)), transcript, minChapter_s);
 };
 
 const mix = async (
@@ -85,10 +86,11 @@ export const makePodcast = async (
   transcriptPath: string,
   outputPath: string,
   options: PodcastOptions = DEFAULT_PODCAST_OPTIONS,
-  run: CommandRunner = runCommand,
+  tools: Toolkit = builtinToolkit(),
 ): Promise<PodcastResult> => {
+  const { run } = tools;
   const speech_s = await readSpeechDuration_s(inputPath, run);
-  const podcastOutline = await outline(transcriptPath, options.minChapter_s, run);
+  const podcastOutline = await outline(transcriptPath, options.minChapter_s, tools.text);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-podcast-"));
   try {
     const jingles = {

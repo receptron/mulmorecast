@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { createFaceDetector } from "../src/thumbnail/face_detector.js";
@@ -59,7 +60,7 @@ describe.skipIf(!libassReady)("makeThumbnail end to end (needs ffmpeg 7+ with li
       writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
       const prompts: string[] = [];
 
-      const result = await makeThumbnail(inputPath, transcriptPath, outputPath, undefined, withFakeClaude(prompts));
+      const result = await makeThumbnail(inputPath, transcriptPath, outputPath, undefined, builtinToolkit(withFakeClaude(prompts)));
 
       expect(prompts).toHaveLength(2);
       expect(prompts[1]).toContain("16 文字以内");
@@ -84,7 +85,7 @@ describe("makeThumbnail before rendering", () => {
         command === "ffprobe" ? JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6" }], format: { duration: "6" } }) : "",
       );
     };
-    await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "x.jpg"), undefined, run)).rejects.toThrow(/no speech/);
+    await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "x.jpg"), undefined, builtinToolkit(run))).rejects.toThrow(/no speech/);
     expect(calls).toEqual(["ffprobe"]);
   });
 
@@ -97,7 +98,9 @@ describe("makeThumbnail before rendering", () => {
           ? JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6" }], format: { duration: "6" } })
           : "わかりません",
       );
-    await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "y.jpg"), undefined, run)).rejects.toThrow(/no catch line.*\(twice\)/);
+    await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "y.jpg"), undefined, builtinToolkit(run))).rejects.toThrow(
+      /no catch line.*\(twice\)/,
+    );
   });
 });
 

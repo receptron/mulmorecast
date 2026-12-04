@@ -1,16 +1,18 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type CommandRunner, runCommand } from "../run_command.js";
+import { builtinToolkit } from "../providers/load_toolkit.js";
+import type { Toolkit } from "../providers/types.js";
+import type { CommandRunner } from "../run_command.js";
 import { buildLoudnessArgs, buildProbeArgs } from "../video/ffmpeg_args.js";
 import { parseLoudnessWindows } from "../video/loudness_windows.js";
 import { DEFAULT_CUT_OPTIONS, planCuts, type TimeRange } from "../video/plan_cuts.js";
 import { parseProbe, toRenderTimeline } from "../video/probe.js";
 import { readTranscript } from "./read_transcript.js";
 import { formatTimestamp } from "./timestamps.js";
-import { parseWhisperJson, type Transcript } from "./transcript.js";
+import type { Transcript } from "./transcript.js";
 import { DEFAULT_GAP_OPTIONS, findTranscriptGaps, type GapOptions, mergeGapTranscript, type TranscriptGap } from "./transcript_gaps.js";
-import { buildExtractAudioArgs, buildGapAudioArgs, buildWhisperArgs, DEFAULT_WHISPER_OPTIONS, type WhisperOptions } from "./whisper_args.js";
+import { buildExtractAudioArgs, buildGapAudioArgs } from "./whisper_args.js";
 
 const AUDIO_FILE_NAME = "audio.wav";
 
@@ -36,9 +38,8 @@ interface PreparedAudio {
 
 interface FillContext {
   audio: PreparedAudio;
-  whisperOptions: WhisperOptions;
+  tools: Toolkit;
   gapOptions: GapOptions;
-  run: CommandRunner;
 }
 
 // Speech is found as `video` finds it: audio within the margin of the recording's own speech level.
@@ -54,23 +55,11 @@ const prepareAudio = async (inputPath: string, workDir: string, run: CommandRunn
   return { inputPath, wavPath, duration_s: probe.videoDuration_s, speech: planCuts(windows, probe.videoDuration_s).keep };
 };
 
-// source names what was transcribed in an error, since the WAV is a temporary file.
-const runWhisper = async (wavPath: string, source: string, options: WhisperOptions, run: CommandRunner): Promise<Transcript> => {
-  const outputDir = path.dirname(wavPath);
-  await run("whisper", buildWhisperArgs(wavPath, outputDir, options));
-  const jsonPath = path.join(outputDir, `${path.parse(wavPath).name}.json`);
-  try {
-    return parseWhisperJson(await readFile(jsonPath, "utf8"));
-  } catch (error) {
-    throw new Error(`cannot read the transcript whisper wrote for ${source}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  }
-};
-
 const transcribeGap = async (context: FillContext, gap: TranscriptGap, name: string): Promise<Transcript> => {
   const gapWavPath = path.join(path.dirname(context.audio.wavPath), `${name}.wav`);
-  await context.run("ffmpeg", buildGapAudioArgs(context.audio.wavPath, gap, gapWavPath));
+  await context.tools.run("ffmpeg", buildGapAudioArgs(context.audio.wavPath, gap, gapWavPath));
   const source = `${context.audio.inputPath} at ${formatTimestamp(gap.start_s)}-${formatTimestamp(gap.end_s)}`;
-  return runWhisper(gapWavPath, source, context.whisperOptions, context.run);
+  return context.tools.transcriber.transcribe({ wavPath: gapWavPath, source });
 };
 
 interface PassResult {
@@ -118,21 +107,19 @@ const withWorkDir = async <Result>(work: (workDir: string) => Promise<Result>): 
 export const transcribe = async (
   inputPath: string,
   outputPath: string,
-  whisperOptions: WhisperOptions = DEFAULT_WHISPER_OPTIONS,
-  run: CommandRunner = runCommand,
+  tools: Toolkit = builtinToolkit(),
   gapOptions: GapOptions = DEFAULT_GAP_OPTIONS,
 ): Promise<TranscribeResult> =>
   withWorkDir(async (workDir) => {
-    const audio = await prepareAudio(inputPath, workDir, run);
-    const context: FillContext = { audio, whisperOptions, gapOptions, run };
-    const result = await fillGaps(context, await runWhisper(audio.wavPath, inputPath, whisperOptions, run));
+    const audio = await prepareAudio(inputPath, workDir, tools.run);
+    const context: FillContext = { audio, tools, gapOptions };
+    const result = await fillGaps(context, await tools.transcriber.transcribe({ wavPath: audio.wavPath, source: inputPath }));
     await writeTranscript(outputPath, result.transcript);
     return result;
   });
 
 export interface CheckOptions {
   fill: boolean;
-  whisperOptions: WhisperOptions;
   gapOptions: GapOptions;
 }
 
@@ -141,12 +128,12 @@ export const checkTranscript = async (
   inputPath: string,
   transcriptPath: string,
   options: CheckOptions,
-  run: CommandRunner = runCommand,
+  tools: Toolkit = builtinToolkit(),
 ): Promise<GapReport> => {
   const transcript = await readTranscript(transcriptPath);
   return withWorkDir(async (workDir) => {
-    const audio = await prepareAudio(inputPath, workDir, run);
-    const context: FillContext = { audio, whisperOptions: options.whisperOptions, gapOptions: options.gapOptions, run };
+    const audio = await prepareAudio(inputPath, workDir, tools.run);
+    const context: FillContext = { audio, tools, gapOptions: options.gapOptions };
     if (!options.fill) {
       return { filled: [], remaining: findGaps(context, transcript) };
     }

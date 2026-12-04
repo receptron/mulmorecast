@@ -1,12 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/run_command.js";
 import { checkTranscript, MAX_FILL_PASSES, transcribe } from "../src/transcript/transcribe.js";
 import { parseTranscriptJson, parseWhisperJson } from "../src/transcript/transcript.js";
 import { DEFAULT_GAP_OPTIONS } from "../src/transcript/transcript_gaps.js";
-import { DEFAULT_WHISPER_OPTIONS } from "../src/transcript/whisper_args.js";
 
 const testDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-gaps-test-"));
 afterAll(() => {
@@ -77,7 +77,7 @@ describe("transcribe fills the speech Whisper skipped", () => {
   it("transcribes the gap alone, cut from the extracted audio, and merges it on the video clock", async () => {
     const fake = fakeRunner([FIRST_RUN, whisperJson([0.5, 9.5, "中盤"])]);
     const outputPath = path.join(testDir, "filled.transcript.json");
-    const result = await transcribe("talk.mp4", outputPath, DEFAULT_WHISPER_OPTIONS, fake.run);
+    const result = await transcribe("talk.mp4", outputPath, builtinToolkit(fake.run));
     expect(commands(fake)).toEqual(["ffprobe", "ffmpeg", "ffmpeg", "whisper", "ffmpeg", "whisper"]);
     const cut = fake.calls[4]?.args ?? [];
     expect([valueAfter(cut, "-ss"), valueAfter(cut, "-to"), valueAfter(cut, "-i")]).toEqual(["10.000", "20.000", fake.calls[1]?.args.at(-1)]);
@@ -94,7 +94,7 @@ describe("transcribe fills the speech Whisper skipped", () => {
 
   it("names the input and the gap when Whisper writes nothing for the gap", async () => {
     const fake = fakeRunner([FIRST_RUN]);
-    await expect(transcribe("talk.mp4", path.join(testDir, "unfilled.transcript.json"), DEFAULT_WHISPER_OPTIONS, fake.run)).rejects.toThrow(
+    await expect(transcribe("talk.mp4", path.join(testDir, "unfilled.transcript.json"), builtinToolkit(fake.run))).rejects.toThrow(
       /cannot read the transcript whisper wrote for talk\.mp4 at 0:10-0:20/,
     );
   });
@@ -102,7 +102,7 @@ describe("transcribe fills the speech Whisper skipped", () => {
   it("stops after the passes when the gap comes back empty each time", async () => {
     const empty = whisperJson();
     const fake = fakeRunner([FIRST_RUN, empty, empty]);
-    const result = await transcribe("talk.mp4", path.join(testDir, "empty.transcript.json"), DEFAULT_WHISPER_OPTIONS, fake.run);
+    const result = await transcribe("talk.mp4", path.join(testDir, "empty.transcript.json"), builtinToolkit(fake.run));
     expect(commands(fake).filter((command) => command === "whisper")).toHaveLength(1 + MAX_FILL_PASSES);
     expect(result.filled).toEqual([]);
     expect(result.remaining.map((gap) => [gap.start_s, gap.end_s])).toEqual([[10, 20]]);
@@ -111,7 +111,7 @@ describe("transcribe fills the speech Whisper skipped", () => {
 
   it("gives each pass's gap audio its own file", async () => {
     const fake = fakeRunner([FIRST_RUN, whisperJson([0.5, 2, "少し"]), whisperJson([0.5, 7, "残り"])]);
-    const result = await transcribe("talk.mp4", path.join(testDir, "two-pass.transcript.json"), DEFAULT_WHISPER_OPTIONS, fake.run);
+    const result = await transcribe("talk.mp4", path.join(testDir, "two-pass.transcript.json"), builtinToolkit(fake.run));
     const gapFiles = fake.calls.filter((call) => call.command === "whisper").map((call) => path.basename(call.args[0] ?? ""));
     expect(gapFiles).toEqual(["audio.wav", "gap-1-0.wav", "gap-2-0.wav"]);
     expect(result.transcript.segments.map((segment) => segment.text)).toEqual(["前半", "少し", "残り", "後半"]);
@@ -134,12 +134,7 @@ describe("checkTranscript", () => {
     const transcriptPath = writeTranscript("check.transcript.json");
     const before = readFileSync(transcriptPath, "utf8");
     const fake = fakeRunner([]);
-    const report = await checkTranscript(
-      "talk.mp4",
-      transcriptPath,
-      { fill: false, whisperOptions: DEFAULT_WHISPER_OPTIONS, gapOptions: DEFAULT_GAP_OPTIONS },
-      fake.run,
-    );
+    const report = await checkTranscript("talk.mp4", transcriptPath, { fill: false, gapOptions: DEFAULT_GAP_OPTIONS }, builtinToolkit(fake.run));
     expect(report.filled).toEqual([]);
     expect(report.remaining.map((gap) => [gap.start_s, gap.end_s])).toEqual([[10, 20]]);
     expect(commands(fake)).not.toContain("whisper");
@@ -149,12 +144,7 @@ describe("checkTranscript", () => {
   it("with fill, transcribes the gap and writes the repaired transcript back", async () => {
     const transcriptPath = writeTranscript("fill.transcript.json");
     const fake = fakeRunner([whisperJson([1, 9, "中盤"])]);
-    const report = await checkTranscript(
-      "talk.mp4",
-      transcriptPath,
-      { fill: true, whisperOptions: DEFAULT_WHISPER_OPTIONS, gapOptions: DEFAULT_GAP_OPTIONS },
-      fake.run,
-    );
+    const report = await checkTranscript("talk.mp4", transcriptPath, { fill: true, gapOptions: DEFAULT_GAP_OPTIONS }, builtinToolkit(fake.run));
     expect(report.remaining).toEqual([]);
     expect(wordTexts(readFileSync(transcriptPath, "utf8"))).toEqual(["前半", "中盤", "後半"]);
   });
@@ -166,8 +156,8 @@ describe("checkTranscript", () => {
     const report = await checkTranscript(
       "talk.mp4",
       transcriptPath,
-      { fill: true, whisperOptions: DEFAULT_WHISPER_OPTIONS, gapOptions: DEFAULT_GAP_OPTIONS },
-      fakeRunner([empty, empty]).run,
+      { fill: true, gapOptions: DEFAULT_GAP_OPTIONS },
+      builtinToolkit(fakeRunner([empty, empty]).run),
     );
     expect(report.filled).toEqual([]);
     expect(report.remaining.map((gap) => [gap.start_s, gap.end_s])).toEqual([[10, 20]]);
@@ -176,12 +166,7 @@ describe("checkTranscript", () => {
 
   it("says to transcribe first when there is no transcript", async () => {
     await expect(
-      checkTranscript(
-        "talk.mp4",
-        path.join(testDir, "missing.json"),
-        { fill: false, whisperOptions: DEFAULT_WHISPER_OPTIONS, gapOptions: DEFAULT_GAP_OPTIONS },
-        fakeRunner([]).run,
-      ),
+      checkTranscript("talk.mp4", path.join(testDir, "missing.json"), { fill: false, gapOptions: DEFAULT_GAP_OPTIONS }, builtinToolkit(fakeRunner([]).run)),
     ).rejects.toThrow(/run "mulmorecast transcribe" first/);
   });
 });

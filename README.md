@@ -17,8 +17,8 @@ Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output
 
 - Node.js 24+
 - ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
-- for `blog`, `podcast`, `captions` and `thumbnail`: Claude Code (`claude` on `PATH`, logged in)
-- for `transcribe`: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
+- for `blog`, `podcast`, `captions` and `thumbnail`, with the default text provider: Claude Code (`claude` on `PATH`, logged in)
+- for `transcribe` and `check --fill`, with the default transcriber: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
 
 ## Usage
 
@@ -152,6 +152,31 @@ Reads `<output-dir>/<name>.transcript.json` and writes `<output-dir>/<name>.thum
 ```
 
 Sizes are in pixels of the 1280x720 thumbnail; `maxZoom: 1` keeps the whole frame.
+
+## Providers and plugins
+
+The steps that call an AI go through two kinds of provider, so either can be swapped without touching the steps:
+
+| Kind          | Used by                                                                       | Built-in (default)                   |
+| ------------- | ----------------------------------------------------------------------------- | ------------------------------------ |
+| `text`        | `blog`, `podcast` chapters, `captions` wording and speakers, `thumbnail` line | `claude-code` (`claude -p`)          |
+| `transcriber` | `transcribe`, `check --fill`                                                  | `whisper-cli` (local openai-whisper) |
+
+Pick them in `mulmorecast.config.json` in the working directory, or pass `--config <file>` to any command. Every field is optional:
+
+```json
+{
+  "plugins": ["./examples/plugins/openai_compatible.ts"],
+  "text": { "provider": "openai-compatible", "options": { "baseUrl": "http://localhost:11434/v1", "model": "llama3.1" } },
+  "transcriber": { "provider": "whisper-cli", "options": { "model": "turbo", "language": "ja" } }
+}
+```
+
+`--model`, `--language` and `--initial-prompt` on the command line are passed to the configured transcriber and win over its options in the file. `whisper-cli` takes `model`, `language` and `initialPrompt`; an unknown option is an error.
+
+A plugin is a module that exports `providers`, a list of `{ kind: "text" | "transcriber", name, create(options, context) }`. `create` returns `{ name, ask(prompt) }` for text or `{ name, transcribe({ wavPath, source }) }` for a transcriber; the transcript's times must be the WAV's times (types in `src/providers/types.ts`). A path in `plugins` is resolved from the config file's directory; any other entry is imported as a package installed there. A provider name used twice is an error, and an unknown name lists the known ones. Plugins are code you run: load only modules you trust.
+
+`examples/plugins/openai_compatible.ts` is a text provider for any OpenAI-compatible chat API (`model` is required; `baseUrl`, `apiKeyEnv` (default `OPENAI_API_KEY`) and `timeout_ms` are optional). Node 24 and later load a `.ts` plugin directly.
 
 ## Development
 

@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { writeBlog } from "../src/blog/write_blog.js";
 import type { CommandRunner } from "../src/run_command.js";
@@ -41,7 +42,7 @@ describe("writeBlog", () => {
   it("keeps the draft when chaff finds nothing", async () => {
     const fake = fakeRunner(["# 題\n本文"], [CLEAN_PLAN]);
     const outputPath = path.join(testDir, "out", "clean.blog.md");
-    const result = await writeBlog(writeTranscript("clean", TRANSCRIPT), outputPath, fake.run);
+    const result = await writeBlog(writeTranscript("clean", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
     expect(result).toEqual({ before: { ruleCount: 0, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: false });
     expect(readFileSync(outputPath, "utf8")).toBe("# 題\n本文\n");
     expect(fake.calls[0]?.input).toContain("[0:00] こんにちは");
@@ -51,7 +52,7 @@ describe("writeBlog", () => {
   it("rewrites once with chaff's plan and checks the rewrite", async () => {
     const fake = fakeRunner(["# 題\nいかがでしたか", "# 題\n直した"], [DIRTY_PLAN, CLEAN_PLAN]);
     const outputPath = path.join(testDir, "dirty.blog.md");
-    const result = await writeBlog(writeTranscript("dirty", TRANSCRIPT), outputPath, fake.run);
+    const result = await writeBlog(writeTranscript("dirty", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
     expect(result).toEqual({ before: { ruleCount: 1, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: true });
     expect(readFileSync(outputPath, "utf8")).toBe("# 題\n直した\n");
     expect(fake.calls[2]?.input).toContain(DIRTY_PLAN);
@@ -61,7 +62,7 @@ describe("writeBlog", () => {
 
   it("asks to transcribe first when the transcript is missing", async () => {
     const fake = fakeRunner([], []);
-    await expect(writeBlog(path.join(testDir, "missing.transcript.json"), path.join(testDir, "x.md"), fake.run)).rejects.toThrow(
+    await expect(writeBlog(path.join(testDir, "missing.transcript.json"), path.join(testDir, "x.md"), builtinToolkit(fake.run))).rejects.toThrow(
       /run "mulmorecast transcribe" first/,
     );
     expect(fake.calls).toEqual([]);
@@ -73,12 +74,14 @@ describe("writeBlog", () => {
   ])("refuses a transcript with %s", async (name, json) => {
     const fake = fakeRunner([], []);
     const transcriptPath = writeTranscript(name.replaceAll(" ", "-"), json);
-    await expect(writeBlog(transcriptPath, path.join(testDir, "y.md"), fake.run)).rejects.toThrow(/no speech/);
+    await expect(writeBlog(transcriptPath, path.join(testDir, "y.md"), builtinToolkit(fake.run))).rejects.toThrow(/no speech/);
     expect(fake.calls).toEqual([]);
   });
 
   it("passes a Claude failure on", async () => {
     const fake = fakeRunner([], []);
-    await expect(writeBlog(writeTranscript("fail", TRANSCRIPT), path.join(testDir, "z.md"), fake.run)).rejects.toThrow(/unexpected claude call/);
+    await expect(writeBlog(writeTranscript("fail", TRANSCRIPT), path.join(testDir, "z.md"), builtinToolkit(fake.run))).rejects.toThrow(
+      /unexpected claude call/,
+    );
   });
 });

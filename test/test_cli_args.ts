@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { parseCli } from "../src/cli_args.js";
-import { DEFAULT_WHISPER_OPTIONS, defaultInitialPrompt } from "../src/transcript/whisper_args.js";
 import { DEFAULT_CUT_OPTIONS } from "../src/video/plan_cuts.js";
 
 const failureMessage = (argv: readonly string[]): string => {
@@ -65,7 +64,7 @@ describe("parseCli", () => {
         kind: "transcribe",
         inputPath: "talk.mp4",
         outputDir: "output",
-        whisperOptions: { ...DEFAULT_WHISPER_OPTIONS, initialPrompt: defaultInitialPrompt("ja") },
+        transcriberOptions: {},
       },
     });
   });
@@ -74,13 +73,18 @@ describe("parseCli", () => {
     const parsed = parseCli(["transcribe", "talk.mp4", "out", "--model", "small", "--language", "en", "--initial-prompt", "Um, uh."]);
     expect(parsed).toEqual({
       ok: true,
-      command: { kind: "transcribe", inputPath: "talk.mp4", outputDir: "out", whisperOptions: { model: "small", language: "en", initialPrompt: "Um, uh." } },
+      command: {
+        kind: "transcribe",
+        inputPath: "talk.mp4",
+        outputDir: "out",
+        transcriberOptions: { model: "small", language: "en", initialPrompt: "Um, uh." },
+      },
     });
   });
 
-  it("passes no prompt for a language without a filler prompt", () => {
+  it("passes on only the transcriber options that were given", () => {
     const parsed = parseCli(["transcribe", "talk.mp4", "--language", "en"]);
-    expect(parsed.ok && parsed.command.kind === "transcribe" ? parsed.command.whisperOptions : undefined).toEqual({ model: "turbo", language: "en" });
+    expect(parsed.ok && parsed.command.kind === "transcribe" ? parsed.command.transcriberOptions : undefined).toStrictEqual({ language: "en" });
   });
 
   it("rejects a video option on transcribe", () => {
@@ -92,20 +96,39 @@ describe("parseCli", () => {
   });
 
   it("parses the check command, with --fill and the transcribe options", () => {
-    const whisperOptions = { ...DEFAULT_WHISPER_OPTIONS, initialPrompt: defaultInitialPrompt("ja") };
     expect(parseCli(["check", "talk.mp4"])).toEqual({
       ok: true,
-      command: { kind: "check", inputPath: "talk.mp4", outputDir: "output", fill: false, whisperOptions },
+      command: { kind: "check", inputPath: "talk.mp4", outputDir: "output", fill: false, transcriberOptions: {} },
     });
     expect(parseCli(["check", "talk.mp4", "out", "--fill", "--model", "small"])).toEqual({
       ok: true,
-      command: { kind: "check", inputPath: "talk.mp4", outputDir: "out", fill: true, whisperOptions: { ...whisperOptions, model: "small" } },
+      command: { kind: "check", inputPath: "talk.mp4", outputDir: "out", fill: true, transcriberOptions: { model: "small" } },
     });
   });
 
   it("rejects a value given to --fill and a video option on check", () => {
     expect(failureMessage(["check", "talk.mp4", "--fill=yes"])).toContain("--fill");
     expect(failureMessage(["check", "talk.mp4", "--margin-db", "10"])).toContain("--margin-db");
+  });
+
+  it.each([
+    [["--config", "my.json", "blog", "talk.mp4"], "my.json"],
+    [["blog", "talk.mp4", "--config=my.json"], "my.json"],
+    [["blog", "--config", "a.json", "talk.mp4", "out"], "a.json"],
+    [["blog", "talk.mp4"], undefined],
+  ])("takes --config out of %j before the command is parsed", (argv, configPath) => {
+    const parsed = parseCli(argv);
+    expect(parsed.ok ? parsed.configPath : "failed").toBe(configPath);
+    expect(parsed.ok ? parsed.command : undefined).toMatchObject({ kind: "blog", inputPath: "talk.mp4" });
+  });
+
+  it.each([
+    [["blog", "talk.mp4", "--config"], "--config needs a file"],
+    [["blog", "talk.mp4", "--config="], "--config needs a file"],
+    [["blog", "--config", "--fill", "talk.mp4"], "--config needs a file"],
+    [["blog", "--config", "a.json", "talk.mp4", "--config=b.json"], "--config given twice"],
+  ])("rejects %j", (argv, message) => {
+    expect(failureMessage(argv)).toContain(message);
   });
 
   it.each(POSITIONAL_ONLY_KINDS)("parses the %s command", (kind) => {

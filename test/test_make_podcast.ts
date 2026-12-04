@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { makePodcast } from "../src/podcast/make_podcast.js";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
@@ -106,7 +107,13 @@ describe.skipIf(!ffmpegReady)("makePodcast end to end (needs ffmpeg 7+)", () => 
       writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
       const prompts: string[] = [];
 
-      const { outline, layout } = await makePodcast(inputPath, transcriptPath, outputPath, { pause_s: 0.5, minChapter_s: 5 }, withFakeClaude(prompts));
+      const { outline, layout } = await makePodcast(
+        inputPath,
+        transcriptPath,
+        outputPath,
+        { pause_s: 0.5, minChapter_s: 5 },
+        builtinToolkit(withFakeClaude(prompts)),
+      );
 
       expect(prompts).toHaveLength(1);
       expect(prompts[0]).toContain("[0:12] 次の話");
@@ -146,7 +153,9 @@ describe("makePodcast before mixing", () => {
     const calls: string[] = [];
     const transcriptPath = path.join(workDir, "t1.json");
     writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
-    await expect(makePodcast("silent.mp4", transcriptPath, path.join(workDir, "x.mp3"), undefined, fakeRunner(false, calls))).rejects.toThrow(/no audio track/);
+    await expect(makePodcast("silent.mp4", transcriptPath, path.join(workDir, "x.mp3"), undefined, builtinToolkit(fakeRunner(false, calls)))).rejects.toThrow(
+      /no audio track/,
+    );
     expect(calls).toEqual(["ffprobe"]);
   });
 
@@ -154,13 +163,15 @@ describe("makePodcast before mixing", () => {
     const calls: string[] = [];
     const transcriptPath = path.join(workDir, "t2.json");
     writeFileSync(transcriptPath, JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 1, text: " ", words: [] }] }));
-    await expect(makePodcast("talk.mp4", transcriptPath, path.join(workDir, "y.mp3"), undefined, fakeRunner(true, calls))).rejects.toThrow(/no speech/);
+    await expect(makePodcast("talk.mp4", transcriptPath, path.join(workDir, "y.mp3"), undefined, builtinToolkit(fakeRunner(true, calls)))).rejects.toThrow(
+      /no speech/,
+    );
     expect(calls).toEqual(["ffprobe"]);
   });
 
   it("says to transcribe first when the transcript is missing", async () => {
-    await expect(makePodcast("talk.mp4", path.join(workDir, "missing.json"), path.join(workDir, "z.mp3"), undefined, fakeRunner(true, []))).rejects.toThrow(
-      /run "mulmorecast transcribe" first/,
-    );
+    await expect(
+      makePodcast("talk.mp4", path.join(workDir, "missing.json"), path.join(workDir, "z.mp3"), undefined, builtinToolkit(fakeRunner(true, []))),
+    ).rejects.toThrow(/run "mulmorecast transcribe" first/);
   });
 });
