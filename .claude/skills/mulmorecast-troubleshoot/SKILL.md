@@ -24,7 +24,7 @@ Every command prints one error line and exits 1. Read that line, match it below,
 | `no …edited.mp4` or `no …edited.map.json` from `review`                      | Run `video` first (this version writes the map).                                                                                   |
 | `cannot start the headless browser for HTML telops`                          | `npx playwright-core install chromium-headless-shell`.                                                                             |
 | `--translate takes a language tag such as en, zh-TW or zh-Hant-TW`           | Give a tag like `en`.                                                                                                              |
-| `no usable … translation for the lines at … (asked twice)`                   | The model missed those lines twice; run again.                                                                                     |
+| `no usable … translation for the lines at … (asked 3 times)`                 | The model gave no usable answer for those lines in three asks; run again.                                                          |
 | `the model returned no …`                                                    | The text model's answer could not be read. Run again; if it repeats, check the provider in `mulmorecast.config.json`.              |
 
 ## YouTube rejects the SRT

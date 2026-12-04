@@ -125,6 +125,8 @@ describe("translation prompt and reply", () => {
     );
     expect([...parsed.captions]).toEqual([[1, "Hello there"]]);
     expect([...parsed.telops]).toEqual([[1, "Below shiitake"]]);
+    expect([...parsed.tooLongCaptions]).toEqual([[3, "x".repeat(49)]]);
+    expect([...parsed.tooLongTelops]).toEqual([]);
     expect(() => parseTranslateReply("no json", DATA.cues.slice(0, 1), 0, "en")).toThrow("no JSON translation");
   });
 
@@ -315,9 +317,60 @@ describe("translateCaptions", () => {
     expect(translated.rules).toBe("film");
   });
 
-  it("stops when a line is still missing after asking twice", async () => {
-    const text = scripted([reply([[1, "Hello"]]), reply([])], []);
-    await expect(translateCaptions(DATA, "en", text)).rejects.toThrow("no usable en translation for the lines at 0:03, 0:06, 0:03 (asked twice)");
+  it("stops when a line is still missing after the last ask", async () => {
+    const prompts: string[] = [];
+    const text = scripted([reply([[1, "Hello"]]), reply([]), reply([])], prompts);
+    await expect(translateCaptions(DATA, "en", text)).rejects.toThrow("no usable en translation for the lines at 0:03, 0:06, 0:03 (asked 3 times)");
+    expect(prompts).toHaveLength(3);
+  });
+
+  it("tells a re-ask how long the dropped answer was and what the limit is, and keeps telling it", async () => {
+    const tooLong = "In a third of the time it takes to write the specification";
+    const prompts: string[] = [];
+    const text = scripted(
+      [
+        reply(
+          [
+            [1, "Hello"],
+            [2, "The software market is small"],
+            [3, "Smaller than shiitake"],
+          ],
+          [[1, tooLong]],
+        ),
+        reply([], []),
+        reply([], [[1, "A third of the time"]]),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions(DATA, "en", text);
+    const note = `（前回の訳「${tooLong}」は ${String(tooLong.length)} 文字で、上限の 40 文字を超えていました。40 文字以内に短くしてください）`;
+    expect(prompts[0]).not.toContain("前回の訳");
+    expect(prompts[1]).toContain(`テロップ:\n[1] 0:03 しいたけ以下\n    ${note}`);
+    expect(prompts[1]).not.toContain("こんにちは");
+    expect(prompts[2]).toContain(note);
+    expect(translated.telops).toEqual([{ start_s: 3, text: "A third of the time" }]);
+  });
+
+  it("names a caption's own limit in the note, and none for a line that was only missing", async () => {
+    const cues = [
+      { start_s: 0, end_s: 1, text: "短い" },
+      { start_s: 1, end_s: 9, text: "長く話している字幕" },
+    ];
+    const prompts: string[] = [];
+    const text = scripted(
+      [
+        reply([[1, "Far too long for one second"]]),
+        reply([
+          [1, "Short"],
+          [2, "Long enough"],
+        ]),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions({ cues, telops: [], topics: [], rules: "film" }, "en", text);
+    expect(prompts[1]).toContain("[1] 0:00 （最大 6 文字） 短い\n    （前回の訳「Far too long for one second」は 27 文字で、上限の 6 文字を超えていました。");
+    expect(prompts[1]).toMatch(/\[2\] 0:01 （最大 39 文字） 長く話している字幕$/mu);
+    expect(translated.cues.map((entry) => entry.text)).toEqual(["Short", "Long enough"]);
   });
 });
 
