@@ -16,7 +16,7 @@ describe("buildThumbnailAss", () => {
 
 describe("buildThumbnailFilter", () => {
   it("crops towards the face, fills 1280x720, darkens the band on the text side and draws the text last", () => {
-    const filter = buildThumbnailFilter(DEFAULT_THUMBNAIL_STYLE, composition, "/work/catch.ass");
+    const filter = buildThumbnailFilter(DEFAULT_THUMBNAIL_STYLE, composition, "/work/catch.ass", "posix");
     expect(filter.startsWith("crop=iw*0.8000:ih*0.8000:iw*0.1000:ih*0.0500,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720")).toBe(true);
     expect(filter).toContain("drawbox=x=0:y=0:w=iw:h=300:color=black@0.45:t=fill");
     expect(filter.endsWith("ass=filename='/work/catch.ass'")).toBe(true);
