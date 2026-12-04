@@ -1,4 +1,5 @@
 import { joinWords } from "../transcript/join_words.js";
+import { dropStrayWords } from "../transcript/stray_words.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { findFillerWordIndices, type TimedWord, toTimedWords } from "../video/filler_words.js";
 import type { Speaker } from "./speaker.js";
@@ -72,12 +73,26 @@ const extendShort = (cues: readonly Cue[], minDisplay_s: number): Cue[] =>
     return { ...cue, end_s: Math.max(cue.end_s, Math.min(cue.start_s + minDisplay_s, nextStart_s)) };
   });
 
+// Shorter than this a caption cannot be read, and an SRT reader may reject one that ends where it starts.
+export const MIN_READABLE_S = 0.3;
+
+// Words Whisper squeezed onto one instant make a caption with no time of its own: it takes time from the pause
+// before it (the words were said then, or not at all), and one that still cannot be read is dropped.
+const giveRoomBefore = (cues: readonly Cue[], minDisplay_s: number): Cue[] =>
+  cues.reduce<Cue[]>((kept, cue) => {
+    if (cue.end_s - cue.start_s >= MIN_READABLE_S) {
+      return [...kept, cue];
+    }
+    const start_s = Math.max(kept.at(-1)?.end_s ?? 0, cue.end_s - minDisplay_s);
+    return cue.end_s - start_s >= MIN_READABLE_S ? [...kept, { ...cue, start_s }] : kept;
+  }, []);
+
 // Fillers the cut left in (too short to cut) are dropped from the captions.
 export const buildCues = (transcript: Transcript, options: CueOptions = DEFAULT_CUE_OPTIONS): Cue[] => {
-  const words = toTimedWords(transcript, options.pause_s);
+  const words = toTimedWords(dropStrayWords(transcript), options.pause_s);
   const fillers = findFillerWordIndices(words);
   const spoken = words.filter((_word, index) => !fillers.has(index));
   const { groups, current } = spoken.reduce<Grouping>((state, word) => addWord(state, word, options), { groups: [], current: [] });
   const cues = [...groups, current].map(toCue).filter((cue) => cue !== undefined);
-  return extendShort(cues, options.minDisplay_s);
+  return giveRoomBefore(extendShort(cues, options.minDisplay_s), options.minDisplay_s);
 };
