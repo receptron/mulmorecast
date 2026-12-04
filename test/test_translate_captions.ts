@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
-import { breakLines } from "../src/captions/line_breaks.js";
+import { breakLines, LATIN_CHARS_PER_WIDE_CHAR } from "../src/captions/line_breaks.js";
 import { makeTranslatedCaptions, splitForTranslation, translateCaptions } from "../src/captions/translate_captions.js";
 import { buildTranslatePrompt, canonicalLanguageTag, limitsFor, parseTranslateReply } from "../src/captions/translate_prompt.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
@@ -31,11 +31,14 @@ const scripted = (replies: readonly string[], prompts: string[]): TextModel => (
   },
 });
 
+// A line of English holds this many letters at the Japanese line length used here.
+const LATIN_WIDTH = Math.round(16 * LATIN_CHARS_PER_WIDE_CHAR);
+
 describe("English line breaks", () => {
   it("wraps at spaces into lines of near-equal length within the Latin width", () => {
     const lines = breakLines("The software market was smaller than the shiitake industry", 16);
-    expect(lines).toHaveLength(2);
-    expect(lines.every((line) => line.length <= 40)).toBe(true);
+    expect(lines).toHaveLength(3);
+    expect(lines.every((line) => line.length <= LATIN_WIDTH)).toBe(true);
     expect(lines.join(" ")).toBe("The software market was smaller than the shiitake industry");
   });
 
@@ -44,7 +47,7 @@ describe("English line breaks", () => {
     const pieces = breakLines("x".repeat(45), 16);
     expect(pieces).toHaveLength(2);
     expect(pieces.join("")).toBe("x".repeat(45));
-    expect(pieces.every((line) => line.length <= 40)).toBe(true);
+    expect(pieces.every((line) => line.length <= LATIN_WIDTH)).toBe(true);
   });
 
   it("still breaks Japanese by characters", () => {
@@ -62,7 +65,7 @@ describe("English line breaks", () => {
       const text = Array.from({ length: 1 + Math.floor(next() * 14) }, () => words[Math.floor(next() * words.length)] ?? "a").join(" ");
       const lines = breakLines(text, 16);
       expect(lines.join(" ")).toBe(text);
-      expect(lines.every((line) => line.length <= 40)).toBe(true);
+      expect(lines.every((line) => line.length <= LATIN_WIDTH)).toBe(true);
     });
   });
 });
@@ -85,16 +88,16 @@ describe("translation prompt and reply", () => {
   });
 
   it("limits wide-script languages to the Japanese lengths and others to Latin ones", () => {
-    expect(limitsFor("en")).toEqual({ maxCaptionChars: 80, maxTelopChars: 40 });
+    expect(limitsFor("en")).toEqual({ maxCaptionChars: 48, maxTelopChars: 40 });
     expect(limitsFor("zh-TW")).toEqual({ maxCaptionChars: 32, maxTelopChars: 18 });
     expect(limitsFor("ko")).toEqual({ maxCaptionChars: 32, maxTelopChars: 18 });
-    expect(limitsFor("kok")).toEqual({ maxCaptionChars: 80, maxTelopChars: 40 });
+    expect(limitsFor("kok")).toEqual({ maxCaptionChars: 48, maxTelopChars: 40 });
   });
 
   it("numbers captions and telops and names the language and limits", () => {
     const prompt = buildTranslatePrompt(DATA.cues, DATA.telops, "en");
     expect(prompt).toContain('言語コード "en"');
-    expect(prompt).toContain("80 文字以内");
+    expect(prompt).toContain("48 文字以内");
     expect(prompt).toContain("[2] 0:03 ソフト市場は小さい");
     expect(prompt).toContain("テロップ:\n[1] 0:03 しいたけ以下");
   });
@@ -105,7 +108,7 @@ describe("translation prompt and reply", () => {
         [
           [1, " Hello  there "],
           [2, ""],
-          [3, "x".repeat(81)],
+          [3, "x".repeat(49)],
           [4, "extra"],
           [1.5, "half"],
         ],
@@ -131,7 +134,7 @@ describe("translation prompt and reply", () => {
           [1, "second"],
           [2, "kept"],
           [3, "fits"],
-          [3, "x".repeat(81)],
+          [3, "x".repeat(49)],
         ],
         [
           [1, "one"],

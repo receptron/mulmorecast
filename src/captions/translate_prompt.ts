@@ -2,7 +2,8 @@ import { isRecord } from "../is_record.js";
 import { keepUniqueIds } from "../llm/unique_ids.js";
 import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTimestamp } from "../transcript/timestamps.js";
-import type { Cue } from "./cues.js";
+import { type Cue, DEFAULT_CUE_OPTIONS } from "./cues.js";
+import { LATIN_CHARS_PER_WIDE_CHAR } from "./line_breaks.js";
 import type { Telop } from "./subtitle_files.js";
 
 export interface TranslationLimits {
@@ -12,8 +13,9 @@ export interface TranslationLimits {
 
 // Two lines of a caption (or one telop) in the target's own characters: wide scripts fit fewer per line.
 const WIDE_LANGUAGES = ["ja", "zh", "ko"];
-const LATIN_LIMITS: TranslationLimits = { maxCaptionChars: 80, maxTelopChars: 40 };
-const WIDE_LIMITS: TranslationLimits = { maxCaptionChars: 32, maxTelopChars: 18 };
+const CAPTION_CHARS = DEFAULT_CUE_OPTIONS.maxLineChars * DEFAULT_CUE_OPTIONS.maxLines;
+const LATIN_LIMITS: TranslationLimits = { maxCaptionChars: Math.round(CAPTION_CHARS * LATIN_CHARS_PER_WIDE_CHAR), maxTelopChars: 40 };
+const WIDE_LIMITS: TranslationLimits = { maxCaptionChars: CAPTION_CHARS, maxTelopChars: 18 };
 
 const primaryLanguage = (tag: string): string => (tag.split("-").at(0) ?? "").toLowerCase();
 

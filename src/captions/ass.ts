@@ -20,6 +20,9 @@ export const escapeAss = (text: string): string =>
     .replaceAll("\\", "＼")
     .replaceAll(/[\r\n]+/gu, " ");
 
+// Left and right margins of every style, in script pixels; text is centred between them.
+export const ASS_SIDE_MARGIN = 40;
+
 export const ALIGN_BOTTOM_CENTRE = 2;
 export const ALIGN_TOP_CENTRE = 8;
 const ASS_TRUE = -1;
@@ -38,7 +41,7 @@ export const styleLine = (name: string, style: TextStyle, alignment: number): st
     String(style.outline),
     "0",
     String(alignment),
-    "40,40",
+    `${String(ASS_SIDE_MARGIN)},${String(ASS_SIDE_MARGIN)}`,
     String(style.margin),
     "1",
   ].join(",");

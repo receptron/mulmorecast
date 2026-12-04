@@ -77,6 +77,17 @@ describe("breakLines", () => {
     expect(breakLines(text, maxLineChars)).toEqual(expected);
   });
 
+  it.each([
+    ["新しいWindows 95の発売日が決まった", ["新しいWindows 95の", "発売日が決まった"]],
+    ["その頃にはMacintoshがもう出ていました", ["その頃にはMacintoshが", "もう出ていました"]],
+    ["全部を一晩で書き換えることになった", ["全部を一晩で", "書き換えることになった"]],
+    ["そういう考え方の人が多かったですね", ["そういう考え方の", "人が多かったですね"]],
+    ["それでWindows 3.1が大ヒットしました", ["それでWindows 3.1が", "大ヒットしました"]],
+    ["最終的にWindows98だったと思います", ["最終的にWindows98", "だったと思います"]],
+  ])("keeps names with their numbers, Latin words and compounds whole: %j", (text, expected) => {
+    expect(breakLines(text, 16)).toEqual(expected);
+  });
+
   it("never starts a line with a small kana or a long-vowel mark", () => {
     expect(breakLines("あいうえおかきくけーこさしすせそたちつ", 10).every((line) => !line.startsWith("ー"))).toBe(true);
     expect(breakLines("あいうえおかきくけっこさしすせそたちつ", 10).every((line) => !line.startsWith("っ"))).toBe(true);

@@ -41,7 +41,7 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 
 ```json
 {
-  "caption": { "font": "Hiragino Sans", "size": 76, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
+  "caption": { "font": "Hiragino Sans", "size": 160, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
   "speakerColors": { "host": "#8FD8FF", "other": "#B9F5A0" },
   "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 60 },
   "telopDuration_s": 4,
@@ -54,15 +54,15 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 
 ### `caption` と `telop`（文字の見た目）
 
-| 項目           | 既定値（caption / telop） | 意味                                                     |
-| -------------- | ------------------------- | -------------------------------------------------------- |
-| `font`         | `Hiragino Sans`           | フォント名。カンマ、改行、`" ' < > \ ; { }` は使えません |
-| `size`         | `76` / `92`               | 文字の大きさ                                             |
-| `color`        | `#FFFFFF` / `#FFE600`     | 文字の色。字幕ではゲストの色                             |
-| `outlineColor` | `#000000` / `#1A1A1A`     | 縁取りの色                                               |
-| `outline`      | `5` / `7`                 | 縁取りの太さ                                             |
-| `bold`         | `true` / `true`           | 太字にするか                                             |
-| `margin`       | `50` / `60`               | 画面の端からの距離。字幕は下端から、テロップは上端から   |
+| 項目           | 既定値（caption / telop） | 意味                                                                                             |
+| -------------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
+| `font`         | `Hiragino Sans`           | フォント名。カンマ、改行、`" ' < > \ ; { }` は使えません                                         |
+| `size`         | `160` / `92`              | 文字の大きさ。`160` だと字幕の一行いっぱいが画面の幅の九割ほどになり、スマートフォンでも読めます |
+| `color`        | `#FFFFFF` / `#FFE600`     | 文字の色。字幕ではゲストの色                                                                     |
+| `outlineColor` | `#000000` / `#1A1A1A`     | 縁取りの色                                                                                       |
+| `outline`      | `5` / `7`                 | 縁取りの太さ                                                                                     |
+| `bold`         | `true` / `true`           | 太字にするか                                                                                     |
+| `margin`       | `50` / `60`               | 画面の端からの距離。字幕は下端から、テロップは上端から                                           |
 
 ### その他の項目
 
@@ -81,7 +81,7 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 
 ### ショート動画
 
-`shorts --style` も同じファイルを使います。字幕は `caption` と `speakerColors` を、上部の見出しは `telop` のフォント、大きさ、色、縁取りを使います。余白（`margin`）は縦長の配置のものに置き換わります（字幕は再生画面のボタンより上、見出しは上端から少し下）。場面の中のテロップは `telop` と `telopDuration_s` を使います。`telopRenderer` と `htmlTelop` は使いません（いつも縁取りの文字で描きます）。ショート動画だけが描くものは `shorts` にまとめます。
+`shorts --style` も同じファイルを使います。字幕は `caption` と `speakerColors` を、上部の見出しは `telop` のフォント、大きさ、色、縁取りを使います。字幕の大きさは、一行いっぱいが横長の画面を埋めるのと同じ割合で細い画面を埋めるよう縮め、余白（`margin`）は縦長の配置のものに置き換わります（字幕は再生画面のボタンより上、見出しは上端から少し下）。場面の中のテロップは `telop` と `telopDuration_s` を使います。`telopRenderer` と `htmlTelop` は使いません（いつも縁取りの文字で描きます）。ショート動画だけが描くものは `shorts` にまとめます。
 
 | 項目                       | 既定                                                                                                                                  | 意味                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
