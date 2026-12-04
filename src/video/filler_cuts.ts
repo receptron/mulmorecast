@@ -59,13 +59,20 @@ const toCut = (gap: FillerGap, windows: readonly LoudnessWindow[], options: Fill
   return end_s - start_s >= options.minCut_s ? { start_s, end_s } : undefined;
 };
 
+// A transcript word can run past the end of the video (audio longer than video, or a misplaced time), so gaps are kept inside it.
+const clampGap = (gap: FillerGap, duration_s: number): FillerGap => ({
+  previousEnd_s: Math.max(0, gap.previousEnd_s),
+  nextStart_s: Math.min(duration_s, gap.nextStart_s),
+});
+
 export const findFillerCuts = (
   transcript: Transcript,
   windows: readonly LoudnessWindow[],
+  duration_s: number,
   options: FillerCutOptions = DEFAULT_FILLER_CUT_OPTIONS,
 ): TimeRange[] => {
   const words = toTimedWords(transcript, options.pause_s);
   return toGaps(words, findFillerWordIndices(words))
-    .map((gap) => toCut(gap, windows, options))
+    .map((gap) => toCut(clampGap(gap, duration_s), windows, options))
     .filter((cut) => cut !== undefined);
 };

@@ -54,7 +54,7 @@ export const editVideo = async (
   transcript?: Transcript,
 ): Promise<EditVideoResult> => {
   const { windows, ...analysis } = await analyze(inputPath, options);
-  const fillerCuts = transcript === undefined ? [] : findFillerCuts(transcript, windows);
+  const fillerCuts = transcript === undefined ? [] : findFillerCuts(transcript, windows, analysis.originalDuration_s);
   const frameRanges = toFrameRanges(subtractRanges(analysis.plan.keep, fillerCuts), analysis.timeline.frameRate);
   if (frameRanges.length === 0) {
     throw new Error(`nothing audible in ${inputPath}: every part would be cut`);
