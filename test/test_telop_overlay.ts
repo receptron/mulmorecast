@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 import { buildOverlayBurnArgs, buildTelopConcat, buildTelopSchedule } from "../src/captions/telop_overlay.js";
+import { runCommand } from "../src/run_command.js";
+import { ffmpegReady } from "./ffmpeg_ready.js";
 
 const telop = (start_s: number, text = "x") => ({ start_s, text });
 
@@ -79,5 +84,48 @@ describe("buildOverlayBurnArgs", () => {
     expect(graph).toBe("[0:v:0]ass=filename='/w/c.ass'[c];[1:v]format=rgba[t];[c][t]overlay=eof_action=pass:format=auto,format=yuv420p[v]");
     expect(args).toEqual(expect.arrayContaining(["-map", "[v]", "0:a:0?", "-c:a", "copy"]));
     expect(args.at(-1)).toBe("out.mp4");
+  });
+});
+
+describe.skipIf(!ffmpegReady)("buildTelopConcat read by ffmpeg (needs ffmpeg 7+)", () => {
+  const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-concat-test-"));
+  afterAll(() => {
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it("finds images whose path has a quote and (on POSIX) a backslash in it, and keeps their durations", async () => {
+    const oddDir = path.join(workDir, process.platform === "win32" ? "it's odd" : String.raw`it's odd\dir`);
+    mkdirSync(oddDir, { recursive: true });
+    const blankImage = path.join(oddDir, "blank.png");
+    const telopImage = path.join(oddDir, "telop.png");
+    await runCommand("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=32x18", "-frames:v", "1", blankImage]);
+    copyFileSync(blankImage, telopImage);
+    const concatPath = path.join(workDir, "layer.ffconcat");
+    writeFileSync(
+      concatPath,
+      buildTelopConcat(
+        [
+          { telopIndex: undefined, duration_s: 1 },
+          { telopIndex: 0, duration_s: 2 },
+        ],
+        [telopImage],
+        blankImage,
+      ),
+    );
+    const stdout = await runCommand("ffprobe", [
+      "-v",
+      "error",
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      concatPath,
+      "-show_entries",
+      "packet=pts_time",
+      "-of",
+      "csv=p=0",
+    ]);
+    expect(stdout.trim().split(/\s+/u).map(Number)).toEqual([0, 1, 3]);
   });
 });

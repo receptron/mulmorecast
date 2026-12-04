@@ -15,11 +15,11 @@ export interface TextStyle {
 // The guest, who does most of the talking, is shown in caption.color; the others get their own colour.
 export type SpeakerColors = Record<Exclude<Speaker, "guest">, string>;
 
-export const TELOP_RENDERERS = ["ass", "html"] as const;
-export type TelopRenderer = (typeof TELOP_RENDERERS)[number];
+const TELOP_RENDERERS = ["ass", "html"] as const;
+type TelopRenderer = (typeof TELOP_RENDERERS)[number];
 
 // The banner behind an HTML telop; its text takes telop.font, size, color and outlineColor.
-export interface HtmlTelopStyle {
+interface HtmlTelopStyle {
   band: string;
   bandShade: string;
   border: string;
@@ -59,11 +59,11 @@ const readString = (value: unknown, fallback: string, name: string): string => {
   return value;
 };
 
-// An ASS style line is comma-separated and ends at a line break, so a font name may hold neither.
+// No font name needs these: ASS splits on commas and line breaks, and HTML telops quote the font inside <style>.
 const readFont = (value: unknown, fallback: string, name: string): string => {
   const font = readString(value, fallback, name);
-  if (/[,\r\n]/u.test(font)) {
-    throw new Error(`style: ${name} must not contain a comma or a line break, got "${font}"`);
+  if (/[,\r\n"'<>\\;{}]/u.test(font)) {
+    throw new Error(`style: ${name} must not contain a comma, a line break, or any of " ' < > \\ ; { }, got ${JSON.stringify(font)}`);
   }
   return font;
 };
