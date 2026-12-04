@@ -37,7 +37,8 @@ const LATIN_WIDTH = Math.round(16 * LATIN_CHARS_PER_WIDE_CHAR);
 describe("English line breaks", () => {
   it("wraps at spaces into lines of near-equal length within the Latin width", () => {
     const lines = breakLines("The software market was smaller than the shiitake industry", 16);
-    expect(lines).toHaveLength(3);
+    expect(lines).toEqual(["The software market", "was smaller than the", "shiitake industry"]);
+    expect(LATIN_WIDTH).toBe(24);
     expect(lines.every((line) => line.length <= LATIN_WIDTH)).toBe(true);
     expect(lines.join(" ")).toBe("The software market was smaller than the shiitake industry");
   });

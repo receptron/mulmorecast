@@ -68,6 +68,13 @@ const breakCost = (characters: readonly string[], index: number, boundaries: Rea
 
 const lineCountFor = (length: number, maxLineChars: number): number => Math.ceil(length / maxLineChars);
 
+// When no allowed break leaves the fewest lines, the latest allowed break that keeps this line within the width is
+// taken (one line more); only text with no allowed break at all is cut at the width.
+const latestAllowedBreak = (characters: readonly string[], maxLineChars: number, boundaries: ReadonlySet<number>): number =>
+  Array.from({ length: maxLineChars - 1 }, (_unused, offset) => maxLineChars - offset).find((index) =>
+    Number.isFinite(breakCost(characters, index, boundaries)),
+  ) ?? maxLineChars;
+
 const bestBreak = (characters: readonly string[], maxLineChars: number): number => {
   const lineCount = lineCountFor(characters.length, maxLineChars);
   const target = characters.length / lineCount;
@@ -79,7 +86,7 @@ const bestBreak = (characters: readonly string[], maxLineChars: number): number 
     index: maxLineChars,
     cost: Number.POSITIVE_INFINITY,
   });
-  return Number.isFinite(best.cost) ? best.index : maxLineChars;
+  return Number.isFinite(best.cost) ? best.index : latestAllowedBreak(characters, maxLineChars, boundaries);
 };
 
 // Text in a script written with spaces (English, a translation) is wrapped at spaces instead. Measured through libass
@@ -87,6 +94,7 @@ const bestBreak = (characters: readonly string[], maxLineChars: number): number 
 export const LATIN_CHARS_PER_WIDE_CHAR = 1.5;
 
 const WIDE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const LATIN_LETTER = /\p{Script=Latin}/u;
 
 // A word longer than a line (a URL) is cut into line-long pieces, since libass would not break it either.
 const piecesOf = (word: string, maxLineChars: number): string[] => {
@@ -124,6 +132,6 @@ const breakWideLines = (text: string, maxLineChars: number): string[] => {
 };
 
 export const breakLines = (text: string, maxLineChars: number): string[] =>
-  WIDE_SCRIPT.test(text) || text.trim() === ""
+  WIDE_SCRIPT.test(text) || !LATIN_LETTER.test(text)
     ? breakWideLines(text, maxLineChars)
     : balancedWrap(text.trim(), Math.round(maxLineChars * LATIN_CHARS_PER_WIDE_CHAR));
