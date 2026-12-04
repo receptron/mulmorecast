@@ -82,6 +82,11 @@ describe("parseOutlineReply", () => {
     expect(outline.chapters.map((chapter) => chapter.title)).toEqual(["a", "c"]);
   });
 
+  it("reads JSON after prose that has braces of its own", () => {
+    const chatty = `形式は {title, chapters} です。\n${reply([{ start: "0:00", title: "a" }])}\n以上 {終わり}`;
+    expect(parseOutlineReply(chatty, transcript).chapters).toEqual([{ start_s: 0, title: "a" }]);
+  });
+
   it("reads JSON wrapped in a fence or preamble", () => {
     const wrapped = `はい、こちらです。\n\`\`\`json\n${reply([{ start: "0:00", title: "a" }])}\n\`\`\``;
     expect(parseOutlineReply(wrapped, transcript).chapters).toEqual([{ start_s: 0, title: "a" }]);
@@ -100,7 +105,7 @@ describe("parseOutlineReply", () => {
 
   it.each([
     ["no JSON", "ごめんなさい", /no JSON outline/],
-    ["broken JSON", "{ title: }", /not valid JSON/],
+    ["broken JSON", "{ title: }", /no JSON outline/],
     ["no title", JSON.stringify({ chapters: [{ start: "0:00", title: "a" }] }), /no title or no usable chapters/],
     ["no chapters", JSON.stringify({ title: "t", chapters: [] }), /no title or no usable chapters/],
     ["chapters not a list", JSON.stringify({ title: "t", chapters: "0:00" }), /no title or no usable chapters/],

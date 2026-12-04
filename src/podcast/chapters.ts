@@ -1,4 +1,5 @@
 import { isRecord } from "../is_record.js";
+import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTranscriptLines, parseTimestamp } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
 
@@ -31,17 +32,14 @@ const OUTLINE_INSTRUCTIONS = [
 export const buildOutlinePrompt = (transcript: Transcript): string =>
   [...OUTLINE_INSTRUCTIONS, "", "書き起こし:", formatTranscriptLines(transcript)].join("\n");
 
+const isOutline = (value: unknown): boolean => isRecord(value) && "chapters" in value;
+
 const extractJson = (reply: string): unknown => {
-  const start = reply.indexOf("{");
-  const end = reply.lastIndexOf("}");
-  if (start === -1 || end < start) {
+  const outline = extractJsonObject(reply, isOutline);
+  if (outline === undefined) {
     throw new Error("the model returned no JSON outline");
   }
-  try {
-    return JSON.parse(reply.slice(start, end + 1));
-  } catch (error) {
-    throw new Error("the model returned an outline that is not valid JSON", { cause: error });
-  }
+  return outline;
 };
 
 const readTitle = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
