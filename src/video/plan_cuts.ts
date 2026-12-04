@@ -91,7 +91,9 @@ const complement = (cuts: readonly TimeRange[], duration_s: number): TimeRange[]
   return [...keep, { start_s: cursor_s, end_s: duration_s }].filter((range) => range.end_s > range.start_s);
 };
 
-export const planCuts = (windows: readonly LoudnessWindow[], duration_s: number, options: CutOptions = DEFAULT_CUT_OPTIONS): CutPlan => {
+// Audio past the last video frame is never rendered, so it must not set the speech level either.
+export const planCuts = (allWindows: readonly LoudnessWindow[], duration_s: number, options: CutOptions = DEFAULT_CUT_OPTIONS): CutPlan => {
+  const windows = allWindows.filter((window) => window.start_s < duration_s);
   const speechLevelDb = measureSpeechLevelDb(windows, options.speechPercentile);
   if (speechLevelDb === undefined) {
     return { keep: [], speechLevelDb: Number.NEGATIVE_INFINITY, thresholdDb: Number.NEGATIVE_INFINITY };

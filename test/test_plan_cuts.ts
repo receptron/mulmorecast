@@ -149,6 +149,20 @@ describe("planCuts: speech level", () => {
     expect(planCuts([], 3, OPTIONS).keep).toEqual([]);
   });
 
+  it("ignores audio after the last video frame when measuring speech", () => {
+    const quietSpeechDb = -50;
+    const plan = planCuts(
+      buildWindows([
+        [2, quietSpeechDb],
+        [2, SPEECH_DB],
+      ]),
+      2,
+      OPTIONS,
+    );
+    expect(plan.speechLevelDb).toBe(quietSpeechDb);
+    expectRanges(plan.keep, [[0, 2]]);
+  });
+
   it("clamps the last window to the duration", () => {
     expectRanges(planCuts([{ start_s: 0, rmsDb: SPEECH_DB }], 0.02, OPTIONS).keep, [[0, 0.02]]);
   });

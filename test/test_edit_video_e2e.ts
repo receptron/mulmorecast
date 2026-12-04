@@ -162,4 +162,17 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
     },
     E2E_TIMEOUT_MS,
   );
+
+  it(
+    "measures speech only while there is video when loud audio follows it",
+    async () => {
+      const inputPath = path.join(workDir, "loud-after-video.mp4");
+      const outputPath = path.join(workDir, "loud-after-video.out.mp4");
+      await encode(["testsrc2=s=160x90:r=25:d=1", "aevalsrc=if(lt(t\\,1)\\,0.003\\,0.3)*sin(2*PI*440*t):s=48000:d=2"], inputPath);
+      const result = await editVideo(inputPath, outputPath);
+      expect(totalDuration_s(result.plan.keep)).toBeCloseTo(1, 1);
+      await expectRenderMatchesPlan(outputPath, result);
+    },
+    E2E_TIMEOUT_MS,
+  );
 });
