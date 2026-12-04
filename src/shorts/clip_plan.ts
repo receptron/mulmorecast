@@ -2,11 +2,9 @@ import { dropStrayWords } from "../transcript/stray_words.js";
 import type { Transcript, TranscriptSegment } from "../transcript/transcript.js";
 import type { ShortLimits, ShortPick } from "./shorts_prompt.js";
 
-export interface ShortClip {
+export interface ShortClip extends Pick<ShortPick, "title" | "reason" | "hook" | "keywords" | "topic"> {
   start_s: number;
   end_s: number;
-  title: string;
-  reason: string;
 }
 
 interface RejectedPick {
@@ -68,7 +66,8 @@ const paddedEdges = (lines: readonly SpokenLine[], firstIndex: number, lastIndex
 const snapPick = (pick: ShortPick, lines: readonly SpokenLine[], starts: readonly number[]): ShortClip => {
   const firstIndex = nearestIndex(pick.firstLine_s, starts, 0);
   const lastIndex = nearestIndex(pick.lastLine_s, starts, firstIndex);
-  return { ...paddedEdges(lines, firstIndex, lastIndex), title: pick.title, reason: pick.reason };
+  const { title, reason, hook, keywords, topic } = pick;
+  return { ...paddedEdges(lines, firstIndex, lastIndex), title, reason, hook, keywords, topic };
 };
 
 const whyRejected = (clip: ShortClip, limits: ShortLimits): string | undefined => {

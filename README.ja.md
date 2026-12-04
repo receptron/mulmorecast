@@ -131,10 +131,10 @@ node lib/cli.js thumbnail <edited-video> [output-dir] [--style <style.json>]
 ### shorts
 
 ```bash
-node lib/cli.js shorts <edited-video> [output-dir] [--style <style.json>] [--min-length <秒>] [--max-length <秒>]
+node lib/cli.js shorts <edited-video> [output-dir] [--style <style.json>] [--min-length <秒>] [--max-length <秒>] [--topic <話題>]…
 ```
 
-`<name>.short-01.mp4`、`<name>.short-02.mp4`、… と一覧の `<name>.shorts.json` を書きます。文章モデルが、前後を見なくても意味が通る場面を選び（数は決めず、長さは既定で 30〜90 秒の範囲）、一つずつを縦長 1080x1920 の動画にします。画面はこのマシンの上で見つけた話し手の顔に合わせて切り抜き、字幕と上部の見出しを載せます。先に `captions` を実行しておくと、整えた字幕が使われます。`--style` は `captions` と同じファイルです。[仕組み](docs/ja/how-it-works.md#shorts)を参照してください。
+`<name>.short-01.mp4`、`<name>.short-02.mp4`、… と一覧の `<name>.shorts.json` を書きます。文章モデルが、前後を見なくても意味が通る場面を選び（数は決めず、長さは既定で 30〜90 秒の範囲）、一つずつを縦長 1080x1920 の動画にします。画面はこのマシンの上で見つけた話し手の顔に合わせて切り抜き、字幕と上部の見出しを載せます。どのショート動画も、最初の数秒に大きな一言（問いかけか、いちばん強い主張。話し手の言葉の範囲で）を出し、字幕の中の大事な言葉を大きく色を変えて見せ、場面の中にあるテロップを飛び出すように出します。`--topic "ビル・ゲイツとの話"` を付けると（何度でも付けられます）、その話題を話している場所を探し、それぞれの周りで一番よい区間を切り出します。先に `captions` を実行しておくと、整えた字幕が使われます。`--style` は `captions` と同じファイルです。[仕組み](docs/ja/how-it-works.md#shorts)を参照してください。
 
 ### podcast
 

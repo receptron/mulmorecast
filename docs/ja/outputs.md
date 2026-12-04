@@ -40,6 +40,6 @@
 
 **整えた字幕**（`*.captions.json`）: `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }] }`。焼き込んだとおりの字幕とテロップで、`speaker` は `guest`、`host`、`other` のどれか（ないこともあります）です。`telops` のないファイルはテロップなしとして読みます。
 
-**ショート動画の一覧**（`*.shorts.json`）: `{ "shorts": [{ "file", "start_s", "end_s", "title", "reason" }] }`。時刻は切り出し元の動画の時刻で、`reason` は単独で成り立つ理由です。
+**ショート動画の一覧**（`*.shorts.json`）: `{ "shorts": [{ "file", "start_s", "end_s", "title", "hook", "keywords", "topic", "reason" }] }`。時刻は切り出し元の動画の時刻です。`hook` は最初の一言（なければ空）、`keywords` は目立たせた言葉、`topic` はその場面が答えた `--topic`（付けなかったときは項目ごとありません）、`reason` は単独で成り立つ理由です。
 
 **手での編集**（`*.edits.json`）: [設定](configuration.md#手での編集-nameeditsjson)を参照してください。

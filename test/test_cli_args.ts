@@ -182,7 +182,7 @@ describe("parseCli", () => {
   it("parses the shorts command with its style and length range", () => {
     expect(parseCli(["shorts", "talk.mp4"])).toEqual({
       ok: true,
-      command: { kind: "shorts", inputPath: "talk.mp4", outputDir: "output", limits: DEFAULT_SHORT_LIMITS },
+      command: { kind: "shorts", inputPath: "talk.mp4", outputDir: "output", limits: DEFAULT_SHORT_LIMITS, topics: [] },
       configPath: undefined,
     });
     expect(parseCli(["shorts", "talk.mp4", "out", "--style", "s.json", "--min-length", "20", "--max-length", "60"])).toEqual({
@@ -193,9 +193,18 @@ describe("parseCli", () => {
         outputDir: "out",
         stylePath: "s.json",
         limits: { ...DEFAULT_SHORT_LIMITS, minLength_s: 20, maxLength_s: 60 },
+        topics: [],
       },
       configPath: undefined,
     });
+  });
+
+  it("collects every --topic in order, tidying spaces, and refuses an empty one", () => {
+    expect(parseCli(["shorts", "talk.mp4", "--topic", " MS  での話 ", "--topic", "ビル・ゲイツ"])).toMatchObject({
+      ok: true,
+      command: { topics: ["MS での話", "ビル・ゲイツ"] },
+    });
+    expect(failureMessage(["shorts", "talk.mp4", "--topic", "  "])).toContain("--topic needs some words");
   });
 
   it("rejects a shorts length range that is empty or not positive", () => {

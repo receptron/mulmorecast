@@ -186,7 +186,7 @@ const runShorts = async (command: ShortsCommand, tools: Toolkit): Promise<void> 
     listPath: outputPaths.shorts,
     clipPath: (number: number) => buildShortClipPath(command.inputPath, command.outputDir, number),
   };
-  const result = await makeShorts(command.inputPath, paths, { ...DEFAULT_SHORTS_OPTIONS, style, limits: command.limits }, tools);
+  const result = await makeShorts(command.inputPath, paths, { ...DEFAULT_SHORTS_OPTIONS, style, limits: command.limits, topics: command.topics }, tools);
   if (!result.wordedCaptions) {
     console.log(`no ${outputPaths.captionsData}: captions show the transcript's words (run "mulmorecast captions" first to word them)`);
   }
@@ -196,8 +196,14 @@ const runShorts = async (command: ShortsCommand, tools: Toolkit): Promise<void> 
   result.rejected.forEach(({ pick, why }) => {
     console.log(`left out "${pick.title}" (${formatTimestamp(pick.firstLine_s)}-${formatTimestamp(pick.lastLine_s)}): ${why}`);
   });
+  command.topics
+    .filter((_topic, index) => !result.shorts.some((short) => short.topic === index))
+    .forEach((topic) => {
+      console.log(`no short about "${topic}"`);
+    });
   result.shorts.forEach((short) => {
-    console.log(`${formatTimestamp(short.start_s)}-${formatTimestamp(short.end_s)} ${short.title}`);
+    const hook = short.hook === "" ? "" : ` / ${short.hook}`;
+    console.log(`${formatTimestamp(short.start_s)}-${formatTimestamp(short.end_s)} ${short.title}${hook}`);
     console.log(short.filePath);
   });
   console.log(outputPaths.shorts);

@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseCaptionsData } from "../captions/captions_file.js";
-import { buildCues, type Cue } from "../captions/cues.js";
+import { type CaptionsData, parseCaptionsData } from "../captions/captions_file.js";
+import { buildCues } from "../captions/cues.js";
 import { buildFrameSizeArgs, type FrameSize, parseFrameSize } from "../captions/frame_size.js";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "../captions/style.js";
 import { builtinToolkit } from "../providers/load_toolkit.js";
@@ -34,9 +34,11 @@ export interface ShortsOptions {
   style: CaptionStyle;
   limits: ShortLimits;
   layout: ShortLayout;
+  // What the shorts should be about; empty lets the model pick any stand-alone moment.
+  topics: readonly string[];
 }
 
-export const DEFAULT_SHORTS_OPTIONS: ShortsOptions = { style: DEFAULT_CAPTION_STYLE, limits: DEFAULT_SHORT_LIMITS, layout: DEFAULT_SHORT_LAYOUT };
+export const DEFAULT_SHORTS_OPTIONS: ShortsOptions = { style: DEFAULT_CAPTION_STYLE, limits: DEFAULT_SHORT_LIMITS, layout: DEFAULT_SHORT_LAYOUT, topics: [] };
 
 export interface ShortsResult {
   shorts: RenderedShort[];
@@ -57,7 +59,7 @@ interface ClipRenderer {
   workDir: string;
   size: FrameSize;
   hasAudio: boolean;
-  cues: readonly Cue[];
+  captions: CaptionsData;
   options: ShortsOptions;
   detectFace: FaceDetector;
   run: CommandRunner;
@@ -84,13 +86,13 @@ const facesIn = async (renderer: ClipRenderer, clip: ShortClip): Promise<FrameBo
 const renderClip = async (renderer: ClipRenderer, clip: ShortClip, outputPath: string): Promise<void> => {
   const crop = verticalCrop(renderer.size, faceCentre(await facesIn(renderer, clip)));
   const assPath = path.join(renderer.workDir, "short.ass");
-  await writeFile(assPath, buildShortAss(clip, renderer.cues, renderer.options.style, renderer.options.layout));
+  await writeFile(assPath, buildShortAss(clip, renderer.captions, renderer.options.style, renderer.options.layout));
   await renderer.run("ffmpeg", buildShortArgs({ inputPath: renderer.inputPath, clip, crop, assPath, outputPath, hasAudio: renderer.hasAudio }));
 };
 
-const readCues = async (paths: ShortsPaths, fallback: () => Cue[]): Promise<{ cues: readonly Cue[]; worded: boolean }> => {
-  const worded = (await readIfPresent(paths.captionsDataPath, parseCaptionsData))?.cues;
-  return worded === undefined ? { cues: fallback(), worded: false } : { cues: worded, worded: true };
+const readCaptions = async (paths: ShortsPaths, fallback: () => CaptionsData): Promise<{ captions: CaptionsData; worded: boolean }> => {
+  const worded = await readIfPresent(paths.captionsDataPath, parseCaptionsData);
+  return worded === undefined ? { captions: fallback(), worded: false } : { captions: worded, worded: true };
 };
 
 const renderAll = async (renderer: ClipRenderer, clips: readonly ShortClip[], paths: ShortsPaths): Promise<RenderedShort[]> => {
@@ -122,9 +124,9 @@ export const makeShorts = async (
   if (!hasSpeech(transcript)) {
     throw new Error(`${paths.transcriptPath} has no speech to cut shorts from`);
   }
-  const reply = parseShortsReply(await tools.text.ask(buildShortsPrompt(transcript, options.limits)));
+  const reply = parseShortsReply(await tools.text.ask(buildShortsPrompt(transcript, options.limits, options.topics)), options.limits, options.topics.length);
   const plan = planClips(reply.picks, transcript, options.limits);
-  const { cues, worded } = await readCues(paths, () => buildCues(transcript));
+  const { captions, worded } = await readCaptions(paths, () => ({ cues: buildCues(transcript), telops: [] }));
   await mkdir(path.dirname(paths.listPath), { recursive: true });
   await removePreviousRun(paths.listPath);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-shorts-"));
@@ -132,8 +134,8 @@ export const makeShorts = async (
     const size = parseFrameSize(await tools.run("ffprobe", buildFrameSizeArgs(inputPath)));
     const { hasAudio } = parseProbe(await tools.run("ffprobe", buildProbeArgs(inputPath)));
     const detector = plan.clips.length === 0 ? () => Promise.resolve(undefined) : (detectFace ?? (await createFaceDetector()));
-    const shorts = await renderAll({ inputPath, workDir, size, hasAudio, cues, options, detectFace: detector, run: tools.run }, plan.clips, paths);
-    await writeFile(paths.listPath, serializeShortsList(shorts));
+    const shorts = await renderAll({ inputPath, workDir, size, hasAudio, captions, options, detectFace: detector, run: tools.run }, plan.clips, paths);
+    await writeFile(paths.listPath, serializeShortsList(shorts, options.topics));
     return { shorts, rejected: plan.rejected, unreadable: reply.unreadable, wordedCaptions: worded };
   } finally {
     await rm(workDir, { recursive: true, force: true });

@@ -25,7 +25,7 @@ const TRANSCRIPT = {
 // One usable pick (0:05 to 0:35 → 5 s to 39.4 s) and one too short.
 const REPLY = JSON.stringify({
   shorts: [
-    { start: "0:05", end: "0:35", title: "一本目", reason: "完結" },
+    { start: "0:05", end: "0:35", title: "一本目", hook: "なぜ?", keywords: ["行目"], reason: "完結" },
     { start: "0:40", end: "0:40", title: "短すぎ", reason: "" },
   ],
 });
@@ -88,7 +88,9 @@ describe.skipIf(!libassReady)("makeShorts end to end (needs ffmpeg 7+ with libas
       const duration_s = Number(await probe(clipPath, "format=duration"));
       expect(Math.abs(duration_s - ((short?.end_s ?? 0) - (short?.start_s ?? 0)))).toBeLessThan(0.15);
       expect(JSON.parse(readFileSync(paths.listPath, "utf8"))).toEqual({
-        shorts: [{ file: "talk.short-01.mp4", start_s: short?.start_s, end_s: short?.end_s, title: "一本目", reason: "完結" }],
+        shorts: [
+          { file: "talk.short-01.mp4", start_s: short?.start_s, end_s: short?.end_s, title: "一本目", hook: "なぜ?", keywords: ["行目"], reason: "完結" },
+        ],
       });
       expect(existsSync(paths.clipPath(2))).toBe(false);
     },

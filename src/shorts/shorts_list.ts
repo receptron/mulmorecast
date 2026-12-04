@@ -7,7 +7,7 @@ export interface RenderedShort extends ShortClip {
 }
 
 // Times are on the clock of the video the shorts were cut from.
-export const serializeShortsList = (shorts: readonly RenderedShort[]): string =>
+export const serializeShortsList = (shorts: readonly RenderedShort[], topics: readonly string[] = []): string =>
   `${JSON.stringify(
     {
       shorts: shorts.map((short) => ({
@@ -15,6 +15,9 @@ export const serializeShortsList = (shorts: readonly RenderedShort[]): string =>
         start_s: Number(short.start_s.toFixed(3)),
         end_s: Number(short.end_s.toFixed(3)),
         title: short.title,
+        hook: short.hook,
+        keywords: short.keywords,
+        ...(short.topic === undefined ? {} : { topic: topics.at(short.topic) }),
         reason: short.reason,
       })),
     },

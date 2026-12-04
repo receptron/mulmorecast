@@ -40,6 +40,6 @@ Every command reads `<name>.transcript.json` of the video it is given: for the e
 
 **Worded captions** (`*.captions.json`): `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }] }`, the captions and telops as burned in, with `speaker` one of `guest`, `host`, `other` (or absent). A file without `telops` reads as having none.
 
-**Shorts list** (`*.shorts.json`): `{ "shorts": [{ "file", "start_s", "end_s", "title", "reason" }] }`; times are on the clock of the video the shorts were cut from, `reason` says why the moment stands alone.
+**Shorts list** (`*.shorts.json`): `{ "shorts": [{ "file", "start_s", "end_s", "title", "hook", "keywords", "topic", "reason" }] }`; times are on the clock of the video the shorts were cut from, `hook` is the opening line (empty for none), `keywords` the emphasised words, `topic` the `--topic` the short answers (left out without one), and `reason` says why the moment stands alone.
 
 **Hand edits** (`*.edits.json`): see [Configuration](configuration.md#hand-edits-nameeditsjson).

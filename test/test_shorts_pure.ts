@@ -16,7 +16,15 @@ const transcript: Transcript = {
   language: "ja",
   segments: Array.from({ length: 30 }, (_unused, index) => segment(index * 10, index * 10 + 8, `${String(index)}行目`)),
 };
-const pick = (firstLine_s: number, lastLine_s: number, title = "見出し"): ShortPick => ({ firstLine_s, lastLine_s, title, reason: "完結している" });
+const pick = (firstLine_s: number, lastLine_s: number, title = "見出し"): ShortPick => ({
+  firstLine_s,
+  lastLine_s,
+  title,
+  reason: "完結している",
+  hook: "",
+  keywords: [],
+  topic: undefined,
+});
 
 describe("shorts prompt", () => {
   it("states the length range and title limit, and lists the timed lines", () => {
@@ -39,8 +47,8 @@ describe("shorts prompt", () => {
     })}`;
     expect(parseShortsReply(reply)).toEqual({
       picks: [
-        { firstLine_s: 10, lastLine_s: 60, title: "見出し 一", reason: "理由" },
-        { firstLine_s: 180, lastLine_s: 230, title: "理由なし", reason: "" },
+        { firstLine_s: 10, lastLine_s: 60, title: "見出し 一", reason: "理由", hook: "", keywords: [], topic: undefined },
+        { firstLine_s: 180, lastLine_s: 230, title: "理由なし", reason: "", hook: "", keywords: [], topic: undefined },
       ],
       unreadable: 4,
     });
@@ -53,10 +61,12 @@ describe("shorts prompt", () => {
 });
 
 describe("planClips", () => {
-  it("snaps to the lines, pads into the pauses and keeps the title and reason", () => {
-    const plan = planClips([pick(11, 59)], transcript, DEFAULT_SHORT_LIMITS);
+  it("snaps to the lines, pads into the pauses and keeps the title, reason, hook, keywords and topic", () => {
+    const plan = planClips([{ ...pick(11, 59), hook: "一言", keywords: ["NTT"], topic: 0 }], transcript, DEFAULT_SHORT_LIMITS);
     expect(plan.rejected).toEqual([]);
-    expect(plan.clips).toEqual([{ start_s: 10 - CLIP_LEAD_S, end_s: 68 + CLIP_TAIL_S, title: "見出し", reason: "完結している" }]);
+    expect(plan.clips).toEqual([
+      { start_s: 10 - CLIP_LEAD_S, end_s: 68 + CLIP_TAIL_S, title: "見出し", reason: "完結している", hook: "一言", keywords: ["NTT"], topic: 0 },
+    ]);
   });
 
   it("never pads past the middle of a short pause", () => {
@@ -155,7 +165,7 @@ describe("vertical crop", () => {
 });
 
 describe("short subtitles and render arguments", () => {
-  const clip: ShortClip = { start_s: 100, end_s: 160, title: "ソフト市場はしいたけより小さい", reason: "" };
+  const clip: ShortClip = { start_s: 100, end_s: 160, title: "ソフト市場はしいたけより小さい", reason: "", hook: "", keywords: [], topic: undefined };
   const cues = [
     { start_s: 95, end_s: 101, text: "前から続く" },
     { start_s: 120, end_s: 125, text: "中の字幕", speaker: "host" as const },
@@ -172,7 +182,7 @@ describe("short subtitles and render arguments", () => {
   });
 
   it("draws a vertical canvas with the title for the whole clip and the speaker-coloured captions", () => {
-    const ass = buildShortAss(clip, cues, DEFAULT_CAPTION_STYLE);
+    const ass = buildShortAss(clip, { cues, telops: [] }, DEFAULT_CAPTION_STYLE);
     expect(ass).toContain("PlayResX: 1080\nPlayResY: 1920");
     expect(ass).toContain(`Dialogue: 0,0:00:00.00,0:01:00.00,Title,,0,0,0,,ソフト市場は\\Nしいたけより小さい`);
     expect(ass).toContain("Dialogue: 0,0:00:20.00,0:00:25.00,Caption-host,");
@@ -212,8 +222,9 @@ describe("shorts files", () => {
   });
 
   it("lists file names, times, titles and reasons", () => {
-    expect(JSON.parse(serializeShortsList([{ start_s: 1.23456, end_s: 61, title: "題", reason: "理由", filePath: "/x/talk.short-01.mp4" }]))).toEqual({
-      shorts: [{ file: "talk.short-01.mp4", start_s: 1.235, end_s: 61, title: "題", reason: "理由" }],
+    const short = { start_s: 1.23456, end_s: 61, title: "題", reason: "理由", hook: "", keywords: [], topic: undefined, filePath: "/x/talk.short-01.mp4" };
+    expect(JSON.parse(serializeShortsList([short]))).toEqual({
+      shorts: [{ file: "talk.short-01.mp4", start_s: 1.235, end_s: 61, title: "題", hook: "", keywords: [], reason: "理由" }],
     });
   });
 

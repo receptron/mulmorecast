@@ -43,8 +43,14 @@ export const styleLine = (name: string, style: TextStyle, alignment: number): st
     "1",
   ].join(",");
 
+// The text is written as given: override tags in it work, so everything from outside must already be escaped.
+export const rawDialogue = (style: string, start_s: number, end_s: number, assText: string): string =>
+  `Dialogue: 0,${assTime(start_s)},${assTime(end_s)},${style},,0,0,0,,${assText}`;
+
+export const ASS_LINE_BREAK = "\\N";
+
 export const dialogue = (style: string, start_s: number, end_s: number, lines: readonly string[]): string =>
-  `Dialogue: 0,${assTime(start_s)},${assTime(end_s)},${style},,0,0,0,,${lines.map(escapeAss).join("\\N")}`;
+  rawDialogue(style, start_s, end_s, lines.map(escapeAss).join(ASS_LINE_BREAK));
 
 export interface AssStyle {
   name: string;
