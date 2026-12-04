@@ -66,6 +66,14 @@ const spaceOut = (chapters: readonly Chapter[], minChapter_s: number): Chapter[]
     return previous === undefined || chapter.start_s - previous.start_s >= minChapter_s ? [...kept, chapter] : kept;
   }, []);
 
+const speechEnd_s = (transcript: Transcript): number => Math.max(0, ...transcript.segments.map((segment) => segment.end_s));
+
+// The last chapter runs to the end of the speech; when that is shorter than the minimum it joins the one before.
+const dropShortLast = (chapters: readonly Chapter[], end_s: number, minChapter_s: number): Chapter[] => {
+  const last = chapters.at(-1);
+  return chapters.length > 1 && last !== undefined && end_s - last.start_s < minChapter_s ? chapters.slice(0, -1) : [...chapters];
+};
+
 // The first chapter always opens the episode, whatever time the model gave it.
 const startAtZero = (chapters: readonly Chapter[]): Chapter[] => chapters.map((chapter, index) => (index === 0 ? { ...chapter, start_s: 0 } : chapter));
 
@@ -82,5 +90,5 @@ export const parseOutlineReply = (reply: string, transcript: Transcript, minChap
   if (title === undefined || chapters.length === 0) {
     throw new Error("the model's outline has no title or no usable chapters");
   }
-  return { title, chapters: spaceOut(startAtZero(chapters), minChapter_s) };
+  return { title, chapters: dropShortLast(spaceOut(startAtZero(chapters), minChapter_s), speechEnd_s(transcript), minChapter_s) };
 };

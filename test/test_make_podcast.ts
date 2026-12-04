@@ -32,7 +32,7 @@ const TRANSCRIPT = {
   segments: [
     { start_s: 0, end_s: 9, text: "はじめの話", words: [] },
     { start_s: 12.3, end_s: 20, text: "次の話", words: [] },
-    { start_s: 24.6, end_s: 29, text: "最後の話", words: [] },
+    { start_s: 24.6, end_s: 30, text: "最後の話", words: [] },
   ],
 };
 

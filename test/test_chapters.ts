@@ -6,7 +6,7 @@ const segment = (start_s: number, text: string) => ({ start_s, end_s: start_s + 
 
 const transcript: Transcript = {
   language: "ja",
-  segments: [segment(0, "はじめに"), segment(62.4, "次の話"), segment(130.2, "その次"), segment(150, ""), segment(200.7, "最後")],
+  segments: [segment(0, "はじめに"), segment(62.4, "次の話"), segment(130.2, "その次"), segment(150, ""), { ...segment(200.7, "最後"), end_s: 300 }],
 };
 
 const reply = (chapters: readonly { start: string; title: string }[], title = "番組"): string => JSON.stringify({ title, chapters });
@@ -80,6 +80,22 @@ describe("parseOutlineReply", () => {
       100,
     );
     expect(outline.chapters.map((chapter) => chapter.title)).toEqual(["a", "c"]);
+  });
+
+  it("merges a last chapter shorter than the minimum into the one before", () => {
+    const outline = parseOutlineReply(
+      reply([
+        { start: "0:00", title: "a" },
+        { start: "3:21", title: "late" },
+      ]),
+      transcript,
+      120,
+    );
+    expect(outline.chapters.map((chapter) => chapter.title)).toEqual(["a"]);
+  });
+
+  it("keeps a lone first chapter however short the speech", () => {
+    expect(parseOutlineReply(reply([{ start: "0:00", title: "a" }]), transcript, 600).chapters).toEqual([{ start_s: 0, title: "a" }]);
   });
 
   it("reads JSON after prose that has braces of its own", () => {
