@@ -9,8 +9,8 @@ import {
   type CheckCommand,
   type Command,
   type ThumbnailCommand,
-  type TranscriberFlags,
   parseCli,
+  toolkitChoiceFor,
   type PodcastCommand,
   type TranscribeCommand,
   type VideoCommand,
@@ -146,14 +146,11 @@ const runThumbnail = async (command: ThumbnailCommand, tools: Toolkit): Promise<
   console.log(outputPaths.thumbnail);
 };
 
-const transcriberFlagsOf = (command: Command): TranscriberFlags =>
-  command.kind === "transcribe" || command.kind === "check" ? command.transcriberOptions : {};
-
 const runCommand = async (command: Command, configPath: string | undefined): Promise<void> => {
   if (command.kind === "video") {
     return runVideo(command);
   }
-  const tools = await loadToolkit({ configPath, transcriberOptions: transcriberFlagsOf(command) });
+  const tools = await loadToolkit(toolkitChoiceFor(command, configPath));
   switch (command.kind) {
     case "transcribe":
       return runTranscribe(command, tools);

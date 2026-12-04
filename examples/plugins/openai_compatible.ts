@@ -71,8 +71,9 @@ const postChat = async (settings: Settings, prompt: string): Promise<unknown> =>
       body: JSON.stringify({ model: settings.model, messages: [{ role: "user", content: prompt }] }),
       signal: controller.signal,
     });
+    // The body is not quoted: an upstream error can echo a key or a signed URL back.
     if (!response.ok) {
-      throw new Error("HTTP " + String(response.status) + " " + (await response.text()).slice(0, 200));
+      throw new Error("HTTP " + String(response.status));
     }
     return await response.json();
   } catch (error) {

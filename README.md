@@ -65,7 +65,7 @@ Writes `<output-dir>/<name>.transcript.json`: segments and words with start/end 
 
 Whisper sometimes skips whole 30-second windows. After transcribing, the audio level is measured as `video` does it, and every stretch between words that holds 2 s or more of speech-level audio is cut out and given to Whisper again on its own; the words it returns replace whatever was there (stray words left between skipped windows are usually a line from elsewhere said again). This runs twice at most; anything still missing is printed with its times.
 
-Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript instead of being smoothed away; on the sample interview this also kept more of the speech. The prompt is given to every 30-second window (`--carry_initial_prompt`): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file. Pass `--initial-prompt` to replace it.
+Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript instead of being smoothed away; on the sample interview this also kept more of the speech. The prompt is given to every 30-second window (`--carry_initial_prompt`): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file. Pass `--initial-prompt` to replace it, or `--initial-prompt ""` for no prompt.
 
 ### check
 
@@ -172,7 +172,7 @@ Pick them in `mulmorecast.config.json` in the working directory, or pass `--conf
 }
 ```
 
-`--model`, `--language` and `--initial-prompt` on the command line are passed to the configured transcriber and win over its options in the file. `whisper-cli` takes `model`, `language` and `initialPrompt`; an unknown option is an error.
+`--model`, `--language` and `--initial-prompt` on the command line are passed to the configured transcriber and win over its options in the file. `whisper-cli` takes `model`, `language` and `initialPrompt` (an empty `initialPrompt` turns the default filler prompt off); an unknown option is an error. In the config, `text` and `transcriber` take only `provider` and `options`.
 
 A plugin is a module that exports `providers`, a list of `{ kind: "text" | "transcriber", name, create(options, context) }`. `create` returns `{ name, ask(prompt) }` for text or `{ name, transcribe({ wavPath, source }) }` for a transcriber; the transcript's times must be the WAV's times (types in `src/providers/types.ts`). A path in `plugins` is resolved from the config file's directory; any other entry is imported as a package installed there. A provider name used twice is an error, and an unknown name lists the known ones. Plugins are code you run: load only modules you trust.
 

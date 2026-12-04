@@ -21,6 +21,10 @@ export const DEFAULT_CONFIG: MulmorecastConfig = {
 };
 
 const TOP_LEVEL_KEYS: readonly string[] = ["plugins", "text", "transcriber"];
+const CHOICE_KEYS: readonly string[] = ["provider", "options"];
+
+const findUnknownKey = (record: Record<string, unknown>, known: readonly string[]): string | undefined =>
+  Object.keys(record).find((key) => !known.includes(key));
 
 const readPlugins = (value: unknown): string[] => {
   if (value === undefined) {
@@ -39,11 +43,16 @@ const readChoice = (value: unknown, fallback: ProviderChoice, name: string): Pro
   if (!isRecord(value)) {
     throw new Error(`config: ${name} must be an object like {"provider": "...", "options": {...}}`);
   }
-  const provider = value["provider"] ?? fallback.provider;
+  const unknownKey = findUnknownKey(value, CHOICE_KEYS);
+  if (unknownKey !== undefined) {
+    throw new Error(`config: unknown key "${name}.${unknownKey}" (known: ${CHOICE_KEYS.join(", ")})`);
+  }
+  // Only an omitted field falls back; null is a mistake, not a request for the default.
+  const provider = "provider" in value ? value["provider"] : fallback.provider;
   if (typeof provider !== "string" || provider.trim() === "") {
     throw new Error(`config: ${name}.provider must be a provider name`);
   }
-  const options = value["options"] ?? {};
+  const options = "options" in value ? value["options"] : {};
   if (!isRecord(options)) {
     throw new Error(`config: ${name}.options must be an object`);
   }
@@ -56,7 +65,7 @@ export const parseConfig = (jsonText: string): MulmorecastConfig => {
   if (!isRecord(json)) {
     throw new Error("config: the file must hold a JSON object");
   }
-  const unknownKey = Object.keys(json).find((key) => !TOP_LEVEL_KEYS.includes(key));
+  const unknownKey = findUnknownKey(json, TOP_LEVEL_KEYS);
   if (unknownKey !== undefined) {
     throw new Error(`config: unknown key "${unknownKey}" (known: ${TOP_LEVEL_KEYS.join(", ")})`);
   }

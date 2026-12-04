@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCli } from "../src/cli_args.js";
+import { parseCli, type ProviderCommand, toolkitChoiceFor } from "../src/cli_args.js";
 import { DEFAULT_CUT_OPTIONS } from "../src/video/plan_cuts.js";
 
 const failureMessage = (argv: readonly string[]): string => {
@@ -157,5 +157,33 @@ describe("parseCli", () => {
 
   it.each(POSITIONAL_ONLY_KINDS)("rejects options on %s", (kind) => {
     expect(failureMessage([kind, "talk.mp4", "--model", "x"])).toContain("--model");
+  });
+});
+
+describe("toolkitChoiceFor", () => {
+  const providerCommand = (argv: string[]): { command: ProviderCommand; configPath: string | undefined } => {
+    const parsed = parseCli(argv);
+    if (!parsed.ok || parsed.command.kind === "video") {
+      throw new Error("expected a command that uses providers");
+    }
+    return { command: parsed.command, configPath: parsed.configPath };
+  };
+
+  it.each(["blog", "podcast", "captions", "thumbnail"])("gives %s the config and no transcriber flags", (kind) => {
+    const { command, configPath } = providerCommand([kind, "talk.mp4", "--config", "my.json"]);
+    expect(toolkitChoiceFor(command, configPath)).toStrictEqual({ configPath: "my.json", transcriberOptions: {} });
+  });
+
+  it.each(["transcribe", "check"])("gives %s the config and the transcriber flags", (kind) => {
+    const { command, configPath } = providerCommand([kind, "talk.mp4", "--model", "small", "--config=c.json"]);
+    expect(toolkitChoiceFor(command, configPath)).toStrictEqual({ configPath: "c.json", transcriberOptions: { model: "small" } });
+  });
+});
+
+describe("the usage text", () => {
+  it("names the configured providers rather than one product for the AI steps", () => {
+    const usage = failureMessage([]);
+    expect(usage).not.toMatch(/(blog|podcast|captions|thumbnail) .*Claude Code/);
+    expect(usage).toContain("the built-in text model is Claude Code");
   });
 });

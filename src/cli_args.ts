@@ -8,22 +8,24 @@ const USAGE = [
   "  video        cut silence and too-quiet parts, then even out the loudness",
   `    --margin-db       how far below the speech level a part counts as too quiet (default ${DEFAULT_CUT_OPTIONS.marginDb})`,
   `    --min-cut         shortest quiet part that is cut; shorter pauses stay (default ${DEFAULT_CUT_OPTIONS.minCut_s})`,
-  "  transcribe   transcribe (by default locally with Whisper, word timestamps) into <name>.transcript.json",
-  `    --model           Whisper model (default ${DEFAULT_WHISPER_OPTIONS.model}); these options go to the configured transcriber`,
+  "  transcribe   transcribe with the configured transcriber (word timestamps) into <name>.transcript.json",
+  "               these options go to the transcriber; the defaults are those of the built-in whisper-cli (local Whisper)",
+  `    --model           model (default ${DEFAULT_WHISPER_OPTIONS.model})`,
   `    --language        spoken language (default ${DEFAULT_WHISPER_OPTIONS.language})`,
-  "    --initial-prompt  text Whisper reads first and imitates (default for ja: a line of fillers, so they are kept)",
-  "               speech Whisper skipped (2 s or more of speech-level audio with no words) is transcribed again and filled in",
+  '    --initial-prompt  text the model reads first and imitates (default for ja: a line of fillers, so they are kept; "" for none)',
+  "               speech the transcriber skipped (2 s or more of speech-level audio with no words) is transcribed again and filled in",
   "  check        report speech missing from <name>.transcript.json; exits 1 while any is left",
   "    --fill            transcribe the missing parts and write them into the transcript (takes the transcribe options)",
-  "  blog         write <name>.blog.md from <name>.transcript.json with Claude Code, checked by chaff",
-  "  podcast      make <name>.podcast.mp3: chapters chosen by Claude Code from <name>.transcript.json, jingles, loudness",
-  "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by Claude Code",
+  "  blog         write <name>.blog.md from <name>.transcript.json with the text model, checked by chaff",
+  "  podcast      make <name>.podcast.mp3: chapters chosen by the text model from <name>.transcript.json, jingles, loudness",
+  "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by the text model",
   "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
-  "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment Claude Code picks, with its catch line",
+  "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
   "",
   "  output-dir   defaults to ./output",
   "  --config     JSON file choosing the text model and transcriber and loading plugins (default ./mulmorecast.config.json if present)",
+  "               the built-in text model is Claude Code (claude -p), the built-in transcriber is whisper-cli",
 ].join("\n");
 
 interface InputAndOutput {
@@ -195,5 +197,27 @@ export const parseCli = (argv: readonly string[]): ParsedCli => {
     return { ok: true, command: parseCommand(subcommand, rest), configPath };
   } catch (error) {
     return { ok: false, message: `${error instanceof Error ? error.message : String(error)}\n\n${USAGE}` };
+  }
+};
+
+export interface ToolkitChoice {
+  configPath: string | undefined;
+  transcriberOptions: TranscriberFlags;
+}
+
+// Commands that call an AI; video does not, so it never reads a config.
+export type ProviderCommand = Exclude<Command, VideoCommand>;
+
+// Only transcribe and check pass transcriber flags; the others still load the config, for the text model.
+export const toolkitChoiceFor = (command: ProviderCommand, configPath: string | undefined): ToolkitChoice => {
+  switch (command.kind) {
+    case "transcribe":
+    case "check":
+      return { configPath, transcriberOptions: command.transcriberOptions };
+    case "blog":
+    case "podcast":
+    case "captions":
+    case "thumbnail":
+      return { configPath, transcriberOptions: {} };
   }
 };

@@ -77,6 +77,7 @@ describe("loadToolkit", () => {
 
   it.each([
     ["a module that cannot be loaded", { plugins: ["./nowhere.mjs"] }, {}, 'cannot load the plugin "./nowhere.mjs"'],
+    ["a package that is not installed", { plugins: ["mulmorecast-provider-missing"] }, {}, 'cannot load the plugin "mulmorecast-provider-missing"'],
     ["a module without providers", { plugins: ["./p.mjs"] }, { "p.mjs": "export const other = 1;" }, "must export providers"],
     ["an empty provider list", { plugins: ["./p.mjs"] }, { "p.mjs": "export const providers = [];" }, "must export providers"],
     [

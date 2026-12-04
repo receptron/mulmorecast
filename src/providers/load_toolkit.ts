@@ -44,10 +44,16 @@ const readConfig = async (configPath: string | undefined, cwd: string): Promise<
 const pluginUrl = (spec: string, baseDir: string): string =>
   pathToFileURL(isPathSpec(spec) ? path.resolve(baseDir, spec) : createRequire(path.join(baseDir, CONFIG_FILE_NAME)).resolve(spec)).href;
 
-const importPlugin = async (spec: string, baseDir: string): Promise<ProviderDefinition[]> => {
-  const loaded: unknown = await import(pluginUrl(spec, baseDir)).catch((error: unknown) => {
+const loadModule = async (spec: string, baseDir: string): Promise<unknown> => {
+  try {
+    return await import(pluginUrl(spec, baseDir));
+  } catch (error) {
     throw new Error(`cannot load the plugin "${spec}": ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  });
+  }
+};
+
+const importPlugin = async (spec: string, baseDir: string): Promise<ProviderDefinition[]> => {
+  const loaded = await loadModule(spec, baseDir);
   const providers = isRecord(loaded) ? loaded["providers"] : undefined;
   if (!Array.isArray(providers) || providers.length === 0 || !providers.every(isProviderDefinition)) {
     throw new Error(`the plugin "${spec}" must export providers: a list of {kind: "text" | "transcriber", name, create}`);

@@ -33,6 +33,10 @@ describe("parseConfig", () => {
     ['{"text": "claude-code"}', "text must be an object"],
     ['{"text": {"provider": ""}}', "text.provider"],
     ['{"transcriber": {"options": []}}', "transcriber.options must be an object"],
+    ['{"text": {"provider": null}}', "text.provider"],
+    ['{"transcriber": {"options": null}}', "transcriber.options must be an object"],
+    ['{"text": {"provider": "claude-code", "option": {}}}', 'unknown key "text.option"'],
+    ['{"transcriber": {"providr": "x"}}', 'unknown key "transcriber.providr"'],
   ])("rejects %s", (jsonText, message) => {
     expect(() => parseConfig(jsonText)).toThrow(message);
   });
@@ -81,10 +85,16 @@ describe("readWhisperOptions", () => {
     expect(readWhisperOptions({ initialPrompt: "Um." }).initialPrompt).toBe("Um.");
   });
 
+  it("keeps an empty prompt, which turns the default filler prompt off", () => {
+    expect(readWhisperOptions({ initialPrompt: "" })).toStrictEqual({ ...DEFAULT_WHISPER_OPTIONS, initialPrompt: "" });
+  });
+
   it.each([
     [{ modle: "small" }, 'unknown option "modle"'],
     [{ model: 3 }, '"model" must be'],
     [{ language: " " }, '"language" must be'],
+    [{ model: "" }, '"model" must be'],
+    [{ initialPrompt: 1 }, '"initialPrompt" must be a string'],
   ])("rejects %j", (options, message) => {
     expect(() => readWhisperOptions(options)).toThrow(message);
   });

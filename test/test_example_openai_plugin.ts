@@ -33,9 +33,11 @@ describe("the example openai-compatible plugin", () => {
     expect(sentBody(init)).toStrictEqual({ model: "m1", messages: [{ role: "user", content: "hi" }] });
   });
 
-  it("names the URL when the server refuses", async () => {
-    vi.stubGlobal("fetch", answerWith({ error: "no" }, 401));
-    await expect(createModel({ model: "m1" }).ask("hi")).rejects.toThrow("https://api.openai.com/v1/chat/completions: HTTP 401");
+  it("names the URL and status when the server refuses, without quoting its body", async () => {
+    vi.stubGlobal("fetch", answerWith({ error: "invalid key sk-secret-123" }, 401));
+    const failure = createModel({ model: "m1" }).ask("hi");
+    await expect(failure).rejects.toThrow("https://api.openai.com/v1/chat/completions: HTTP 401");
+    await expect(failure).rejects.not.toThrow("sk-secret-123");
   });
 
   it("rejects an answer without content", async () => {
