@@ -7,6 +7,7 @@ describe("buildOutputPaths", () => {
     const outputPaths = buildOutputPaths("/videos/talk.mov", "out");
     expect(outputPaths).toEqual({
       video: path.join("out", "talk.edited.mp4"),
+      transcript: path.join("out", "talk.transcript.json"),
       podcast: path.join("out", "talk.podcast.mp3"),
       thumbnail: path.join("out", "talk.thumbnail.png"),
       blog: path.join("out", "talk.blog.md"),

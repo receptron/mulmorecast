@@ -1,6 +1,6 @@
 import path from "node:path";
 
-export const OUTPUT_KINDS = ["video", "podcast", "thumbnail", "blog"] as const;
+export const OUTPUT_KINDS = ["video", "transcript", "podcast", "thumbnail", "blog"] as const;
 
 export type OutputKind = (typeof OUTPUT_KINDS)[number];
 
@@ -8,6 +8,7 @@ export type OutputPaths = Record<OutputKind, string>;
 
 const OUTPUT_SUFFIXES: OutputPaths = {
   video: ".edited.mp4",
+  transcript: ".transcript.json",
   podcast: ".podcast.mp3",
   thumbnail: ".thumbnail.png",
   blog: ".blog.md",
@@ -21,6 +22,7 @@ export const buildOutputPaths = (inputVideoPath: string, outputDir: string): Out
   const outputPathFor = (suffix: string): string => path.join(outputDir, `${baseName}${suffix}`);
   return {
     video: outputPathFor(OUTPUT_SUFFIXES.video),
+    transcript: outputPathFor(OUTPUT_SUFFIXES.transcript),
     podcast: outputPathFor(OUTPUT_SUFFIXES.podcast),
     thumbnail: outputPathFor(OUTPUT_SUFFIXES.thumbnail),
     blog: outputPathFor(OUTPUT_SUFFIXES.blog),

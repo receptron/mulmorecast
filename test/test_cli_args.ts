@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCli } from "../src/cli_args.js";
+import { DEFAULT_WHISPER_OPTIONS, defaultInitialPrompt } from "../src/transcript/whisper_args.js";
 import { DEFAULT_CUT_OPTIONS } from "../src/video/plan_cuts.js";
 
 const failureMessage = (argv: readonly string[]): string => {
@@ -9,14 +10,17 @@ const failureMessage = (argv: readonly string[]): string => {
 
 describe("parseCli", () => {
   it("parses the video command with defaults", () => {
-    expect(parseCli(["video", "talk.mp4"])).toEqual({ ok: true, command: { inputPath: "talk.mp4", outputDir: "output", cutOptions: DEFAULT_CUT_OPTIONS } });
+    expect(parseCli(["video", "talk.mp4"])).toEqual({
+      ok: true,
+      command: { kind: "video", inputPath: "talk.mp4", outputDir: "output", cutOptions: DEFAULT_CUT_OPTIONS },
+    });
   });
 
   it("reads the output dir and both options", () => {
     const parsed = parseCli(["video", "talk.mp4", "out", "--margin-db", "15", "--min-cut", "0.8"]);
     expect(parsed).toEqual({
       ok: true,
-      command: { inputPath: "talk.mp4", outputDir: "out", cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb: 15, minCut_s: 0.8 } },
+      command: { kind: "video", inputPath: "talk.mp4", outputDir: "out", cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb: 15, minCut_s: 0.8 } },
     });
   });
 
@@ -50,5 +54,38 @@ describe("parseCli", () => {
 
   it("rejects an option without a value", () => {
     expect(failureMessage(["video", "talk.mp4", "--min-cut"])).toContain("--min-cut");
+  });
+
+  it("parses the transcribe command with defaults", () => {
+    expect(parseCli(["transcribe", "talk.mp4"])).toEqual({
+      ok: true,
+      command: {
+        kind: "transcribe",
+        inputPath: "talk.mp4",
+        outputDir: "output",
+        whisperOptions: { ...DEFAULT_WHISPER_OPTIONS, initialPrompt: defaultInitialPrompt("ja") },
+      },
+    });
+  });
+
+  it("reads the transcribe options", () => {
+    const parsed = parseCli(["transcribe", "talk.mp4", "out", "--model", "small", "--language", "en", "--initial-prompt", "Um, uh."]);
+    expect(parsed).toEqual({
+      ok: true,
+      command: { kind: "transcribe", inputPath: "talk.mp4", outputDir: "out", whisperOptions: { model: "small", language: "en", initialPrompt: "Um, uh." } },
+    });
+  });
+
+  it("passes no prompt for a language without a filler prompt", () => {
+    const parsed = parseCli(["transcribe", "talk.mp4", "--language", "en"]);
+    expect(parsed.ok && parsed.command.kind === "transcribe" ? parsed.command.whisperOptions : undefined).toEqual({ model: "turbo", language: "en" });
+  });
+
+  it("rejects a video option on transcribe", () => {
+    expect(failureMessage(["transcribe", "talk.mp4", "--margin-db", "10"])).toContain("--margin-db");
+  });
+
+  it("requires an input video for transcribe", () => {
+    expect(failureMessage(["transcribe"])).toContain("expected <input-video>");
   });
 });
