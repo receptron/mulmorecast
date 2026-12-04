@@ -1,13 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { parseProbe } from "../src/video/probe.js";
 
-const VIDEO = '{"codec_type":"video","r_frame_rate":"25/1"}';
+const VIDEO = '{"codec_type":"video","r_frame_rate":"25/1","start_time":"0.000000"}';
 const AUDIO = '{"codec_type":"audio","r_frame_rate":"0/0"}';
 const probeJson = (streams: string, format = '{"duration":"6.000000"}'): string => `{"streams":[${streams}],"format":${format}}`;
 
 describe("parseProbe", () => {
   it("reads the duration, the audio track and the frame rate", () => {
-    expect(parseProbe(probeJson(`${AUDIO},${VIDEO}`))).toEqual({ duration_s: 6, hasAudio: true, frameRate: { numerator: 25, denominator: 1 } });
+    expect(parseProbe(probeJson(`${AUDIO},${VIDEO}`))).toEqual({
+      duration_s: 6,
+      hasAudio: true,
+      frameRate: { numerator: 25, denominator: 1 },
+      videoStart_s: 0,
+    });
+  });
+
+  it("reads the video stream's start time", () => {
+    expect(parseProbe(probeJson('{"codec_type":"video","r_frame_rate":"25/1","start_time":"1.400000"}')).videoStart_s).toBeCloseTo(1.4, 9);
+  });
+
+  it.each(['"N/A"', "null"])("treats a missing start time (%s) as zero", (startTime) => {
+    expect(parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"25/1","start_time":${startTime}}`)).videoStart_s).toBe(0);
+  });
+
+  it("rejects a video track with no frame rate", () => {
+    expect(() => parseProbe(probeJson('{"codec_type":"video"}'))).toThrow(/no video frame rate/);
   });
 
   it("reports a video without audio", () => {
@@ -22,7 +39,7 @@ describe("parseProbe", () => {
     expect(parseProbe(probeJson(`null,"x",${VIDEO}`)).frameRate.numerator).toBe(25);
   });
 
-  it.each([probeJson(AUDIO), '{"format":{"duration":"6.0"}}', probeJson('{"codec_type":"video"}')])("rejects a file with no usable video track: %s", (json) => {
+  it.each([probeJson(AUDIO), '{"format":{"duration":"6.0"}}'])("rejects a file with no usable video track: %s", (json) => {
     expect(() => parseProbe(json)).toThrow(/no video track/);
   });
 

@@ -23,7 +23,9 @@ export const parseFrameRate = (text: string): FrameRate => {
   return { numerator, denominator };
 };
 
-const toFrameIndex = (time_s: number, frameRate: FrameRate): number => Math.round((time_s * frameRate.numerator) / frameRate.denominator);
+// Frame 0 is the first video frame, which sits at the video stream's start time, not at zero.
+const toFrameIndex = (time_s: number, frameRate: FrameRate, videoStart_s: number): number =>
+  Math.max(0, Math.round(((time_s - videoStart_s) * frameRate.numerator) / frameRate.denominator));
 
 const appendOrMerge = (ranges: FrameRange[], range: FrameRange): FrameRange[] => {
   const previous = ranges.at(-1);
@@ -35,9 +37,9 @@ const appendOrMerge = (ranges: FrameRange[], range: FrameRange): FrameRange[] =>
   return ranges;
 };
 
-export const toFrameRanges = (keep: readonly TimeRange[], frameRate: FrameRate): FrameRange[] =>
+export const toFrameRanges = (keep: readonly TimeRange[], frameRate: FrameRate, videoStart_s = 0): FrameRange[] =>
   keep
-    .map((range) => ({ first: toFrameIndex(range.start_s, frameRate), last: toFrameIndex(range.end_s, frameRate) - 1 }))
+    .map((range) => ({ first: toFrameIndex(range.start_s, frameRate, videoStart_s), last: toFrameIndex(range.end_s, frameRate, videoStart_s) - 1 }))
     .filter((range) => range.last >= range.first)
     .reduce<FrameRange[]>(appendOrMerge, []);
 
