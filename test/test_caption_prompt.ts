@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { buildCaptionPrompt, parseCaptionReply, spaceOutTelops } from "../src/captions/caption_prompt.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
@@ -121,7 +122,8 @@ describe("parseCaptionReply", () => {
         ],
       }),
       cues,
-      { maxCaptionChars: 32, maxTelopChars: 18, minTelopGap_s: 30 },
+      DEFAULT_CAPTION_RULES,
+      { maxTelopChars: 18, minTelopGap_s: 30 },
     );
     expect(edit.telops).toEqual([{ start_s: 40, text: "前" }]);
   });

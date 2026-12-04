@@ -2,10 +2,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
 import { breakLines, LATIN_CHARS_PER_WIDE_CHAR } from "../src/captions/line_breaks.js";
 import { makeTranslatedCaptions, splitForTranslation, translateCaptions } from "../src/captions/translate_captions.js";
-import { buildTranslatePrompt, canonicalLanguageTag, limitsFor, parseTranslateReply } from "../src/captions/translate_prompt.js";
+import { buildTranslatePrompt, canonicalLanguageTag, limitsFor, parseTranslateReply, translationCharLimit } from "../src/captions/translate_prompt.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildTranslatedCaptionPaths } from "../src/outputs.js";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
@@ -118,13 +119,36 @@ describe("translation prompt and reply", () => {
           [2, "no telop 2"],
         ],
       )}`,
-      3,
+      DATA.cues,
       1,
       "en",
     );
     expect([...parsed.captions]).toEqual([[1, "Hello there"]]);
     expect([...parsed.telops]).toEqual([[1, "Below shiitake"]]);
-    expect(() => parseTranslateReply("no json", 1, 0, "en")).toThrow("no JSON translation");
+    expect(() => parseTranslateReply("no json", DATA.cues.slice(0, 1), 0, "en")).toThrow("no JSON translation");
+  });
+
+  it("holds each film translation to what can be read while its caption shows", () => {
+    const cues = [
+      { start_s: 0, end_s: 1, text: "短い" },
+      { start_s: 1, end_s: 9, text: "長く話している字幕" },
+    ];
+    const prompt = buildTranslatePrompt(cues, [], "en", CAPTION_RULES.film);
+    expect(prompt).toContain("[1] 0:00 （最大 6 文字） 短い");
+    expect(prompt).toContain("[2] 0:01 （最大 39 文字） 長く話している字幕");
+    expect(translationCharLimit({ start_s: 0, end_s: 1, text: "短い" }, "ja", CAPTION_RULES.film)).toBe(4);
+    const parsed = parseTranslateReply(
+      reply([
+        [1, "Too long"],
+        [2, "Fits"],
+      ]),
+      cues,
+      0,
+      "en",
+      CAPTION_RULES.film,
+    );
+    expect([...parsed.captions]).toEqual([[2, "Fits"]]);
+    expect([...parseTranslateReply(reply([[1, "Too long"]]), cues, 0, "en").captions]).toEqual([[1, "Too long"]]);
   });
 
   it("drops an id answered twice, even when one of the answers is unusable", () => {
@@ -142,7 +166,7 @@ describe("translation prompt and reply", () => {
           [1, "again"],
         ],
       ),
-      3,
+      DATA.cues,
       1,
       "en",
     );
@@ -271,6 +295,26 @@ describe("translateCaptions", () => {
     expect(translated.cues.map((entry) => entry.text)).toEqual(["Hello", "The software market is small", "Smaller than shiitake"]);
   });
 
+  it("translates to the length of the source's caption rules and keeps them", async () => {
+    const prompts: string[] = [];
+    const text = scripted(
+      [
+        reply(
+          [
+            [1, "Hello"],
+            [2, "Tiny market"],
+            [3, "Tinier"],
+          ],
+          [[1, "Below shiitake"]],
+        ),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions({ ...DATA, rules: "film" }, "en", text);
+    expect(prompts[0]).toMatch(/\[1\] 0:00 （最大 \d+ 文字） こんにちは/u);
+    expect(translated.rules).toBe("film");
+  });
+
   it("stops when a line is still missing after asking twice", async () => {
     const text = scripted([reply([[1, "Hello"]]), reply([])], []);
     await expect(translateCaptions(DATA, "en", text)).rejects.toThrow("no usable en translation for the lines at 0:03, 0:06, 0:03 (asked twice)");
@@ -310,6 +354,34 @@ describe("makeTranslatedCaptions", () => {
     expect(calls).toEqual(["claude", "ffmpeg"]);
     expect(readFileSync(paths.srtPath, "utf8")).toContain("Smaller than shiitake");
     expect(parseCaptionsData(readFileSync(paths.dataPath, "utf8"))).toEqual(translated);
+  });
+
+  it("wraps the translated SRT by the source's caption rules", async () => {
+    const sourceDataPath = path.join(workDir, "compact.captions.json");
+    writeFileSync(sourceDataPath, serializeCaptions({ ...DATA, rules: "compact" }));
+    const longLine = "The software market was smaller than shiitake farms";
+    const run: CommandRunner = (command, _args, input) =>
+      Promise.resolve(
+        command === "claude"
+          ? reply(
+              [
+                [1, "Hello"],
+                [2, longLine],
+                [3, "Smaller than shiitake"],
+              ],
+              [[1, "Below shiitake"]],
+            )
+          : (input ?? ""),
+      );
+    const paths = buildTranslatedCaptionPaths(path.join(workDir, "compact.mp4"), workDir, "en");
+    const translated = await makeTranslatedCaptions(
+      { inputPath: "compact.mp4", sourceDataPath, paths, language: "en", style: DEFAULT_CAPTION_STYLE },
+      builtinToolkit(run),
+    );
+    const compactLines = breakLines(longLine, CAPTION_RULES.compact.maxLineChars);
+    expect(compactLines).not.toEqual(breakLines(longLine, CAPTION_RULES.youtube.maxLineChars));
+    expect(readFileSync(paths.srtPath, "utf8")).toContain(compactLines.join("\n"));
+    expect(translated.rules).toBe("compact");
   });
 
   it("refuses worded captions with nothing in them before asking the model", async () => {

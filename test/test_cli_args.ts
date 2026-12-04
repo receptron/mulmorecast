@@ -168,6 +168,13 @@ describe("parseCli", () => {
     });
   });
 
+  it("parses captions --caption-rules and rejects an unknown preset or one given with --translate", () => {
+    expect(parseCli(["captions", "talk.edited.mp4", "--caption-rules", "film"])).toMatchObject({ ok: true, command: { kind: "captions", rules: "film" } });
+    expect(parseCli(["captions", "talk.edited.mp4"])).not.toHaveProperty("command.rules");
+    expect(failureMessage(["captions", "talk.mp4", "--caption-rules", "tv"])).toContain("--caption-rules takes one of youtube, film, compact");
+    expect(failureMessage(["captions", "talk.mp4", "--caption-rules", "film", "--translate", "en"])).toContain("--translate follows the rules saved");
+  });
+
   it("parses captions --translate with a language tag and rejects anything else", () => {
     expect(parseCli(["captions", "talk.edited.mp4", "--translate", "en"])).toEqual({
       ok: true,

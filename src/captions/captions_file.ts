@@ -1,5 +1,6 @@
 import { isRecord } from "../is_record.js";
 import type { Cue } from "./cues.js";
+import { CAPTION_RULE_NAMES, type CaptionRuleName, findCaptionRules } from "./caption_rules.js";
 import { isSpeaker } from "./speaker.js";
 import type { Telop } from "./subtitle_files.js";
 import type { TopicLabel } from "./topic_labels.js";
@@ -9,6 +10,8 @@ export interface CaptionsData {
   cues: Cue[];
   telops: Telop[];
   topics: TopicLabel[];
+  // The caption rules the captions were worded and wrapped by; a translation wraps by the same. Absent means youtube.
+  rules?: CaptionRuleName;
 }
 
 export const serializeCaptions = (data: CaptionsData): string => `${JSON.stringify(data, null, 2)}\n`;
@@ -51,6 +54,17 @@ const TIMED_TEXT_SHAPE = '{"start_s", "text" (not blank)}';
 
 const readOptionalList = (entries: unknown, name: string): Telop[] => (entries === undefined ? [] : readList(entries, name, toTimedText, TIMED_TEXT_SHAPE));
 
+const readRuleName = (value: unknown): { rules?: CaptionRuleName } => {
+  if (value === undefined) {
+    return {};
+  }
+  const rules = findCaptionRules(value);
+  if (rules === undefined) {
+    throw new Error(`"rules" must be one of ${CAPTION_RULE_NAMES.join(", ")}, got ${JSON.stringify(value)}`);
+  }
+  return { rules: rules.name };
+};
+
 // A file without "telops" or "topics" (written before they were kept) reads as having none.
 export const parseCaptionsData = (jsonText: string): CaptionsData => {
   const json: unknown = JSON.parse(jsonText);
@@ -59,5 +73,6 @@ export const parseCaptionsData = (jsonText: string): CaptionsData => {
     cues: readList(record["cues"], "cues", toCue, CUE_SHAPE),
     telops: readOptionalList(record["telops"], "telops"),
     topics: readOptionalList(record["topics"], "topics"),
+    ...readRuleName(record["rules"]),
   };
 };

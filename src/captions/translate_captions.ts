@@ -4,7 +4,8 @@ import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import { formatTimestamp } from "../transcript/timestamps.js";
 import { type CaptionsData, parseCaptionsData, serializeCaptions } from "./captions_file.js";
-import { type Cue, DEFAULT_CUE_OPTIONS } from "./cues.js";
+import { type CaptionRules, DEFAULT_CAPTION_RULES, findCaptionRules } from "./caption_rules.js";
+import type { Cue } from "./cues.js";
 import { burnIn, type CaptionPaths } from "./make_captions.js";
 import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
 import type { CaptionStyle } from "./style.js";
@@ -36,8 +37,15 @@ interface Translated {
   telops: (string | undefined)[];
 }
 
-const askOnce = async (batch: Batch, language: string, text: TextModel): Promise<Translated> => {
-  const reply = parseTranslateReply(await text.ask(buildTranslatePrompt(batch.cues, batch.telops, language)), batch.cues.length, batch.telops.length, language);
+// The language to translate into, and the caption rules whose line length the translation must fit.
+interface Target {
+  language: string;
+  rules: CaptionRules;
+}
+
+const askOnce = async (batch: Batch, target: Target, text: TextModel): Promise<Translated> => {
+  const prompt = buildTranslatePrompt(batch.cues, batch.telops, target.language, target.rules);
+  const reply = parseTranslateReply(await text.ask(prompt), batch.cues, batch.telops.length, target.language, target.rules);
   return {
     cues: batch.cues.map((_cue, index) => reply.captions.get(index + 1)),
     telops: batch.telops.map((_telop, index) => reply.telops.get(index + 1)),
@@ -48,8 +56,8 @@ const missingIndices = (texts: readonly (string | undefined)[]): number[] => tex
 
 // What came back unusable is asked for once more on its own; anything still missing stops the run, since a
 // translated track with Japanese lines left in it is not one to upload.
-const translateBatch = async (batch: Batch, language: string, text: TextModel): Promise<Batch> => {
-  const first = await askOnce(batch, language, text);
+const translateBatch = async (batch: Batch, target: Target, text: TextModel): Promise<Batch> => {
+  const first = await askOnce(batch, target, text);
   const cueGaps = missingIndices(first.cues);
   const telopGaps = missingIndices(first.telops);
   const retry =
@@ -57,7 +65,7 @@ const translateBatch = async (batch: Batch, language: string, text: TextModel): 
       ? { cues: [], telops: [] }
       : await askOnce(
           { cues: cueGaps.flatMap((index) => batch.cues.slice(index, index + 1)), telops: telopGaps.flatMap((index) => batch.telops.slice(index, index + 1)) },
-          language,
+          target,
           text,
         );
   const fill = (texts: readonly (string | undefined)[], gaps: readonly number[], again: readonly (string | undefined)[]): (string | undefined)[] =>
@@ -69,7 +77,9 @@ const translateBatch = async (batch: Batch, language: string, text: TextModel): 
     ...missingIndices(telops).map((index) => batch.telops.at(index)?.start_s),
   ];
   if (unanswered.length > 0) {
-    throw new Error(`no usable ${language} translation for the lines at ${unanswered.map((time_s) => formatTimestamp(time_s ?? 0)).join(", ")} (asked twice)`);
+    throw new Error(
+      `no usable ${target.language} translation for the lines at ${unanswered.map((time_s) => formatTimestamp(time_s ?? 0)).join(", ")} (asked twice)`,
+    );
   }
   return {
     cues: batch.cues.map((cue, index) => ({ ...cue, text: cues.at(index) ?? cue.text })),
@@ -78,17 +88,24 @@ const translateBatch = async (batch: Batch, language: string, text: TextModel): 
 };
 
 // The topic labels ride with the first batch as extra telops, so they are translated with the opening in view.
-const translateTopicsWithFirst = async (batches: readonly Batch[], topics: readonly TopicLabel[], language: string, text: TextModel): Promise<CaptionsData> => {
+const translateTopicsWithFirst = async (batches: readonly Batch[], topics: readonly TopicLabel[], target: Target, text: TextModel): Promise<CaptionsData> => {
   const translated: Batch[] = [];
   for (const [index, batch] of batches.entries()) {
-    translated.push(await translateBatch(index === 0 ? { ...batch, telops: [...topics, ...batch.telops] } : batch, language, text));
+    translated.push(await translateBatch(index === 0 ? { ...batch, telops: [...topics, ...batch.telops] } : batch, target, text));
   }
   const telops = translated.flatMap((batch) => batch.telops);
-  return { cues: translated.flatMap((batch) => batch.cues), telops: telops.slice(topics.length), topics: telops.slice(0, topics.length) };
+  return {
+    cues: translated.flatMap((batch) => batch.cues),
+    telops: telops.slice(topics.length),
+    topics: telops.slice(0, topics.length),
+    rules: target.rules.name,
+  };
 };
 
+const rulesOf = (data: CaptionsData): CaptionRules => findCaptionRules(data.rules) ?? DEFAULT_CAPTION_RULES;
+
 export const translateCaptions = async (data: CaptionsData, language: string, text: TextModel, cuesPerBatch = DEFAULT_TRANSLATE_BATCH): Promise<CaptionsData> =>
-  translateTopicsWithFirst(splitForTranslation(data, cuesPerBatch), data.topics, language, text);
+  translateTopicsWithFirst(splitForTranslation(data, cuesPerBatch), data.topics, { language, rules: rulesOf(data) }, text);
 
 export interface TranslationJob {
   inputPath: string;
@@ -109,9 +126,11 @@ export const makeTranslatedCaptions = async (
     throw new Error(`${job.sourceDataPath} has no captions to translate`);
   }
   const translated = await translateCaptions(source, job.language, tools.text);
+  const rules = rulesOf(source);
   await mkdir(path.dirname(job.paths.srtPath), { recursive: true });
-  await writeFile(job.paths.srtPath, buildSrt(translated.cues, DEFAULT_CUE_OPTIONS.maxLineChars));
+  await writeFile(job.paths.srtPath, buildSrt(translated.cues, rules.maxLineChars));
   await writeFile(job.paths.dataPath, serializeCaptions(translated));
-  await burnIn({ inputPath: job.inputPath, outputPath: job.paths.videoPath, ...translated, style: job.style }, tools.run, renderPages);
+  const { cues, telops, topics } = translated;
+  await burnIn({ inputPath: job.inputPath, outputPath: job.paths.videoPath, cues, telops, topics, style: job.style, rules }, tools.run, renderPages);
   return translated;
 };

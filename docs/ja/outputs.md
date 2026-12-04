@@ -38,7 +38,7 @@
 
 **対応表**（`*.edited.map.json`）: `{ "frameRate": { "numerator", "denominator" }, "frameRanges": [{ "first", "last" }, …] }`。編集後の動画が持つ収録のコマを順に並べたものです。`review` はこれを使って、編集後の動画の瞬間を収録の時刻に戻します。
 
-**整えた字幕**（`*.captions.json`）: `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }], "topics": [{ "start_s", "text" }] }`。焼き込んだとおりの字幕、テロップ、話題ラベルで、`speaker` は `guest`、`host`、`other` のどれか（ないこともあります）です。話題ラベルは次のラベルが始まるまで出ます。`telops` や `topics` のないファイルは、それがないものとして読みます。
+**整えた字幕**（`*.captions.json`）: `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }], "topics": [{ "start_s", "text" }], "rules": "youtube" }`。焼き込んだとおりの字幕、テロップ、話題ラベルで、`speaker` は `guest`、`host`、`other` のどれか（ないこともあります）です。話題ラベルは次のラベルが始まるまで出ます。`rules` は字幕を作ったときの決まりのひな形で、翻訳もこれに従います。`telops` や `topics` のないファイルは、それがないものとして読み、`rules` のないファイルは `youtube` として読みます。
 
 **ショート動画の一覧**（`*.shorts.json`）: `{ "shorts": [{ "file", "start_s", "end_s", "title", "hook", "keywords", "topic", "reason" }] }`。時刻は切り出し元の動画の時刻です。`hook` は最初の一言（なければ空）、`keywords` は目立たせた言葉、`topic` はその場面が答えた `--topic`（付けなかったときは項目ごとありません）、`reason` は単独で成り立つ理由です。
 

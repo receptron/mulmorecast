@@ -103,6 +103,18 @@ Other keys in `shorts` are errors. The rest is set on the command line:
 | `--max-length` | `90`    | longest short, in seconds                                                        |
 | `--topic`      | none    | what the shorts should be about; repeat it for several topics (none: any moment) |
 
+## Caption rules: `captions --caption-rules`
+
+Line length, number of lines and reading speed of the captions. Punctuation is never used: a pause becomes a space.
+
+| Preset    | Characters per line | Lines | Caption size (of `caption.size`) | Words                                                                                 |
+| --------- | ------------------- | ----- | -------------------------------- | ------------------------------------------------------------------------------------- |
+| `youtube` | 16                  | 2     | 100%                             | tidied as spoken (the default)                                                        |
+| `film`    | 13                  | 2     | 100%                             | each caption shortened to what can be read at 4 characters a second while it is shown |
+| `compact` | 20                  | 2     | 80%                              | tidied as spoken                                                                      |
+
+With `film`, the text model gets a limit for every caption (at least 4 characters, at most the two lines); the limit is best effort: a caption whose answer is longer keeps the transcribed words and is counted as kept. The chosen preset is saved as `rules` in `<name>.captions.json`; `--translate` wraps by it (under `film`, each translated caption gets the same per-caption limit, counted in the target's own characters) and cannot be given `--caption-rules` itself. Shorts keep their own vertical layout whatever the preset.
+
 ## Thumbnail style: `thumbnail --style`
 
 Sizes are in pixels of the 1280x720 thumbnail. Full default:

@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { CAPTION_RULE_NAMES, type CaptionRuleName, findCaptionRules } from "./captions/caption_rules.js";
 import { canonicalLanguageTag } from "./captions/translate_prompt.js";
 import { DEFAULT_SHORT_LIMITS, type ShortLimits } from "./shorts/shorts_prompt.js";
 import { DEFAULT_WHISPER_OPTIONS } from "./transcript/whisper_args.js";
@@ -25,6 +26,8 @@ const USAGE = [
   "  podcast      make <name>.podcast.mp3: chapters chosen by the text model from <name>.transcript.json, jingles, loudness",
   "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by the text model",
   "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
+  "    --caption-rules   youtube (default: 16 characters x 2 lines), film (13 x 2, shortened to 4 characters a second)",
+  "                      or compact (20 x 2, smaller text)",
   "    --translate       a language tag (en, zh-TW, zh-Hant-TW, ...): translate <name>.captions.json from an earlier run into",
   "                      <name>.<tag>.srt, <name>.<tag>.captions.json and <name>.<tag>.captioned.mp4",
   "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
@@ -85,6 +88,7 @@ export interface CaptionsCommand extends StyledCommand {
   kind: "captions";
   // A language tag: translate the worded captions instead of making them.
   translate?: string;
+  rules?: CaptionRuleName;
 }
 
 export interface ThumbnailCommand extends StyledCommand {
@@ -218,15 +222,32 @@ const readLanguageTag = (text: string): string => {
   return tag;
 };
 
+// A translation wraps by the rules its source captions were made with, so the two are not given together.
+const readCaptionRules = (text: string | undefined, translate: string | undefined): CaptionRuleName | undefined => {
+  if (text === undefined) {
+    return undefined;
+  }
+  if (translate !== undefined) {
+    throw new Error("--caption-rules is for making captions; --translate follows the rules saved in <name>.captions.json");
+  }
+  const rules = findCaptionRules(text);
+  if (rules === undefined) {
+    throw new Error(`--caption-rules takes one of ${CAPTION_RULE_NAMES.join(", ")}, got "${text}"`);
+  }
+  return rules.name;
+};
+
 const parseCaptionsCommand = (argv: readonly string[]): ParsedCommand => {
-  const options = { ...CONFIG_OPTION, style: { type: "string" }, translate: { type: "string" } } as const;
+  const options = { ...CONFIG_OPTION, style: { type: "string" }, translate: { type: "string" }, "caption-rules": { type: "string" } } as const;
   const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, options)));
   const { style: stylePath, translate } = values;
+  const rules = readCaptionRules(values["caption-rules"], translate);
   const command: CaptionsCommand = {
     kind: "captions",
     ...readInputAndOutput(positionals),
     ...(stylePath === undefined ? {} : { stylePath }),
     ...(translate === undefined ? {} : { translate: readLanguageTag(translate) }),
+    ...(rules === undefined ? {} : { rules }),
   };
   return { command, configPath };
 };
