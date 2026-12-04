@@ -12,4 +12,4 @@ Part of #29 (review pass: cut and add telops while watching). This part only let
 
 - Telops live in the edits file rather than a separate file: one file a person edits while reviewing.
 - The mapping happens in `video`, not `captions`: only `video` knows the frame ranges, and the edited-clock file keeps `captions` independent of how the cut was made.
-- Pure pieces (`parseHandEdits`, `toEditedTime`, `placeHandTelops`, `mergeTelops`, `parseTelopsFile`) are tested without ffmpeg; the CLI reading of missing files is shared by one `readIfPresent`.
+- Pure pieces (`parseHandEdits`, `toEditedTime`, `placeHandTelops`, `mergeTelops`, `parseTelopsFile`) are tested without ffmpeg; reading an optional side file (`readIfPresent`) and writing the edited telops (`writeEditedTelops`) live in `src/side_files.ts`, tested on a temp dir.
