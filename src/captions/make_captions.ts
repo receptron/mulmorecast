@@ -12,7 +12,11 @@ import { buildCaptionPrompt, type CaptionEdit, DEFAULT_CAPTION_REPLY_LIMITS, par
 import { buildCues, type Cue, DEFAULT_CUE_OPTIONS } from "./cues.js";
 import { mergeTelops } from "./hand_telops.js";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "./style.js";
+import { buildFrameSizeArgs, parseFrameSize } from "./frame_size.js";
+import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
 import { buildAss, buildSrt, type Telop } from "./subtitle_files.js";
+import { buildBlankPage, buildTelopPage } from "./telop_html.js";
+import { buildOverlayBurnArgs, buildTelopConcat, buildTelopSchedule } from "./telop_overlay.js";
 
 export interface CaptionPaths {
   srtPath: string;
@@ -54,16 +58,51 @@ const editCaptions = async (cues: readonly Cue[], transcript: Transcript, cuesPe
   };
 };
 
-const burnIn = async (inputPath: string, ass: string, outputPath: string, run: CommandRunner): Promise<void> => {
+interface BurnJob {
+  inputPath: string;
+  outputPath: string;
+  cues: readonly Cue[];
+  telops: readonly Telop[];
+  style: CaptionStyle;
+}
+
+const withWorkDir = async (work: (workDir: string) => Promise<void>): Promise<void> => {
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-captions-"));
   try {
-    const assPath = path.join(workDir, "captions.ass");
-    await writeFile(assPath, ass);
-    await run("ffmpeg", buildBurnArgs(inputPath, assPath, outputPath));
+    await work(workDir);
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
 };
+
+const writeAss = async (job: BurnJob, telops: readonly Telop[], workDir: string): Promise<string> => {
+  const assPath = path.join(workDir, "captions.ass");
+  await writeFile(assPath, buildAss(job.cues, telops, job.style, DEFAULT_CUE_OPTIONS.maxLineChars));
+  return assPath;
+};
+
+// The telops become designed images laid over the captions; the captions themselves stay with libass.
+const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages, workDir: string): Promise<void> => {
+  const assPath = await writeAss(job, [], workDir);
+  const size = parseFrameSize(await run("ffprobe", buildFrameSizeArgs(job.inputPath)));
+  const pages = [buildBlankPage(size), ...job.telops.map((telop) => buildTelopPage(telop.text, job.style, size))];
+  const [blankImage, ...telopImages] = await renderPages(pages, size, workDir);
+  if (blankImage === undefined) {
+    throw new Error("the browser rendered no telop images");
+  }
+  const concatPath = path.join(workDir, "telops.ffconcat");
+  await writeFile(concatPath, buildTelopConcat(buildTelopSchedule(job.telops, job.style.telopDuration_s), telopImages, blankImage));
+  await run("ffmpeg", buildOverlayBurnArgs(job.inputPath, assPath, concatPath, job.outputPath));
+};
+
+const burnIn = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages): Promise<void> =>
+  withWorkDir(async (workDir) => {
+    if (job.style.telopRenderer === "html" && job.telops.length > 0) {
+      await burnWithHtmlTelops(job, run, renderPages, workDir);
+      return;
+    }
+    await run("ffmpeg", buildBurnArgs(job.inputPath, await writeAss(job, job.telops, workDir), job.outputPath));
+  });
 
 export const makeCaptions = async (
   inputPath: string,
@@ -71,6 +110,7 @@ export const makeCaptions = async (
   paths: CaptionPaths,
   options: CaptionOptions = DEFAULT_CAPTION_OPTIONS,
   tools: Toolkit = builtinToolkit(),
+  renderPages: RenderPages = renderPagesInBrowser,
 ): Promise<CaptionEdit> => {
   const transcript = await readSpeechTranscript(transcriptPath);
   const cues = buildCues(transcript);
@@ -82,6 +122,6 @@ export const makeCaptions = async (
   const maxLineChars = DEFAULT_CUE_OPTIONS.maxLineChars;
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, maxLineChars));
-  await burnIn(inputPath, buildAss(edit.cues, edit.telops, options.style, maxLineChars), paths.videoPath, tools.run);
+  await burnIn({ inputPath, outputPath: paths.videoPath, cues: edit.cues, telops: edit.telops, style: options.style }, tools.run, renderPages);
   return edit;
 };

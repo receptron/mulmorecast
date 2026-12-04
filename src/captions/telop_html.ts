@@ -1,0 +1,50 @@
+import type { FrameSize } from "./frame_size.js";
+import type { CaptionStyle } from "./style.js";
+
+// Style sizes are in pixels of a 1920-wide frame, like the ASS captions; the page is zoomed to the real width.
+const DESIGN_WIDTH_PX = 1920;
+const MAX_BAND_WIDTH_PX = 1720;
+const STROKE_PER_OUTLINE = 2;
+const LABEL_SIZE_RATIO = 0.4;
+
+const HTML_ESCAPES: ReadonlyMap<string, string> = new Map([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+]);
+
+export const escapeHtml = (text: string): string => text.replaceAll(/[&<>"']/gu, (character) => HTML_ESCAPES.get(character) ?? character);
+
+const pageHead = (size: FrameSize, css: string): string =>
+  [
+    '<!doctype html><html><head><meta charset="utf-8"><style>',
+    `html,body{margin:0;background:transparent;width:${String(size.width)}px;height:${String(size.height)}px;overflow:hidden}`,
+    `.frame{zoom:${String(size.width / DESIGN_WIDTH_PX)};width:${String(DESIGN_WIDTH_PX)}px;position:relative}`,
+    css,
+    "</style></head>",
+  ].join("");
+
+const telopCss = (style: CaptionStyle): string => {
+  const { telop, htmlTelop } = style;
+  const labelSize_px = Math.round(telop.size * LABEL_SIZE_RATIO);
+  return [
+    `.wrap{position:absolute;top:${String(telop.margin)}px;left:0;right:0;display:flex;justify-content:center}`,
+    `.band{position:relative;max-width:${String(MAX_BAND_WIDTH_PX)}px;padding:0.2em 0.6em 0.25em;transform:skewX(-8deg);font-size:${String(telop.size)}px;`,
+    `background:linear-gradient(180deg,${htmlTelop.band} 0%,color-mix(in srgb,${htmlTelop.band} 78%,#000) 100%);`,
+    `border:0.07em solid ${htmlTelop.border};border-radius:0.16em;box-shadow:0 0.11em 0 ${htmlTelop.bandShade},0 0.2em 0.34em rgba(0,0,0,.45)}`,
+    `.text{display:block;transform:skewX(8deg);font-family:"${telop.font}",sans-serif;font-weight:${telop.bold ? "900" : "500"};line-height:1.15;`,
+    `color:${telop.color};-webkit-text-stroke:${String(telop.outline * STROKE_PER_OUTLINE)}px ${telop.outlineColor};paint-order:stroke fill;text-align:center}`,
+    `.label{position:absolute;left:-0.3em;top:-0.45em;transform:skewX(8deg) rotate(-6deg);font-size:${String(labelSize_px)}px;`,
+    `font-family:"${telop.font}",sans-serif;font-weight:900;background:#FFE600;color:#1A1A1A;padding:0.1em 0.5em;border:0.1em solid #1A1A1A;border-radius:0.2em}`,
+  ].join("");
+};
+
+// A full frame, transparent except for the banner, so it can be laid over the video as it is.
+export const buildTelopPage = (text: string, style: CaptionStyle, size: FrameSize): string => {
+  const label = style.htmlTelop.label === "" ? "" : `<div class="label">${escapeHtml(style.htmlTelop.label)}</div>`;
+  return `${pageHead(size, telopCss(style))}<body><div class="frame"><div class="wrap"><div class="band">${label}<span class="text">${escapeHtml(text)}</span></div></div></div></body></html>`;
+};
+
+export const buildBlankPage = (size: FrameSize): string => `${pageHead(size, "")}<body></body></html>`;

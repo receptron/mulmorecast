@@ -49,6 +49,7 @@
     "@tensorflow/tfjs-core": "^4.22.0",
     "@vladmandic/human": "^3.3.6",
     "chaffjs": "^0.54.0",
-    "jinglescript": "^1.5.1"
+    "jinglescript": "^1.5.1",
+    "playwright-core": "^1.65.2"
   }
 }
