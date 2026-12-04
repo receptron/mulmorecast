@@ -14,6 +14,8 @@ const USAGE = [
   "    --initial-prompt  text Whisper reads first and imitates (default for ja: a line of fillers, so they are kept)",
   "  blog         write <name>.blog.md from <name>.transcript.json with Claude Code, checked by chaff",
   "  podcast      make <name>.podcast.mp3: chapters chosen by Claude Code from <name>.transcript.json, jingles, loudness",
+  "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by Claude Code",
+  "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
   "",
   "  output-dir   defaults to ./output",
 ].join("\n");
@@ -41,7 +43,12 @@ export interface PodcastCommand extends InputAndOutput {
   kind: "podcast";
 }
 
-export type Command = VideoCommand | TranscribeCommand | BlogCommand | PodcastCommand;
+export interface CaptionsCommand extends InputAndOutput {
+  kind: "captions";
+  stylePath?: string;
+}
+
+export type Command = VideoCommand | TranscribeCommand | BlogCommand | PodcastCommand | CaptionsCommand;
 
 export type ParsedCli = { ok: true; command: Command } | { ok: false; message: string };
 
@@ -94,7 +101,13 @@ const parseTranscribeCommand = (argv: readonly string[]): TranscribeCommand => {
 const readPositionalsOnly = (argv: readonly string[]): InputAndOutput =>
   readInputAndOutput(parseArgs({ args: [...argv], allowPositionals: true, options: {} }).positionals);
 
-const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "blog", "podcast"];
+const parseCaptionsCommand = (argv: readonly string[]): CaptionsCommand => {
+  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: { style: { type: "string" } } });
+  const stylePath = values.style;
+  return { kind: "captions", ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) };
+};
+
+const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "blog", "podcast", "captions"];
 
 const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
 
@@ -108,6 +121,8 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): Command =
       return { kind: "blog", ...readPositionalsOnly(argv) };
     case "podcast":
       return { kind: "podcast", ...readPositionalsOnly(argv) };
+    case "captions":
+      return parseCaptionsCommand(argv);
   }
 };
 

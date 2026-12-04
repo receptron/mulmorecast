@@ -10,24 +10,13 @@ import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
 import { toFrameRanges } from "../src/video/frame_grid.js";
 import { DEFAULT_CUT_OPTIONS, totalDuration_s } from "../src/video/plan_cuts.js";
 import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
+import { ffmpegReady } from "./ffmpeg_ready.js";
 
-const MIN_FFMPEG_MAJOR = 7;
 const FRAME_S = 0.04;
 const AAC_FRAME_S = 1024 / 48_000;
 const DURATION_EPSILON_S = 0.002;
 const FLASH_AT_S = 3;
 const E2E_TIMEOUT_MS = 120_000;
-
-const ffmpegMajorVersion = async (): Promise<number> => {
-  try {
-    const versionText = await runCommand("ffmpeg", ["-version"]);
-    return Number(/ffmpeg version n?(\d+)/.exec(versionText)?.[1] ?? 0);
-  } catch {
-    return 0;
-  }
-};
-
-const ffmpegReady = (await ffmpegMajorVersion()) >= MIN_FFMPEG_MAJOR;
 
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-e2e-"));
 afterAll(() => {

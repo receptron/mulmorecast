@@ -11,13 +11,13 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: `video`, `transcribe`, `blog` and `podcast` work. thumbnail is not implemented yet.
+> Status: `video`, `transcribe`, `blog`, `podcast` and `captions` work. thumbnail is not implemented yet.
 
 ## Requirements
 
 - Node.js 24+
 - ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
-- for `blog` and `podcast`: Claude Code (`claude` on `PATH`, logged in)
+- for `blog`, `podcast` and `captions`: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe`: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
 
 ## Usage
@@ -91,6 +91,30 @@ Reads `<output-dir>/<name>.transcript.json` (as `blog` does) and writes `<output
 3. ffmpeg plays intro, chapter 1, then a pause, the stinger and a pause before each next chapter, and the outro; jingles sit a little under the speech, the whole is normalised to -16 LUFS / -1.5 dBTP, and the title and chapters are written into the MP3 (ID3 chapters; each later chapter starts at the pause before its stinger, so a jump plays the stinger first).
 
 Give it the edited video, whose speech is already trimmed, so the podcast has no long silences.
+
+### captions
+
+```bash
+node lib/cli.js captions <input-video> [output-dir] [--style <style.json>]
+```
+
+Reads `<output-dir>/<name>.transcript.json` and writes `<output-dir>/<name>.srt` and `<output-dir>/<name>.captioned.mp4` (needs an ffmpeg built with libass, which provides the `ass` filter):
+
+1. Captions are built from Whisper's word timings: fillers are dropped, and a caption ends at a pause, within two lines of 16 characters and six seconds.
+2. Claude Code tidies each caption against the sentence-level transcript (fillers, misheard and dropped words) and picks telops: short phrases shown large at the top for a few seconds, at most about one a minute. Long talks are sent in batches. Where its answer for a caption is unusable, the caption keeps the transcribed words.
+3. The SRT is written for YouTube's caption track, and the captions and telops are burned into the video (audio copied as is).
+
+Give it the edited video so the times match. `--style` takes a JSON file; any field left out keeps its default:
+
+```json
+{
+  "caption": { "font": "Hiragino Sans", "size": 60, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 4, "bold": true, "margin": 50 },
+  "telop": { "font": "Hiragino Sans", "size": 76, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 6, "bold": true, "margin": 60 },
+  "telopDuration_s": 4
+}
+```
+
+Sizes and margins are in pixels of a 1920x1080 frame and scale with the video.
 
 ## Development
 

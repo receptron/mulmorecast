@@ -95,6 +95,18 @@ describe("parseCli", () => {
     expect(parseCli([kind, "talk.mp4", "out"])).toEqual({ ok: true, command: { kind, inputPath: "talk.mp4", outputDir: "out" } });
   });
 
+  it("parses the captions command with and without a style", () => {
+    expect(parseCli(["captions", "talk.mp4"])).toEqual({ ok: true, command: { kind: "captions", inputPath: "talk.mp4", outputDir: "output" } });
+    expect(parseCli(["captions", "talk.mp4", "out", "--style", "style.json"])).toEqual({
+      ok: true,
+      command: { kind: "captions", inputPath: "talk.mp4", outputDir: "out", stylePath: "style.json" },
+    });
+  });
+
+  it("rejects other options on captions", () => {
+    expect(failureMessage(["captions", "talk.mp4", "--model", "x"])).toContain("--model");
+  });
+
   it.each(POSITIONAL_ONLY_KINDS)("rejects options on %s", (kind) => {
     expect(failureMessage([kind, "talk.mp4", "--model", "x"])).toContain("--model");
   });
