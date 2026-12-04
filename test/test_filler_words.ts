@@ -45,6 +45,19 @@ describe("toTimedWords", () => {
     ]);
   });
 
+  it.each([
+    ["「えー」", "えー"],
+    ["（えー）", "えー"],
+    ["えー：", "えー"],
+    ["『あのー』", "あのー"],
+  ])("finds a filler wrapped in any punctuation: %s", (text, filler) => {
+    expect(fillersIn(transcriptOf(["今日", text, "雨"]))).toEqual([filler]);
+  });
+
+  it("keeps the long-vowel mark, which is not punctuation", () => {
+    expect(toTimedWords(transcriptOf(["えー"]), PAUSE_S).map((timed) => timed.text)).toEqual(["えー"]);
+  });
+
   it("drops words that are only punctuation but keeps the pause", () => {
     const words = toTimedWords(transcriptOf(["今日", "。", "雨"]), PAUSE_S);
     expect(words.map((word) => word.text)).toEqual(["今日", "雨"]);

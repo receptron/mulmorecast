@@ -27,10 +27,18 @@ describe("remapTranscript", () => {
       PAL,
     );
     expect(remapped.segments).toEqual([
-      { start_s: 0, end_s: 1, text: "今日は", words: [word("今日", 0, 1)] },
-      { start_s: 1, end_s: 2, text: "雨です", words: [word("です", 1, 2)] },
+      { start_s: 0, end_s: 1, text: "今日", words: [word("今日", 0, 1)] },
+      { start_s: 1, end_s: 2, text: "です", words: [word("です", 1, 2)] },
       { start_s: 4, end_s: 5, text: "無語", words: [] },
     ]);
+  });
+
+  it("rebuilds the text of a segment that lost words, trimming Whisper's leading spaces", () => {
+    const spaced: Transcript = {
+      language: "ja",
+      segments: [{ start_s: 0, end_s: 3, text: "えー、 YouTube です", words: [word("えー、", 0, 1), word(" YouTube", 1, 2), word(" です", 2, 3)] }],
+    };
+    expect(remapTranscript(spaced, [{ first: 25, last: 74 }], PAL).segments[0]?.text).toBe("YouTube です");
   });
 
   it("clamps a kept word that straddles a cut", () => {

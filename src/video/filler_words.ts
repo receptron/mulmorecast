@@ -1,7 +1,8 @@
 import type { Transcript } from "../transcript/transcript.js";
 
-// Punctuation Whisper attaches to a word; it marks a pause in speech, so it counts as a boundary.
-const PUNCTUATION = new Set(["、", "。", "，", "．", ",", ".", "!", "?", "！", "？", "…"]);
+// Punctuation Whisper attaches to a word (、。「」…); it marks a pause in speech, so it counts as a boundary.
+const PUNCTUATION = /^\p{P}$/u;
+const isPunctuation = (character: string): boolean => PUNCTUATION.test(character);
 
 // Always fillers: drawn-out hesitation sounds that never carry meaning on their own.
 const HESITATION = /^(?:え+ー*っ?と|えー+|あー+|うーん|ん{2,})$/u;
@@ -23,11 +24,11 @@ export interface TimedWord {
 
 const stripPunctuation = (text: string): { core: string; before: boolean; after: boolean } => {
   const characters = Array.from(text);
-  const firstKept = characters.findIndex((character) => !PUNCTUATION.has(character));
+  const firstKept = characters.findIndex((character) => !isPunctuation(character));
   if (firstKept === -1) {
     return { core: "", before: true, after: true };
   }
-  const lastKept = characters.findLastIndex((character) => !PUNCTUATION.has(character));
+  const lastKept = characters.findLastIndex((character) => !isPunctuation(character));
   return { core: characters.slice(firstKept, lastKept + 1).join(""), before: firstKept > 0, after: lastKept < characters.length - 1 };
 };
 

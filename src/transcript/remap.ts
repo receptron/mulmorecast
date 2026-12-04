@@ -43,7 +43,18 @@ const remapSegment = (segment: TranscriptSegment, pieces: readonly KeptPiece[]):
   const words = segment.words.map((word) => remapWord(word, pieces)).filter((word) => word !== undefined);
   const first = words[0];
   const last = words.at(-1);
-  return first === undefined || last === undefined ? undefined : { ...segment, start_s: first.start_s, end_s: last.end_s, words };
+  if (first === undefined || last === undefined) {
+    return undefined;
+  }
+  // When words were cut the original text would still contain them, so it is rebuilt from the words kept.
+  const text =
+    words.length === segment.words.length
+      ? segment.text
+      : words
+          .map((word) => word.text)
+          .join("")
+          .trim();
+  return { ...segment, start_s: first.start_s, end_s: last.end_s, text, words };
 };
 
 // Moves a transcript of the source onto the edited video's clock, dropping what was cut.
