@@ -67,9 +67,12 @@ describe("writeBlog", () => {
     expect(fake.calls).toEqual([]);
   });
 
-  it("refuses a transcript with no speech", async () => {
+  it.each([
+    ["no segments", '{"language":"ja","segments":[]}'],
+    ["only blank segments", '{"language":"ja","segments":[{"start_s":0,"end_s":1,"text":" ","words":[]}]}'],
+  ])("refuses a transcript with %s", async (name, json) => {
     const fake = fakeRunner([], []);
-    const transcriptPath = writeTranscript("empty", '{"language":"ja","segments":[]}');
+    const transcriptPath = writeTranscript(name.replaceAll(" ", "-"), json);
     await expect(writeBlog(transcriptPath, path.join(testDir, "y.md"), fake.run)).rejects.toThrow(/no speech/);
     expect(fake.calls).toEqual([]);
   });

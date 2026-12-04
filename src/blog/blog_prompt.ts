@@ -61,12 +61,21 @@ const stripFence = (text: string): string => {
   return lines.slice(1, -1).join("\n");
 };
 
+const opensFence = (preamble: string): boolean => (preamble.trimEnd().split("\n").at(-1) ?? "").startsWith(FENCE);
+
+const dropLastLine = (text: string): string => text.trimEnd().split("\n").slice(0, -1).join("\n");
+
+// A fence opened in the preamble closes after the article, so its closing line is dropped with the preamble.
+const dropPreamble = (text: string, headingAt: number): string => {
+  const article = text.slice(headingAt);
+  return opensFence(text.slice(0, headingAt)) && article.trimEnd().endsWith(FENCE) ? dropLastLine(article) : article;
+};
+
 // The model is told to answer with the article alone, but a fence or a line of preamble still slips in.
 export const extractMarkdown = (reply: string): string => {
   const trimmed = reply.trim();
-  const unfenced = stripFence(trimmed);
-  const headingAt = unfenced.search(/^# /m);
-  const article = headingAt > 0 ? unfenced.slice(headingAt) : unfenced;
+  const headingAt = trimmed.search(/^# /m);
+  const article = headingAt > 0 ? dropPreamble(trimmed, headingAt) : stripFence(trimmed);
   if (article.trim() === "") {
     throw new Error("the model returned no article");
   }

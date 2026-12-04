@@ -35,7 +35,7 @@ const planFixes = (run: CommandRunner, articlePath: string): Promise<string> =>
 
 export const writeBlog = async (transcriptPath: string, outputPath: string, run: CommandRunner = runCommand): Promise<BlogResult> => {
   const transcript = await readTranscript(transcriptPath);
-  if (transcript.segments.length === 0) {
+  if (transcript.segments.every((segment) => segment.text.trim() === "")) {
     throw new Error(`${transcriptPath} has no speech to write about`);
   }
   await mkdir(path.dirname(outputPath), { recursive: true });

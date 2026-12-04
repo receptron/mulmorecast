@@ -19,10 +19,17 @@ export type CommandRunner = (command: string, args: readonly string[], input?: s
 export const runCommand: CommandRunner = async (command, args, input) => {
   try {
     const pending = execFileAsync(command, args, { maxBuffer: MAX_OUTPUT_BYTES });
+    const stdinErrors: Error[] = [];
     if (input !== undefined) {
+      // A child that exits early closes the pipe (EPIPE; EOF on Windows). A failure exit is reported as such; a success is not trusted.
+      pending.child.stdin?.on("error", (error) => stdinErrors.push(error));
       pending.child.stdin?.end(input);
     }
     const { stdout } = await pending;
+    const stdinError = stdinErrors.at(0);
+    if (stdinError !== undefined) {
+      throw new Error("it exited before reading all of its input", { cause: stdinError });
+    }
     return stdout;
   } catch (error) {
     throw new Error(`${command} ${args.join(" ")} failed: ${describeFailure(error)}`, { cause: error });
