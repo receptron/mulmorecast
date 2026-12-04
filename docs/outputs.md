@@ -6,22 +6,23 @@ Every file goes into `[output-dir]` (default `./output`) and is named after the 
 
 For a recording `talk.mp4`:
 
-| File                          | Written by                                            | Read by                                                                     |
-| ----------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------- |
-| `talk.transcript.json`        | `transcribe`; `check --fill` repairs it               | `video` (filler cuts), `check`; any command given `talk.mp4`                |
-| `talk.edits.json`             | you, or `review` (appends)                            | `video`                                                                     |
-| `talk.edited.mp4`             | `video`                                               | `review`, and every command you give it to                                  |
-| `talk.edited.transcript.json` | `video` (when the transcript exists)                  | `captions`, `thumbnail`, `podcast`, `blog`, `review` given the edited video |
-| `talk.edited.telops.json`     | `video` (always; empty when there are no hand telops) | `captions`, `review`                                                        |
-| `talk.edited.map.json`        | `video`, after a successful render                    | `review`                                                                    |
-| `talk.edited.srt`             | `captions`                                            | upload as YouTube's caption track                                           |
-| `talk.edited.captioned.mp4`   | `captions`                                            | —                                                                           |
-| `talk.edited.captions.json`   | `captions`                                            | `shorts`                                                                    |
-| `talk.edited.short-01.mp4`, … | `shorts`                                              | —                                                                           |
-| `talk.edited.shorts.json`     | `shorts`                                              | the next `shorts` run (removes the clips it names)                          |
-| `talk.edited.thumbnail.jpg`   | `thumbnail`                                           | —                                                                           |
-| `talk.edited.podcast.mp3`     | `podcast`                                             | —                                                                           |
-| `talk.edited.blog.md`         | `blog`                                                | —                                                                           |
+| File                                                           | Written by                                            | Read by                                                                     |
+| -------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| `talk.transcript.json`                                         | `transcribe`; `check --fill` repairs it               | `video` (filler cuts), `check`; any command given `talk.mp4`                |
+| `talk.edits.json`                                              | you, or `review` (appends)                            | `video`                                                                     |
+| `talk.edited.mp4`                                              | `video`                                               | `review`, and every command you give it to                                  |
+| `talk.edited.transcript.json`                                  | `video` (when the transcript exists)                  | `captions`, `thumbnail`, `podcast`, `blog`, `review` given the edited video |
+| `talk.edited.telops.json`                                      | `video` (always; empty when there are no hand telops) | `captions`, `review`                                                        |
+| `talk.edited.map.json`                                         | `video`, after a successful render                    | `review`                                                                    |
+| `talk.edited.srt`                                              | `captions`                                            | upload as YouTube's caption track                                           |
+| `talk.edited.captioned.mp4`                                    | `captions`                                            | —                                                                           |
+| `talk.edited.captions.json`                                    | `captions`                                            | `shorts`, `captions --translate`                                            |
+| `talk.edited.en.srt`, `.en.captions.json`, `.en.captioned.mp4` | `captions --translate en` (any language tag)          | upload the SRT as another caption track                                     |
+| `talk.edited.short-01.mp4`, …                                  | `shorts`                                              | —                                                                           |
+| `talk.edited.shorts.json`                                      | `shorts`                                              | the next `shorts` run (removes the clips it names)                          |
+| `talk.edited.thumbnail.jpg`                                    | `thumbnail`                                           | —                                                                           |
+| `talk.edited.podcast.mp3`                                      | `podcast`                                             | —                                                                           |
+| `talk.edited.blog.md`                                          | `blog`                                                | —                                                                           |
 
 Every command reads `<name>.transcript.json` of the video it is given: for the edited video that is the one `video` wrote, already on the edited clock.
 
@@ -37,7 +38,7 @@ Every command reads `<name>.transcript.json` of the video it is given: for the e
 
 **Edit map** (`*.edited.map.json`): `{ "frameRate": { "numerator", "denominator" }, "frameRanges": [{ "first", "last" }, …] }`, the recording's frames the edited video holds, in order. `review` uses it to turn a moment of the edited video back into the recording's time.
 
-**Worded captions** (`*.captions.json`): `{ "cues": [{ "start_s", "end_s", "text", "speaker" }] }`, the captions as burned in, with `speaker` one of `guest`, `host`, `other` (or absent).
+**Worded captions** (`*.captions.json`): `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }] }`, the captions and telops as burned in, with `speaker` one of `guest`, `host`, `other` (or absent). A file without `telops` reads as having none.
 
 **Shorts list** (`*.shorts.json`): `{ "shorts": [{ "file", "start_s", "end_s", "title", "reason" }] }`; times are on the clock of the video the shorts were cut from, `reason` says why the moment stands alone.
 

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseCaptionsFile } from "../captions/captions_file.js";
+import { parseCaptionsData } from "../captions/captions_file.js";
 import { buildCues, type Cue } from "../captions/cues.js";
 import { buildFrameSizeArgs, type FrameSize, parseFrameSize } from "../captions/frame_size.js";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "../captions/style.js";
@@ -89,7 +89,7 @@ const renderClip = async (renderer: ClipRenderer, clip: ShortClip, outputPath: s
 };
 
 const readCues = async (paths: ShortsPaths, fallback: () => Cue[]): Promise<{ cues: readonly Cue[]; worded: boolean }> => {
-  const worded = await readIfPresent(paths.captionsDataPath, parseCaptionsFile);
+  const worded = (await readIfPresent(paths.captionsDataPath, parseCaptionsData))?.cues;
   return worded === undefined ? { cues: fallback(), worded: false } : { cues: worded, worded: true };
 };
 

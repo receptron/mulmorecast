@@ -18,7 +18,8 @@ import {
   type ShortsCommand,
   type VideoCommand,
 } from "./cli_args.js";
-import { buildOutputPaths, buildShortClipPath } from "./outputs.js";
+import { buildOutputPaths, buildShortClipPath, buildTranslatedCaptionPaths } from "./outputs.js";
+import { makeTranslatedCaptions } from "./captions/translate_captions.js";
 import { DEFAULT_SHORTS_OPTIONS, makeShorts } from "./shorts/make_shorts.js";
 import { DEFAULT_PODCAST_OPTIONS, makePodcast } from "./podcast/make_podcast.js";
 import { loadToolkit } from "./providers/load_toolkit.js";
@@ -142,9 +143,22 @@ const readStyle = async <Style>(stylePath: string | undefined, fallback: Style, 
   }
 };
 
+const runTranslation = async (command: CaptionsCommand, language: string, style: CaptionStyle, tools: Toolkit): Promise<void> => {
+  const sourceDataPath = buildOutputPaths(command.inputPath, command.outputDir).captionsData;
+  const paths = buildTranslatedCaptionPaths(command.inputPath, command.outputDir, language);
+  const translated = await makeTranslatedCaptions({ inputPath: command.inputPath, sourceDataPath, paths, language, style }, tools);
+  console.log(`${String(translated.cues.length)} captions and ${String(translated.telops.length)} telops translated to ${language}`);
+  console.log(paths.srtPath);
+  console.log(paths.dataPath);
+  console.log(paths.videoPath);
+};
+
 const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
   const style: CaptionStyle = await readStyle(command.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
+  if (command.translate !== undefined) {
+    return runTranslation(command, command.translate, style, tools);
+  }
   const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo, dataPath: outputPaths.captionsData };
   const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
   const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style, handTelops }, tools);

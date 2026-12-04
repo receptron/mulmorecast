@@ -50,7 +50,7 @@ Sizes, outlines and margins are in pixels of a 1920x1080 frame and scale with th
 }
 ```
 
-The block above is the full default.
+The block above is the full default. `captions --translate` takes the same file for the translated video.
 
 ### `caption` and `telop` (text style)
 

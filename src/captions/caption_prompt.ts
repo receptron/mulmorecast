@@ -1,4 +1,5 @@
 import { isRecord } from "../is_record.js";
+import { keepUniqueIds } from "../llm/unique_ids.js";
 import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTimestamp, formatTranscriptLines } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
@@ -66,12 +67,7 @@ const toEntry = (entry: unknown): [number, ReplyEntry][] =>
     ? [[entry["id"], { text: entry["text"].replaceAll(/\s+/gu, " ").trim(), speaker: isSpeaker(entry["speaker"]) ? entry["speaker"] : undefined }]]
     : [];
 
-// An id given twice is ambiguous, so neither answer is used for it.
-const readEntries = (value: unknown): ReadonlyMap<number, ReplyEntry> => {
-  const entries = (Array.isArray(value) ? value : []).flatMap(toEntry);
-  const counts = entries.reduce((seen, [id]) => seen.set(id, (seen.get(id) ?? 0) + 1), new Map<number, number>());
-  return new Map(entries.filter(([id]) => counts.get(id) === 1));
-};
+const readEntries = (value: unknown): ReadonlyMap<number, ReplyEntry> => keepUniqueIds((Array.isArray(value) ? value : []).flatMap(toEntry));
 
 const fits = (text: string | undefined, maxChars: number): text is string => text !== undefined && text !== "" && Array.from(text).length <= maxChars;
 

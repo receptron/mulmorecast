@@ -1,0 +1,258 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
+import { breakLines } from "../src/captions/line_breaks.js";
+import { makeTranslatedCaptions, splitForTranslation, translateCaptions } from "../src/captions/translate_captions.js";
+import { buildTranslatePrompt, canonicalLanguageTag, limitsFor, parseTranslateReply } from "../src/captions/translate_prompt.js";
+import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
+import { buildTranslatedCaptionPaths } from "../src/outputs.js";
+import { builtinToolkit } from "../src/providers/load_toolkit.js";
+import type { TextModel } from "../src/providers/types.js";
+import type { CommandRunner } from "../src/run_command.js";
+
+const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-translate-test-"));
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+const cue = (start_s: number, text: string) => ({ start_s, end_s: start_s + 2, text, speaker: "guest" as const });
+const DATA = { cues: [cue(0, "こんにちは"), cue(3, "ソフト市場は小さい"), cue(6, "しいたけより")], telops: [{ start_s: 3, text: "しいたけ以下" }] };
+
+const reply = (captions: [number, string][], telops: [number, string][] = []): string =>
+  JSON.stringify({ captions: captions.map(([id, text]) => ({ id, text })), telops: telops.map(([id, text]) => ({ id, text })) });
+
+const scripted = (replies: readonly string[], prompts: string[]): TextModel => ({
+  name: "scripted",
+  ask: (prompt) => {
+    prompts.push(prompt);
+    return Promise.resolve(replies.at(prompts.length - 1) ?? "");
+  },
+});
+
+describe("English line breaks", () => {
+  it("wraps at spaces into lines of near-equal length within the Latin width", () => {
+    const lines = breakLines("The software market was smaller than the shiitake industry", 16);
+    expect(lines).toHaveLength(2);
+    expect(lines.every((line) => line.length <= 40)).toBe(true);
+    expect(lines.join(" ")).toBe("The software market was smaller than the shiitake industry");
+  });
+
+  it("keeps a short line whole and cuts a word longer than a line", () => {
+    expect(breakLines("Right-click", 16)).toEqual(["Right-click"]);
+    const pieces = breakLines("x".repeat(45), 16);
+    expect(pieces).toHaveLength(2);
+    expect(pieces.join("")).toBe("x".repeat(45));
+    expect(pieces.every((line) => line.length <= 40)).toBe(true);
+  });
+
+  it("still breaks Japanese by characters", () => {
+    expect(breakLines("あいうえおかきくけこさしすせそたちつてと", 16)).toHaveLength(2);
+  });
+
+  it("keeps every word and stays within the width (generated)", () => {
+    const words = ["a", "market", "shiitake", "Windows", "software", "right-click", "the", "of", "Microsoft"];
+    const state = { value: 7 };
+    const next = (): number => {
+      state.value = (state.value * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return state.value / 2_147_483_648;
+    };
+    Array.from({ length: 500 }).forEach(() => {
+      const text = Array.from({ length: 1 + Math.floor(next() * 14) }, () => words[Math.floor(next() * words.length)] ?? "a").join(" ");
+      const lines = breakLines(text, 16);
+      expect(lines.join(" ")).toBe(text);
+      expect(lines.every((line) => line.length <= 40)).toBe(true);
+    });
+  });
+});
+
+describe("translation prompt and reply", () => {
+  it("canonicalises language tags and refuses anything else", () => {
+    const accepted = [
+      ["en", "en"],
+      ["EN", "en"],
+      ["zh-tw", "zh-TW"],
+      ["zh-hant-tw", "zh-Hant-TW"],
+      ["sr-Latn", "sr-Latn"],
+      ["en-x-test", "en-x-test"],
+      ["fil", "fil"],
+    ];
+    expect(accepted.map(([text = ""]) => canonicalLanguageTag(text))).toEqual(accepted.map(([, tag]) => tag));
+    expect(["", "english", "en-", "en us", "../en", "en/x", "x-foo", "i-klingon", "und"].map(canonicalLanguageTag)).toEqual(
+      Array.from({ length: 9 }, () => undefined),
+    );
+  });
+
+  it("limits wide-script languages to the Japanese lengths and others to Latin ones", () => {
+    expect(limitsFor("en")).toEqual({ maxCaptionChars: 80, maxTelopChars: 40 });
+    expect(limitsFor("zh-TW")).toEqual({ maxCaptionChars: 32, maxTelopChars: 18 });
+    expect(limitsFor("ko")).toEqual({ maxCaptionChars: 32, maxTelopChars: 18 });
+    expect(limitsFor("kok")).toEqual({ maxCaptionChars: 80, maxTelopChars: 40 });
+  });
+
+  it("numbers captions and telops and names the language and limits", () => {
+    const prompt = buildTranslatePrompt(DATA.cues, DATA.telops, "en");
+    expect(prompt).toContain('言語コード "en"');
+    expect(prompt).toContain("80 文字以内");
+    expect(prompt).toContain("[2] 0:03 ソフト市場は小さい");
+    expect(prompt).toContain("テロップ:\n[1] 0:03 しいたけ以下");
+  });
+
+  it("keeps only answers with a known id and usable text", () => {
+    const parsed = parseTranslateReply(
+      `Here: ${reply(
+        [
+          [1, " Hello  there "],
+          [2, ""],
+          [3, "x".repeat(81)],
+          [4, "extra"],
+          [1.5, "half"],
+        ],
+        [
+          [1, "Below shiitake"],
+          [2, "no telop 2"],
+        ],
+      )}`,
+      3,
+      1,
+      "en",
+    );
+    expect([...parsed.captions]).toEqual([[1, "Hello there"]]);
+    expect([...parsed.telops]).toEqual([[1, "Below shiitake"]]);
+    expect(() => parseTranslateReply("no json", 1, 0, "en")).toThrow("no JSON translation");
+  });
+
+  it("drops an id answered twice, even when one of the answers is unusable", () => {
+    const parsed = parseTranslateReply(
+      reply(
+        [
+          [1, "first"],
+          [1, "second"],
+          [2, "kept"],
+          [3, "fits"],
+          [3, "x".repeat(81)],
+        ],
+        [
+          [1, "one"],
+          [1, "again"],
+        ],
+      ),
+      3,
+      1,
+      "en",
+    );
+    expect([...parsed.captions]).toEqual([[2, "kept"]]);
+    expect([...parsed.telops]).toEqual([]);
+  });
+});
+
+describe("translateCaptions", () => {
+  it("sends each telop with the batch it starts in", () => {
+    const telops = [
+      { start_s: 0, text: "a" },
+      { start_s: 3, text: "b" },
+      { start_s: 7, text: "c" },
+    ];
+    expect(splitForTranslation({ cues: DATA.cues, telops }, 2).map((batch) => [batch.cues.length, batch.telops.map((telop) => telop.text)])).toEqual([
+      [2, ["a", "b"]],
+      [1, ["c"]],
+    ]);
+  });
+
+  it("keeps times and speakers and replaces the text", async () => {
+    const prompts: string[] = [];
+    const text = scripted(
+      [
+        reply(
+          [
+            [1, "Hello"],
+            [2, "The software market is small"],
+            [3, "Smaller than shiitake"],
+          ],
+          [[1, "Below shiitake"]],
+        ),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions(DATA, "en", text);
+    expect(prompts).toHaveLength(1);
+    expect(translated.cues).toEqual([{ ...cue(0, "Hello") }, { ...cue(3, "The software market is small") }, { ...cue(6, "Smaller than shiitake") }]);
+    expect(translated.telops).toEqual([{ start_s: 3, text: "Below shiitake" }]);
+  });
+
+  it("asks again for what came back missing, with only those lines", async () => {
+    const prompts: string[] = [];
+    const text = scripted(
+      [
+        reply([
+          [1, "Hello"],
+          [3, "Smaller than shiitake"],
+        ]),
+        reply([[1, "The software market is small"]], [[1, "Below shiitake"]]),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions(DATA, "en", text);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("[1] 0:03 ソフト市場は小さい");
+    expect(prompts[1]).not.toContain("こんにちは");
+    expect(translated.cues.map((entry) => entry.text)).toEqual(["Hello", "The software market is small", "Smaller than shiitake"]);
+  });
+
+  it("stops when a line is still missing after asking twice", async () => {
+    const text = scripted([reply([[1, "Hello"]]), reply([])], []);
+    await expect(translateCaptions(DATA, "en", text)).rejects.toThrow("no usable en translation for the lines at 0:03, 0:06, 0:03 (asked twice)");
+  });
+});
+
+describe("makeTranslatedCaptions", () => {
+  it("reads the worded captions and writes the translated SRT, data and video beside them", async () => {
+    const sourceDataPath = path.join(workDir, "talk.captions.json");
+    writeFileSync(sourceDataPath, serializeCaptions(DATA));
+    const calls: string[] = [];
+    const run: CommandRunner = (command, _args, input) => {
+      calls.push(command);
+      return Promise.resolve(
+        command === "claude"
+          ? reply(
+              [
+                [1, "Hello"],
+                [2, "The market is small"],
+                [3, "Smaller than shiitake"],
+              ],
+              [[1, "Below shiitake"]],
+            )
+          : (input ?? ""),
+      );
+    };
+    const paths = buildTranslatedCaptionPaths(path.join(workDir, "talk.mp4"), workDir, "en");
+    const translated = await makeTranslatedCaptions(
+      { inputPath: "talk.mp4", sourceDataPath, paths, language: "en", style: DEFAULT_CAPTION_STYLE },
+      builtinToolkit(run),
+    );
+    expect(paths).toEqual({
+      srtPath: path.join(workDir, "talk.en.srt"),
+      videoPath: path.join(workDir, "talk.en.captioned.mp4"),
+      dataPath: path.join(workDir, "talk.en.captions.json"),
+    });
+    expect(calls).toEqual(["claude", "ffmpeg"]);
+    expect(readFileSync(paths.srtPath, "utf8")).toContain("Smaller than shiitake");
+    expect(parseCaptionsData(readFileSync(paths.dataPath, "utf8"))).toEqual(translated);
+  });
+
+  it("refuses worded captions with nothing in them before asking the model", async () => {
+    const sourceDataPath = path.join(workDir, "empty.captions.json");
+    writeFileSync(sourceDataPath, serializeCaptions({ cues: [], telops: [] }));
+    const calls: string[] = [];
+    const run: CommandRunner = (command) => {
+      calls.push(command);
+      return Promise.resolve("");
+    };
+    const paths = buildTranslatedCaptionPaths(path.join(workDir, "empty.mp4"), workDir, "en");
+    await expect(
+      makeTranslatedCaptions({ inputPath: "empty.mp4", sourceDataPath, paths, language: "en", style: DEFAULT_CAPTION_STYLE }, builtinToolkit(run)),
+    ).rejects.toThrow("no captions to translate");
+    expect(calls).toEqual([]);
+  });
+});

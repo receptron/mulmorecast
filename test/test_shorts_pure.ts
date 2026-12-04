@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCaptionsFile, serializeCaptions } from "../src/captions/captions_file.js";
+import { parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildShortClipPath } from "../src/outputs.js";
 import { CLIP_LEAD_S, CLIP_TAIL_S, planClips, type ShortClip } from "../src/shorts/clip_plan.js";
@@ -230,11 +230,15 @@ describe("shorts files", () => {
       { start_s: 0, end_s: 1, text: "あ", speaker: "guest" as const },
       { start_s: 1, end_s: 2, text: "い" },
     ];
-    expect(parseCaptionsFile(serializeCaptions(cues))).toEqual(cues);
-    expect(() => parseCaptionsFile("[]")).toThrow('expected {"cues"');
-    expect(() => parseCaptionsFile('{"cues": [{"start_s": 2, "end_s": 1, "text": "x"}]}')).toThrow("cues[0]");
-    expect(() => parseCaptionsFile('{"cues": [{"start_s": 0, "end_s": 1, "text": "x", "speaker": "narrator"}]}')).toThrow("cues[0]");
-    expect(() => parseCaptionsFile('{"cues": [{"start_s": -1, "end_s": 1, "text": "x"}]}')).toThrow("cues[0]");
+    const telops = [{ start_s: 1, text: "強調" }];
+    expect(parseCaptionsData(serializeCaptions({ cues, telops }))).toEqual({ cues, telops });
+    expect(parseCaptionsData(JSON.stringify({ cues }))).toEqual({ cues, telops: [] });
+    expect(() => parseCaptionsData("[]")).toThrow('expected {"cues"');
+    expect(() => parseCaptionsData('{"cues": [], "telops": {}}')).toThrow('expected {"telops"');
+    expect(() => parseCaptionsData('{"cues": [], "telops": [{"start_s": 1, "text": " "}]}')).toThrow("telops[0]");
+    expect(() => parseCaptionsData('{"cues": [{"start_s": 2, "end_s": 1, "text": "x"}]}')).toThrow("cues[0]");
+    expect(() => parseCaptionsData('{"cues": [{"start_s": 0, "end_s": 1, "text": "x", "speaker": "narrator"}]}')).toThrow("cues[0]");
+    expect(() => parseCaptionsData('{"cues": [{"start_s": -1, "end_s": 1, "text": "x"}]}')).toThrow("cues[0]");
   });
 });
 
