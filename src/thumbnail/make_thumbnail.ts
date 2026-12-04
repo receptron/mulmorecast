@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { askClaude } from "../llm/ask_claude.js";
-import { type CommandRunner, runCommand } from "../run_command.js";
+import { builtinToolkit } from "../providers/load_toolkit.js";
+import type { TextModel, Toolkit } from "../providers/types.js";
+import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
 import { buildProbeArgs } from "../video/ffmpeg_args.js";
 import { parseProbe } from "../video/probe.js";
@@ -32,8 +33,8 @@ export interface ThumbnailResult {
 }
 
 // Counting characters is where a model slips most, so one wrong-length answer is sent back once.
-const planThumbnail = async (prompt: string, run: CommandRunner): Promise<ThumbnailPlan> => {
-  const firstReply = await askClaude(run, prompt);
+const planThumbnail = async (prompt: string, text: TextModel): Promise<ThumbnailPlan> => {
+  const firstReply = await text.ask(prompt);
   try {
     return parseThumbnailReply(firstReply);
   } catch {
@@ -44,7 +45,7 @@ const planThumbnail = async (prompt: string, run: CommandRunner): Promise<Thumbn
       `一言を ${String(MAX_CATCH_CHARS)} 文字以内にして、同じ JSON の形で答え直してください。`,
     ].join("\n");
     try {
-      return parseThumbnailReply(await askClaude(run, retry));
+      return parseThumbnailReply(await text.ask(retry));
     } catch (retryError) {
       throw new Error(`${retryError instanceof Error ? retryError.message : String(retryError)} (twice)`, { cause: retryError });
     }
@@ -91,15 +92,16 @@ export const makeThumbnail = async (
   transcriptPath: string,
   outputPath: string,
   style: ThumbnailStyle = DEFAULT_THUMBNAIL_STYLE,
-  run: CommandRunner = runCommand,
+  tools: Toolkit = builtinToolkit(),
   detectFace?: FaceDetector,
 ): Promise<ThumbnailResult> => {
+  const { run } = tools;
   const duration_s = parseProbe(await run("ffprobe", buildProbeArgs(inputPath))).videoDuration_s;
   const transcript = await readTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${transcriptPath} has no speech to write a catch line from`);
   }
-  const plan = await planThumbnail(buildThumbnailPrompt(transcript), run);
+  const plan = await planThumbnail(buildThumbnailPrompt(transcript), tools.text);
   const times = candidateTimes(duration_s, plan.moments_s);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-thumbnail-"));
   try {

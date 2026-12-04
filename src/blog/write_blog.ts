@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { askClaude } from "../llm/ask_claude.js";
-import { type CommandRunner, runCommand } from "../run_command.js";
+import { builtinToolkit } from "../providers/load_toolkit.js";
+import type { TextModel, Toolkit } from "../providers/types.js";
+import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
 import { buildDraftPrompt, buildRewritePrompt, extractMarkdown } from "./blog_prompt.js";
 import { type FixPlanSummary, needsRewrite, parseFixPlan } from "./fix_plan.js";
@@ -19,24 +20,25 @@ export interface BlogResult {
 // chaffjs exports no checking API for Node, so its CLI runs under the same Node as this process.
 const chaffBinPath = (): string => path.join(path.dirname(fileURLToPath(import.meta.resolve("chaffjs"))), "..", "bin", "chaff.js");
 
-const askForArticle = async (run: CommandRunner, prompt: string): Promise<string> => extractMarkdown(await askClaude(run, prompt));
+const askForArticle = async (text: TextModel, prompt: string): Promise<string> => extractMarkdown(await text.ask(prompt));
 
 const planFixes = (run: CommandRunner, articlePath: string): Promise<string> =>
   run(process.execPath, [chaffBinPath(), "fix-plan", articlePath, "--genre", CHAFF_GENRE, "--json"]);
 
-export const writeBlog = async (transcriptPath: string, outputPath: string, run: CommandRunner = runCommand): Promise<BlogResult> => {
+export const writeBlog = async (transcriptPath: string, outputPath: string, tools: Toolkit = builtinToolkit()): Promise<BlogResult> => {
+  const { run, text } = tools;
   const transcript = await readTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${transcriptPath} has no speech to write about`);
   }
   await mkdir(path.dirname(outputPath), { recursive: true });
-  const draft = await askForArticle(run, buildDraftPrompt(transcript));
+  const draft = await askForArticle(text, buildDraftPrompt(transcript));
   await writeFile(outputPath, draft);
   const planJson = await planFixes(run, outputPath);
   const before = parseFixPlan(planJson);
   if (!needsRewrite(before)) {
     return { before, after: before, rewritten: false };
   }
-  await writeFile(outputPath, await askForArticle(run, buildRewritePrompt(draft, planJson)));
+  await writeFile(outputPath, await askForArticle(text, buildRewritePrompt(draft, planJson)));
   return { before, after: parseFixPlan(await planFixes(run, outputPath)), rewritten: true };
 };

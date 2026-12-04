@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildBurnArgs } from "../src/captions/burn_args.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
@@ -71,7 +72,13 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
       writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
       const prompts: string[] = [];
 
-      const edit = await makeCaptions(inputPath, transcriptPath, paths, { ...DEFAULT_CAPTION_OPTIONS, cuesPerBatch: 1 }, withFakeClaude(prompts));
+      const edit = await makeCaptions(
+        inputPath,
+        transcriptPath,
+        paths,
+        { ...DEFAULT_CAPTION_OPTIONS, cuesPerBatch: 1 },
+        builtinToolkit(withFakeClaude(prompts)),
+      );
 
       expect(prompts).toHaveLength(2);
       expect(edit.cues.map((cue) => cue.text)).toEqual(["今日は晴れです", "今日は晴れです"]);
@@ -132,7 +139,7 @@ describe("makeCaptions before rendering", () => {
       return Promise.resolve("");
     };
     const paths = { srtPath: path.join(workDir, `${name}.srt`), videoPath: path.join(workDir, `${name}.mp4`) };
-    await expect(makeCaptions("talk.mp4", transcriptPath, paths, undefined, run)).rejects.toThrow(message);
+    await expect(makeCaptions("talk.mp4", transcriptPath, paths, undefined, builtinToolkit(run))).rejects.toThrow(message);
     expect(calls).toEqual([]);
   };
 

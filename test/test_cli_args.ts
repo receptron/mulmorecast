@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCli } from "../src/cli_args.js";
-import { DEFAULT_WHISPER_OPTIONS, defaultInitialPrompt } from "../src/transcript/whisper_args.js";
+import { parseCli, type ProviderCommand, toolkitChoiceFor } from "../src/cli_args.js";
 import { DEFAULT_CUT_OPTIONS } from "../src/video/plan_cuts.js";
 
 const failureMessage = (argv: readonly string[]): string => {
@@ -65,7 +64,7 @@ describe("parseCli", () => {
         kind: "transcribe",
         inputPath: "talk.mp4",
         outputDir: "output",
-        whisperOptions: { ...DEFAULT_WHISPER_OPTIONS, initialPrompt: defaultInitialPrompt("ja") },
+        transcriberOptions: {},
       },
     });
   });
@@ -74,13 +73,18 @@ describe("parseCli", () => {
     const parsed = parseCli(["transcribe", "talk.mp4", "out", "--model", "small", "--language", "en", "--initial-prompt", "Um, uh."]);
     expect(parsed).toEqual({
       ok: true,
-      command: { kind: "transcribe", inputPath: "talk.mp4", outputDir: "out", whisperOptions: { model: "small", language: "en", initialPrompt: "Um, uh." } },
+      command: {
+        kind: "transcribe",
+        inputPath: "talk.mp4",
+        outputDir: "out",
+        transcriberOptions: { model: "small", language: "en", initialPrompt: "Um, uh." },
+      },
     });
   });
 
-  it("passes no prompt for a language without a filler prompt", () => {
+  it("passes on only the transcriber options that were given", () => {
     const parsed = parseCli(["transcribe", "talk.mp4", "--language", "en"]);
-    expect(parsed.ok && parsed.command.kind === "transcribe" ? parsed.command.whisperOptions : undefined).toEqual({ model: "turbo", language: "en" });
+    expect(parsed.ok && parsed.command.kind === "transcribe" ? parsed.command.transcriberOptions : undefined).toStrictEqual({ language: "en" });
   });
 
   it("rejects a video option on transcribe", () => {
@@ -92,20 +96,43 @@ describe("parseCli", () => {
   });
 
   it("parses the check command, with --fill and the transcribe options", () => {
-    const whisperOptions = { ...DEFAULT_WHISPER_OPTIONS, initialPrompt: defaultInitialPrompt("ja") };
     expect(parseCli(["check", "talk.mp4"])).toEqual({
       ok: true,
-      command: { kind: "check", inputPath: "talk.mp4", outputDir: "output", fill: false, whisperOptions },
+      command: { kind: "check", inputPath: "talk.mp4", outputDir: "output", fill: false, transcriberOptions: {} },
     });
     expect(parseCli(["check", "talk.mp4", "out", "--fill", "--model", "small"])).toEqual({
       ok: true,
-      command: { kind: "check", inputPath: "talk.mp4", outputDir: "out", fill: true, whisperOptions: { ...whisperOptions, model: "small" } },
+      command: { kind: "check", inputPath: "talk.mp4", outputDir: "out", fill: true, transcriberOptions: { model: "small" } },
     });
   });
 
   it("rejects a value given to --fill and a video option on check", () => {
     expect(failureMessage(["check", "talk.mp4", "--fill=yes"])).toContain("--fill");
     expect(failureMessage(["check", "talk.mp4", "--margin-db", "10"])).toContain("--margin-db");
+  });
+
+  it.each([
+    [["--config", "my.json", "blog", "talk.mp4"], "my.json"],
+    [["blog", "talk.mp4", "--config=my.json"], "my.json"],
+    [["blog", "--config", "a.json", "talk.mp4", "out"], "a.json"],
+    [["blog", "talk.mp4"], undefined],
+  ])("takes --config out of %j before the command is parsed", (argv, configPath) => {
+    const parsed = parseCli(argv);
+    expect(parsed.ok ? parsed.configPath : "failed").toBe(configPath);
+    expect(parsed.ok ? parsed.command : undefined).toMatchObject({ kind: "blog", inputPath: "talk.mp4" });
+  });
+
+  it.each([
+    [["blog", "talk.mp4", "--config"], "--config"],
+    [["blog", "talk.mp4", "--config="], "--config needs a file"],
+    [["--config="], "--config needs a file"],
+    [["--config", "--fill", "blog", "talk.mp4"], "--config needs a file"],
+    [["blog", "--config", "--fill", "talk.mp4"], "--config"],
+    [["blog", "--config", "a.json", "talk.mp4", "--config=b.json"], "--config given twice"],
+    [["--config", "a.json", "blog", "talk.mp4", "--config=b.json"], "--config given twice"],
+    [["transcribe", "talk.mp4", "--model", "--config=x.json"], "--model"],
+  ])("rejects %j", (argv, message) => {
+    expect(failureMessage(argv)).toContain(message);
   });
 
   it.each(POSITIONAL_ONLY_KINDS)("parses the %s command", (kind) => {
@@ -134,5 +161,57 @@ describe("parseCli", () => {
 
   it.each(POSITIONAL_ONLY_KINDS)("rejects options on %s", (kind) => {
     expect(failureMessage([kind, "talk.mp4", "--model", "x"])).toContain("--model");
+  });
+});
+
+describe("toolkitChoiceFor", () => {
+  const providerCommand = (argv: string[]): { command: ProviderCommand; configPath: string | undefined } => {
+    const parsed = parseCli(argv);
+    if (!parsed.ok || parsed.command.kind === "video") {
+      throw new Error("expected a command that uses providers");
+    }
+    return { command: parsed.command, configPath: parsed.configPath };
+  };
+
+  it.each(["blog", "podcast", "captions", "thumbnail"])("gives %s the config and no transcriber flags", (kind) => {
+    const { command, configPath } = providerCommand([kind, "talk.mp4", "--config", "my.json"]);
+    expect(toolkitChoiceFor(command, configPath)).toStrictEqual({ configPath: "my.json", transcriberOptions: {} });
+  });
+
+  it.each(["transcribe", "check"])("gives %s the config and the transcriber flags", (kind) => {
+    const { command, configPath } = providerCommand([kind, "talk.mp4", "--model", "small", "--config=c.json"]);
+    expect(toolkitChoiceFor(command, configPath)).toStrictEqual({ configPath: "c.json", transcriberOptions: { model: "small" } });
+  });
+});
+
+describe("the usage text", () => {
+  it("names the configured providers rather than one product for the AI steps", () => {
+    const usage = failureMessage([]);
+    expect(usage).not.toMatch(/(blog|podcast|captions|thumbnail) .*Claude Code/);
+    expect(usage).toContain("the built-in text model is Claude Code");
+  });
+});
+
+describe("--config next to other options", () => {
+  it("leaves a value that only looks like --config to the option it belongs to", () => {
+    const parsed = parseCli(["transcribe", "talk.mp4", "--initial-prompt=--config=prompt"]);
+    expect(parsed).toEqual({
+      ok: true,
+      command: { kind: "transcribe", inputPath: "talk.mp4", outputDir: "output", transcriberOptions: { initialPrompt: "--config=prompt" } },
+      configPath: undefined,
+    });
+  });
+
+  it("leaves a positional after -- alone", () => {
+    const parsed = parseCli(["blog", "--", "--config=talk.mp4"]);
+    expect(parsed.ok ? [parsed.command, parsed.configPath] : parsed.message).toEqual([
+      { kind: "blog", inputPath: "--config=talk.mp4", outputDir: "output" },
+      undefined,
+    ]);
+  });
+
+  it("takes --config on video too, which then ignores it", () => {
+    const parsed = parseCli(["video", "talk.mp4", "--config", "c.json", "--min-cut", "1"]);
+    expect(parsed.ok ? parsed.configPath : parsed.message).toBe("c.json");
   });
 });

@@ -1,28 +1,31 @@
 import { parseArgs } from "node:util";
-import { DEFAULT_WHISPER_OPTIONS, defaultInitialPrompt, type WhisperOptions } from "./transcript/whisper_args.js";
+import { DEFAULT_WHISPER_OPTIONS } from "./transcript/whisper_args.js";
 import { type CutOptions, DEFAULT_CUT_OPTIONS } from "./video/plan_cuts.js";
 
 const USAGE = [
-  "usage: mulmorecast <command> <input-video> [output-dir] [options]",
+  "usage: mulmorecast <command> <input-video> [output-dir] [options] [--config <file>]",
   "",
   "  video        cut silence and too-quiet parts, then even out the loudness",
   `    --margin-db       how far below the speech level a part counts as too quiet (default ${DEFAULT_CUT_OPTIONS.marginDb})`,
   `    --min-cut         shortest quiet part that is cut; shorter pauses stay (default ${DEFAULT_CUT_OPTIONS.minCut_s})`,
-  "  transcribe   transcribe locally with Whisper (word timestamps) into <name>.transcript.json",
-  `    --model           Whisper model (default ${DEFAULT_WHISPER_OPTIONS.model})`,
+  "  transcribe   transcribe with the configured transcriber (word timestamps) into <name>.transcript.json",
+  "               these options go to the transcriber; the defaults are those of the built-in whisper-cli (local Whisper)",
+  `    --model           model (default ${DEFAULT_WHISPER_OPTIONS.model})`,
   `    --language        spoken language (default ${DEFAULT_WHISPER_OPTIONS.language})`,
-  "    --initial-prompt  text Whisper reads first and imitates (default for ja: a line of fillers, so they are kept)",
-  "               speech Whisper skipped (2 s or more of speech-level audio with no words) is transcribed again and filled in",
+  '    --initial-prompt  text the model reads first and imitates (default for ja: a line of fillers, so they are kept; "" for none)',
+  "               speech the transcriber skipped (2 s or more of speech-level audio with no words) is transcribed again and filled in",
   "  check        report speech missing from <name>.transcript.json; exits 1 while any is left",
   "    --fill            transcribe the missing parts and write them into the transcript (takes the transcribe options)",
-  "  blog         write <name>.blog.md from <name>.transcript.json with Claude Code, checked by chaff",
-  "  podcast      make <name>.podcast.mp3: chapters chosen by Claude Code from <name>.transcript.json, jingles, loudness",
-  "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by Claude Code",
+  "  blog         write <name>.blog.md from <name>.transcript.json with the text model, checked by chaff",
+  "  podcast      make <name>.podcast.mp3: chapters chosen by the text model from <name>.transcript.json, jingles, loudness",
+  "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by the text model",
   "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
-  "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment Claude Code picks, with its catch line",
+  "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
   "",
   "  output-dir   defaults to ./output",
+  "  --config     JSON file choosing the text model and transcriber and loading plugins (default ./mulmorecast.config.json if present)",
+  "               the built-in text model is Claude Code (claude -p), the built-in transcriber is whisper-cli",
 ].join("\n");
 
 interface InputAndOutput {
@@ -35,15 +38,18 @@ export interface VideoCommand extends InputAndOutput {
   cutOptions: CutOptions;
 }
 
+// Only what was given on the command line; the transcriber fills in its own defaults.
+export type TranscriberFlags = Partial<Record<"model" | "language" | "initialPrompt", string>>;
+
 export interface TranscribeCommand extends InputAndOutput {
   kind: "transcribe";
-  whisperOptions: WhisperOptions;
+  transcriberOptions: TranscriberFlags;
 }
 
 export interface CheckCommand extends InputAndOutput {
   kind: "check";
   fill: boolean;
-  whisperOptions: WhisperOptions;
+  transcriberOptions: TranscriberFlags;
 }
 
 export interface BlogCommand extends InputAndOutput {
@@ -68,7 +74,7 @@ export interface ThumbnailCommand extends StyledCommand {
 
 export type Command = VideoCommand | TranscribeCommand | CheckCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand;
 
-export type ParsedCli = { ok: true; command: Command } | { ok: false; message: string };
+export type ParsedCli = { ok: true; command: Command; configPath: string | undefined } | { ok: false; message: string };
 
 const parsePositiveNumber = (name: string, text: string | undefined, fallback: number): number => {
   if (text === undefined) {
@@ -89,49 +95,85 @@ const readInputAndOutput = (positionals: readonly string[]): InputAndOutput => {
   return { inputPath, outputDir };
 };
 
-const parseVideoCommand = (argv: readonly string[]): VideoCommand => {
-  const { positionals, values } = parseArgs({
-    args: [...argv],
-    allowPositionals: true,
-    options: { "margin-db": { type: "string" }, "min-cut": { type: "string" } },
-  });
+const CONFIG_FLAG = "--config";
+
+const requireConfigFile = (value: string): string => {
+  if (value === "") {
+    throw new Error(CONFIG_FLAG + " needs a file");
+  }
+  return value;
+};
+
+const pickConfigPath = (given: readonly string[]): string | undefined => {
+  if (given.length > 1) {
+    throw new Error(CONFIG_FLAG + " given twice");
+  }
+  const [configPath] = given;
+  return configPath === undefined ? undefined : requireConfigFile(configPath);
+};
+
+// --config is an option of every command, so parseArgs itself decides which tokens are option values.
+const CONFIG_OPTION = { config: { type: "string", multiple: true } } as const;
+
+const parseWithConfig = <Values extends { config?: string[] }>(parsed: { positionals: string[]; values: Values }) => ({
+  positionals: parsed.positionals,
+  values: parsed.values,
+  configPath: pickConfigPath(parsed.values.config ?? []),
+});
+
+const argsFor = <Options>(argv: readonly string[], options: Options) => ({ args: [...argv], allowPositionals: true, options }) as const;
+
+interface ParsedCommand {
+  command: Command;
+  configPath: string | undefined;
+}
+
+const parseVideoCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(
+    parseArgs(argsFor(argv, { ...CONFIG_OPTION, "margin-db": { type: "string" }, "min-cut": { type: "string" } } as const)),
+  );
   const marginDb = parsePositiveNumber("margin-db", values["margin-db"], DEFAULT_CUT_OPTIONS.marginDb);
   const minCut_s = parsePositiveNumber("min-cut", values["min-cut"], DEFAULT_CUT_OPTIONS.minCut_s);
-  return { kind: "video", ...readInputAndOutput(positionals), cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb, minCut_s } };
+  return { command: { kind: "video", ...readInputAndOutput(positionals), cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb, minCut_s } }, configPath };
 };
 
 const WHISPER_OPTION_SPECS = { model: { type: "string" }, language: { type: "string" }, "initial-prompt": { type: "string" } } as const;
 
-const readWhisperOptions = (values: { model?: string; language?: string; "initial-prompt"?: string }): WhisperOptions => {
-  const language = values.language ?? DEFAULT_WHISPER_OPTIONS.language;
-  const initialPrompt = values["initial-prompt"] ?? defaultInitialPrompt(language);
-  return { model: values.model ?? DEFAULT_WHISPER_OPTIONS.model, language, ...(initialPrompt === undefined ? {} : { initialPrompt }) };
+const readTranscriberFlags = (values: { model?: string; language?: string; "initial-prompt"?: string }): TranscriberFlags => ({
+  ...(values.model === undefined ? {} : { model: values.model }),
+  ...(values.language === undefined ? {} : { language: values.language }),
+  ...(values["initial-prompt"] === undefined ? {} : { initialPrompt: values["initial-prompt"] }),
+});
+
+const parseTranscribeCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, { ...CONFIG_OPTION, ...WHISPER_OPTION_SPECS } as const)));
+  return { command: { kind: "transcribe", ...readInputAndOutput(positionals), transcriberOptions: readTranscriberFlags(values) }, configPath };
 };
 
-const parseTranscribeCommand = (argv: readonly string[]): TranscribeCommand => {
-  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: WHISPER_OPTION_SPECS });
-  return { kind: "transcribe", ...readInputAndOutput(positionals), whisperOptions: readWhisperOptions(values) };
+const parseCheckCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(
+    parseArgs(argsFor(argv, { ...CONFIG_OPTION, ...WHISPER_OPTION_SPECS, fill: { type: "boolean" } } as const)),
+  );
+  const fill = values.fill === true;
+  return { command: { kind: "check", ...readInputAndOutput(positionals), fill, transcriberOptions: readTranscriberFlags(values) }, configPath };
 };
 
-const parseCheckCommand = (argv: readonly string[]): CheckCommand => {
-  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: { ...WHISPER_OPTION_SPECS, fill: { type: "boolean" } } });
-  return { kind: "check", ...readInputAndOutput(positionals), fill: values.fill === true, whisperOptions: readWhisperOptions(values) };
+const parsePlainCommand = (kind: "blog" | "podcast", argv: readonly string[]): ParsedCommand => {
+  const { positionals, configPath } = parseWithConfig(parseArgs(argsFor(argv, CONFIG_OPTION)));
+  return { command: { kind, ...readInputAndOutput(positionals) }, configPath };
 };
 
-const readPositionalsOnly = (argv: readonly string[]): InputAndOutput =>
-  readInputAndOutput(parseArgs({ args: [...argv], allowPositionals: true, options: {} }).positionals);
-
-const readStyledCommand = (argv: readonly string[]): StyledCommand => {
-  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: { style: { type: "string" } } });
+const parseStyledCommand = (kind: "captions" | "thumbnail", argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, { ...CONFIG_OPTION, style: { type: "string" } } as const)));
   const stylePath = values.style;
-  return { ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) };
+  return { command: { kind, ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
 };
 
 const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "check", "blog", "podcast", "captions", "thumbnail"];
 
 const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
 
-const parseCommand = (kind: Command["kind"], argv: readonly string[]): Command => {
+const parseCommand = (kind: Command["kind"], argv: readonly string[]): ParsedCommand => {
   switch (kind) {
     case "video":
       return parseVideoCommand(argv);
@@ -140,24 +182,69 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): Command =
     case "check":
       return parseCheckCommand(argv);
     case "blog":
-      return { kind: "blog", ...readPositionalsOnly(argv) };
     case "podcast":
-      return { kind: "podcast", ...readPositionalsOnly(argv) };
+      return parsePlainCommand(kind, argv);
     case "captions":
-      return { kind: "captions", ...readStyledCommand(argv) };
     case "thumbnail":
-      return { kind: "thumbnail", ...readStyledCommand(argv) };
+      return parseStyledCommand(kind, argv);
   }
 };
 
-export const parseCli = (argv: readonly string[]): ParsedCli => {
-  const [subcommand, ...rest] = argv;
-  if (!isCommandKind(subcommand)) {
-    return { ok: false, message: subcommand === undefined ? USAGE : `unknown command "${subcommand}"\n\n${USAGE}` };
+interface LeadingConfig {
+  configPath: string | undefined;
+  rest: readonly string[];
+}
+
+// "--config <file>" may also come before the command name, where no command option can own the token.
+const takeLeadingConfig = (argv: readonly string[]): LeadingConfig => {
+  const [first, second] = argv;
+  if (first === CONFIG_FLAG) {
+    if (second === undefined || second.startsWith("-")) {
+      throw new Error(CONFIG_FLAG + " needs a file");
+    }
+    return { configPath: second, rest: argv.slice(2) };
   }
+  if (first?.startsWith(CONFIG_FLAG + "=") === true) {
+    return { configPath: requireConfigFile(first.slice(CONFIG_FLAG.length + 1)), rest: argv.slice(1) };
+  }
+  return { configPath: undefined, rest: argv };
+};
+
+export const parseCli = (argv: readonly string[]): ParsedCli => {
   try {
-    return { ok: true, command: parseCommand(subcommand, rest) };
+    const leading = takeLeadingConfig(argv);
+    const [subcommand, ...rest] = leading.rest;
+    if (!isCommandKind(subcommand)) {
+      return { ok: false, message: subcommand === undefined ? USAGE : `unknown command "${subcommand}"\n\n${USAGE}` };
+    }
+    const { command, configPath } = parseCommand(subcommand, rest);
+    if (leading.configPath !== undefined && configPath !== undefined) {
+      throw new Error(CONFIG_FLAG + " given twice");
+    }
+    return { ok: true, command, configPath: leading.configPath ?? configPath };
   } catch (error) {
     return { ok: false, message: `${error instanceof Error ? error.message : String(error)}\n\n${USAGE}` };
+  }
+};
+
+export interface ToolkitChoice {
+  configPath: string | undefined;
+  transcriberOptions: TranscriberFlags;
+}
+
+// Commands that call an AI; video does not, so it never reads a config.
+export type ProviderCommand = Exclude<Command, VideoCommand>;
+
+// Only transcribe and check pass transcriber flags; the others still load the config, for the text model.
+export const toolkitChoiceFor = (command: ProviderCommand, configPath: string | undefined): ToolkitChoice => {
+  switch (command.kind) {
+    case "transcribe":
+    case "check":
+      return { configPath, transcriberOptions: command.transcriberOptions };
+    case "blog":
+    case "podcast":
+    case "captions":
+    case "thumbnail":
+      return { configPath, transcriberOptions: {} };
   }
 };

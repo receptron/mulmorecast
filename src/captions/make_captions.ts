@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { askClaude } from "../llm/ask_claude.js";
-import { type CommandRunner, runCommand } from "../run_command.js";
+import { builtinToolkit } from "../providers/load_toolkit.js";
+import type { TextModel, Toolkit } from "../providers/types.js";
+import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
@@ -32,13 +33,13 @@ const readSpeechTranscript = async (transcriptPath: string): Promise<Transcript>
   return transcript;
 };
 
-const editBatch = async (batch: readonly Cue[], transcript: Transcript, run: CommandRunner): Promise<CaptionEdit> =>
-  parseCaptionReply(await askClaude(run, buildCaptionPrompt(batch, transcriptForBatch(transcript, batch))), batch);
+const editBatch = async (batch: readonly Cue[], transcript: Transcript, text: TextModel): Promise<CaptionEdit> =>
+  parseCaptionReply(await text.ask(buildCaptionPrompt(batch, transcriptForBatch(transcript, batch))), batch);
 
-const editCaptions = async (cues: readonly Cue[], transcript: Transcript, cuesPerBatch: number, run: CommandRunner): Promise<CaptionEdit> => {
+const editCaptions = async (cues: readonly Cue[], transcript: Transcript, cuesPerBatch: number, text: TextModel): Promise<CaptionEdit> => {
   const edits: CaptionEdit[] = [];
   for (const batch of splitIntoBatches(cues, cuesPerBatch)) {
-    edits.push(await editBatch(batch, transcript, run));
+    edits.push(await editBatch(batch, transcript, text));
   }
   return {
     cues: edits.flatMap((edit) => edit.cues),
@@ -66,17 +67,17 @@ export const makeCaptions = async (
   transcriptPath: string,
   paths: CaptionPaths,
   options: CaptionOptions = DEFAULT_CAPTION_OPTIONS,
-  run: CommandRunner = runCommand,
+  tools: Toolkit = builtinToolkit(),
 ): Promise<CaptionEdit> => {
   const transcript = await readSpeechTranscript(transcriptPath);
   const cues = buildCues(transcript);
   if (cues.length === 0) {
     throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
   }
-  const edit = await editCaptions(cues, transcript, options.cuesPerBatch, run);
+  const edit = await editCaptions(cues, transcript, options.cuesPerBatch, tools.text);
   const maxLineChars = DEFAULT_CUE_OPTIONS.maxLineChars;
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, maxLineChars));
-  await burnIn(inputPath, buildAss(edit.cues, edit.telops, options.style, maxLineChars), paths.videoPath, run);
+  await burnIn(inputPath, buildAss(edit.cues, edit.telops, options.style, maxLineChars), paths.videoPath, tools.run);
   return edit;
 };
