@@ -1,0 +1,30 @@
+{
+  "format": "jinglescript/1",
+  "tempo": 100,
+  "length": { "seconds": 7 },
+  "cues": { "end": { "beats": 8 } },
+  "tracks": [
+    {
+      "instrument": "ukulele",
+      "gain": -3,
+      "notes": [
+        { "at": 0, "chord": "F", "strum": "D-DU-UDU", "vel": 0.65 },
+        { "at": 4, "chord": "G7", "strum": "D-DU-UDU", "vel": 0.65 },
+        { "at": "end", "chord": "C", "strum": { "pattern": "down", "spread": 25 }, "vel": 0.85 }
+      ]
+    },
+    {
+      "instrument": "marimba",
+      "notes": [
+        { "at": 0, "pitch": "A5", "vel": 0.7 },
+        { "at": 1, "pitch": "G5", "vel": 0.7 },
+        { "at": 2, "pitch": "F5", "vel": 0.7 },
+        { "at": 3, "pitch": "A5", "vel": 0.7 },
+        { "at": 4, "pitch": "G5", "vel": 0.7 },
+        { "at": 5, "pitch": "B5", "vel": 0.7 },
+        { "at": 6, "pitch": "D6", "vel": 0.75 },
+        { "at": "end", "pitch": ["C5", "E5", "G5", "C6"], "vel": 0.9 }
+      ]
+    }
+  ]
+}

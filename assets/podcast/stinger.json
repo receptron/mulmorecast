@@ -1,0 +1,21 @@
+{
+  "format": "jinglescript/1",
+  "tempo": 120,
+  "length": { "seconds": 2 },
+  "cues": { "land": { "seconds": 0.5 } },
+  "tracks": [
+    {
+      "instrument": "page",
+      "gain": -6,
+      "reverb": false,
+      "notes": [{ "at": 0, "vel": 0.7 }]
+    },
+    {
+      "instrument": "vibraphone",
+      "notes": [
+        { "at": "land", "pitch": "G5", "vel": 0.6 },
+        { "at": "land+0.5", "pitch": ["C5", "E5", "C6"], "vel": 0.7 }
+      ]
+    }
+  ]
+}
