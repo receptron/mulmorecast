@@ -54,7 +54,16 @@ const HUMAN_CONFIG: Partial<Config> = {
 };
 
 // Human fetches its models by URL, and Node's fetch does not read file: URLs; the models ship inside the package.
-const withFileFetch = async <Result>(work: () => Promise<Result>): Promise<Result> => {
+// The override is global, so overlapping loads take turns: each one restores exactly what it replaced.
+let fetchOverrideQueue: Promise<unknown> = Promise.resolve();
+
+const withFileFetch = <Result>(work: () => Promise<Result>): Promise<Result> => {
+  const turn = fetchOverrideQueue.then(() => overrideFetchDuring(work));
+  fetchOverrideQueue = turn.catch(() => undefined);
+  return turn;
+};
+
+const overrideFetchDuring = async <Result>(work: () => Promise<Result>): Promise<Result> => {
   const networkFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);

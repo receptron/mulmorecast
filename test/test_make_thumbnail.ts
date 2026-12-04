@@ -100,3 +100,15 @@ describe("makeThumbnail before rendering", () => {
     await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "y.jpg"), undefined, run)).rejects.toThrow(/no catch line.*\(twice\)/);
   });
 });
+
+describe("face detector loading", () => {
+  it(
+    "leaves the global fetch as it was after overlapping loads",
+    async () => {
+      const original = globalThis.fetch;
+      await Promise.all([createFaceDetector(), createFaceDetector(), createFaceDetector()]);
+      expect(globalThis.fetch).toBe(original);
+    },
+    E2E_TIMEOUT_MS,
+  );
+});

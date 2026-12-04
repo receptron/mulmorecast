@@ -1,6 +1,6 @@
 // What a thumbnail needs from a face: that there is one, how much of the frame it fills,
 // how far it is turned from the camera, and whether an eye is shut.
-// A rectangle in fractions of the frame's width and height.
+// A rectangle in fractions of the frame's width and height (so equal fractions keep the frame's shape).
 export interface FrameBox {
   left: number;
   top: number;
