@@ -4,14 +4,14 @@
 
 Give it one recorded talk or interview and it makes:
 
-| Output    | What it becomes                                                                  |
-| --------- | -------------------------------------------------------------------------------- |
-| video     | the video, edited: silences, too-quiet parts, fillers and your own cuts removed  |
-| captions  | an SRT caption track, and a copy of the video with captions and telops burned in |
-| podcast   | audio only, with chapters, jingles and even loudness                             |
-| thumbnail | a thumbnail image: a good frame of the speaker with a catch line                 |
-| shorts    | vertical short clips of the moments that stand alone, with captions and a title  |
-| blog      | a blog post written from the transcript, with YouTube chapters                   |
+| Output    | What it becomes                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| video     | the video, edited: silences, too-quiet parts, fillers and your own cuts removed                |
+| captions  | an SRT caption track, and a copy of the video with captions, telops and topic labels burned in |
+| podcast   | audio only, with chapters, jingles and even loudness                                           |
+| thumbnail | a thumbnail image: a good frame of the speaker with a catch line                               |
+| shorts    | vertical short clips of the moments that stand alone, with captions and a title                |
+| blog      | a blog post written from the transcript, with YouTube chapters                                 |
 
 Transcription (local Whisper), cutting, face detection and rendering all run on your machine. Only the transcript goes to the text model (Claude Code by default); frames never leave the machine.
 

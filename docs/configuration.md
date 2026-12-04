@@ -47,7 +47,7 @@ Sizes, outlines and margins are in pixels of a 1920x1080 frame and scale with th
   "telopDuration_s": 4,
   "telopRenderer": "ass",
   "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" },
-  "topic": { "font": "Hiragino Sans", "size": 52, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 4, "bold": true, "margin": 36 },
+  "topic": { "font": "Hiragino Sans", "size": 72, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 36 },
   "showTopics": true
 }
 ```
@@ -59,10 +59,10 @@ The block above is the full default. `captions --translate` takes the same file 
 | Field          | Default (caption / telop / topic) | Meaning                                                                                                         |
 | -------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `font`         | `Hiragino Sans`                   | font family; may not contain a comma, a line break or `" ' < > \ ; { }`                                         |
-| `size`         | `160` / `92` / `52`               | font size; at `160` a full caption line spans about nine tenths of the frame width, so captions read on a phone |
+| `size`         | `160` / `92` / `72`               | font size; at `160` a full caption line spans about nine tenths of the frame width, so captions read on a phone |
 | `color`        | `#FFFFFF` / `#FFE600` / `#FFFFFF` | text colour; for captions, the guest's colour                                                                   |
 | `outlineColor` | `#000000` / `#1A1A1A` / `#000000` | outline colour                                                                                                  |
-| `outline`      | `5` / `7` / `4`                   | outline width                                                                                                   |
+| `outline`      | `5` / `7` / `5`                   | outline width                                                                                                   |
 | `bold`         | `true` / `true` / `true`          | bold text                                                                                                       |
 | `margin`       | `50` / `110` / `36`               | distance from the frame edge: bottom for captions, top for telops and the topic label                           |
 

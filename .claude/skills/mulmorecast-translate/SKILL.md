@@ -17,7 +17,7 @@ description: Make a translated caption track (SRT) and captioned video in anothe
 node lib/cli.js captions out/talk.edited.mp4 out --translate en [--style style.json]
 ```
 
-Only the caption and telop text goes to the text model, in batches.
+Only the caption, telop and topic-label text goes to the text model, in batches.
 
 ## Explaining the result
 

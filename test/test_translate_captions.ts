@@ -231,6 +231,46 @@ describe("translateCaptions", () => {
     expect(translated.telops).toEqual([{ start_s: 3, text: "Below shiitake" }]);
   });
 
+  it("asks again for a missing topic label together with missing captions and telops, and keeps each in its place", async () => {
+    const prompts: string[] = [];
+    const withTopics = {
+      ...DATA,
+      topics: [
+        { start_s: 0, text: "市場の話" },
+        { start_s: 6, text: "しいたけの話" },
+      ],
+    };
+    const text = scripted(
+      [
+        reply(
+          [
+            [1, "Hello"],
+            [3, "Smaller than shiitake"],
+          ],
+          [[1, "The market"]],
+        ),
+        reply(
+          [[1, "The software market is small"]],
+          [
+            [1, "About shiitake"],
+            [2, "Below shiitake"],
+          ],
+        ),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions(withTopics, "en", text);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("[1] 0:06 しいたけの話\n[2] 0:03 しいたけ以下");
+    expect(prompts[1]).not.toContain("市場の話");
+    expect(translated.topics).toEqual([
+      { start_s: 0, text: "The market" },
+      { start_s: 6, text: "About shiitake" },
+    ]);
+    expect(translated.telops).toEqual([{ start_s: 3, text: "Below shiitake" }]);
+    expect(translated.cues.map((entry) => entry.text)).toEqual(["Hello", "The software market is small", "Smaller than shiitake"]);
+  });
+
   it("stops when a line is still missing after asking twice", async () => {
     const text = scripted([reply([[1, "Hello"]]), reply([])], []);
     await expect(translateCaptions(DATA, "en", text)).rejects.toThrow("no usable en translation for the lines at 0:03, 0:06, 0:03 (asked twice)");

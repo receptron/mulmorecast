@@ -47,7 +47,7 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
   "telopDuration_s": 4,
   "telopRenderer": "ass",
   "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" },
-  "topic": { "font": "Hiragino Sans", "size": 52, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 4, "bold": true, "margin": 36 },
+  "topic": { "font": "Hiragino Sans", "size": 72, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 36 },
   "showTopics": true
 }
 ```
@@ -59,10 +59,10 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 | 項目           | 既定値（caption / telop / topic） | 意味                                                                                             |
 | -------------- | --------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `font`         | `Hiragino Sans`                   | フォント名。カンマ、改行、`" ' < > \ ; { }` は使えません                                         |
-| `size`         | `160` / `92` / `52`               | 文字の大きさ。`160` だと字幕の一行いっぱいが画面の幅の九割ほどになり、スマートフォンでも読めます |
+| `size`         | `160` / `92` / `72`               | 文字の大きさ。`160` だと字幕の一行いっぱいが画面の幅の九割ほどになり、スマートフォンでも読めます |
 | `color`        | `#FFFFFF` / `#FFE600` / `#FFFFFF` | 文字の色。字幕ではゲストの色                                                                     |
 | `outlineColor` | `#000000` / `#1A1A1A` / `#000000` | 縁取りの色                                                                                       |
-| `outline`      | `5` / `7` / `4`                   | 縁取りの太さ                                                                                     |
+| `outline`      | `5` / `7` / `5`                   | 縁取りの太さ                                                                                     |
 | `bold`         | `true` / `true` / `true`          | 太字にするか                                                                                     |
 | `margin`       | `50` / `110` / `36`               | 画面の端からの距離。字幕は下端から、テロップと話題ラベルは上端から                               |
 

@@ -67,7 +67,7 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
     emphasisColor: "#FFE600",
     emphasisScale_pct: 120,
   },
-  topic: { font: "Hiragino Sans", size: 52, color: "#FFFFFF", outlineColor: "#000000", outline: 4, bold: true, margin: 36 },
+  topic: { font: "Hiragino Sans", size: 72, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 36 },
   showTopics: true,
 };
 
