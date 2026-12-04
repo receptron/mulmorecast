@@ -34,9 +34,9 @@ describe("buildAss", () => {
 
   it("declares a 1080p canvas and the caption, speaker and telop styles with ASS colours", () => {
     expect(ass).toContain("PlayResX: 1920\nPlayResY: 1080");
-    expect(ass).toContain("Style: Caption,Hiragino Sans,76,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,40,40,50,1");
-    expect(ass).toContain("Style: Caption-host,Hiragino Sans,76,&H00FFD88F,&H00FFD88F,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,40,40,50,1");
-    expect(ass).toContain("Style: Caption-other,Hiragino Sans,76,&H00A0F5B9,&H00A0F5B9,&H00000000,");
+    expect(ass).toContain("Style: Caption,Hiragino Sans,160,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,40,40,50,1");
+    expect(ass).toContain("Style: Caption-host,Hiragino Sans,160,&H00FFD88F,&H00FFD88F,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,40,40,50,1");
+    expect(ass).toContain("Style: Caption-other,Hiragino Sans,160,&H00A0F5B9,&H00A0F5B9,&H00000000,");
     expect(ass).not.toContain("Caption-guest");
     expect(ass).toContain("Style: Telop,Hiragino Sans,92,&H0000E6FF,&H0000E6FF,&H001A1A1A,&H80000000,-1,0,0,0,100,100,0,0,1,7,0,8,40,40,60,1");
   });
@@ -62,9 +62,9 @@ describe("buildAss", () => {
   it("follows caption.color for the guest and the speaker colours for the others", () => {
     const style = parseCaptionStyle(JSON.stringify({ caption: { color: "#00FF00" }, speakerColors: { host: "#FF0000" } }));
     const coloured = buildAss([], [], style, 16);
-    expect(coloured).toContain("Style: Caption,Hiragino Sans,76,&H0000FF00,");
-    expect(coloured).toContain("Style: Caption-host,Hiragino Sans,76,&H000000FF,");
-    expect(coloured).toContain("Style: Caption-other,Hiragino Sans,76,&H00A0F5B9,");
+    expect(coloured).toContain("Style: Caption,Hiragino Sans,160,&H0000FF00,");
+    expect(coloured).toContain("Style: Caption-host,Hiragino Sans,160,&H000000FF,");
+    expect(coloured).toContain("Style: Caption-other,Hiragino Sans,160,&H00A0F5B9,");
   });
 
   it("writes captions with h:mm:ss.cc times and \\N line breaks", () => {

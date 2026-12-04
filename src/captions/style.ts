@@ -48,8 +48,10 @@ export interface CaptionStyle {
   shorts: ShortsStyle;
 }
 
+// At caption.size 160 a full caption line (16 Japanese characters) spans about nine tenths of the 1920-wide frame,
+// so captions stay readable on a phone.
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
-  caption: { font: "Hiragino Sans", size: 76, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50 },
+  caption: { font: "Hiragino Sans", size: 160, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50 },
   speakerColors: { host: "#8FD8FF", other: "#B9F5A0" },
   telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 60 },
   telopDuration_s: 4,

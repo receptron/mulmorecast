@@ -77,6 +77,28 @@ describe("breakLines", () => {
     expect(breakLines(text, maxLineChars)).toEqual(expected);
   });
 
+  it.each([
+    ["新しいWindows 95の発売日が決まった", ["新しいWindows 95の", "発売日が決まった"]],
+    ["その頃にはMacintoshがもう出ていました", ["その頃にはMacintoshが", "もう出ていました"]],
+    ["全部を一晩で書き換えることになった", ["全部を一晩で", "書き換えることになった"]],
+    ["そういう考え方の人が多かったですね", ["そういう考え方の", "人が多かったですね"]],
+    ["それでWindows 3.1が大ヒットしました", ["それでWindows 3.1が", "大ヒットしました"]],
+    ["最終的にWindows98だったと思います", ["最終的にWindows98", "だったと思います"]],
+  ])("keeps names with their numbers, Latin words and compounds whole: %j", (text, expected) => {
+    expect(breakLines(text, 16)).toEqual(expected);
+  });
+
+  it.each([
+    ["😀".repeat(17), 8, ["😀😀😀😀😀😀", "😀😀😀😀😀", "😀😀😀😀😀😀"]],
+    ["12345678901234567890", 8, ["12345678", "90123456", "7890"]],
+    ["その Windows Mobileが出た", 8, ["その", "Windows", "Mobileが", "出た"]],
+    ["あ12345", 4, ["あ", "1234", "5"]],
+  ])("takes a later line rather than split a word, and cuts only what has no break: %j at %d", (text, maxLineChars, expected) => {
+    const lines = breakLines(text, maxLineChars);
+    expect(lines).toEqual(expected);
+    expect(lines.every((line) => Array.from(line).length <= maxLineChars)).toBe(true);
+  });
+
   it("never starts a line with a small kana or a long-vowel mark", () => {
     expect(breakLines("あいうえおかきくけーこさしすせそたちつ", 10).every((line) => !line.startsWith("ー"))).toBe(true);
     expect(breakLines("あいうえおかきくけっこさしすせそたちつ", 10).every((line) => !line.startsWith("っ"))).toBe(true);
@@ -94,9 +116,15 @@ describe("breakLines", () => {
       const maxLineChars = 6 + (index % 11);
       const lines = breakLines(text, maxLineChars);
       expect(lines.every((line) => Array.from(line).length <= maxLineChars)).toBe(true);
-      expect(lines.length).toBeLessThanOrEqual(Math.max(1, Math.ceil(Array.from(text.trim()).length / maxLineChars)));
       expect(lines.join("").replaceAll(" ", "")).toBe(text.trim().replaceAll(" ", ""));
     });
+    // Without Latin words or numbers every window has an allowed break, so no line is added beyond the fewest.
+    texts
+      .filter((text) => !/[A-Za-z0-9]/u.test(text))
+      .forEach((text, index) => {
+        const maxLineChars = 6 + (index % 11);
+        expect(breakLines(text, maxLineChars).length).toBeLessThanOrEqual(Math.max(1, Math.ceil(Array.from(text.trim()).length / maxLineChars)));
+      });
   });
 
   it("never makes a line longer than the maximum and loses no character", () => {

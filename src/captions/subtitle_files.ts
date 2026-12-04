@@ -22,7 +22,7 @@ export const buildSrt = (cues: readonly Cue[], maxLineChars: number): string =>
     .map((cue, index) => [String(index + 1), `${srtTime(cue.start_s)} --> ${srtTime(cue.end_s)}`, ...breakLines(cue.text, maxLineChars), ""].join("\n"))
     .join("\n");
 
-const CAPTION_WIDTH = 1920;
+export const CAPTION_WIDTH = 1920;
 const CAPTION_HEIGHT = 1080;
 
 const CAPTION_STYLE_NAME = "Caption";

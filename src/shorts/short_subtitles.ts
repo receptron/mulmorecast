@@ -1,9 +1,9 @@
-import { ALIGN_TOP_CENTRE, ASS_LINE_BREAK, assColor, buildAssDocument, dialogue, escapeAss, rawDialogue } from "../captions/ass.js";
+import { ALIGN_TOP_CENTRE, ASS_LINE_BREAK, ASS_SIDE_MARGIN, assColor, buildAssDocument, dialogue, escapeAss, rawDialogue } from "../captions/ass.js";
 import type { CaptionsData } from "../captions/captions_file.js";
-import type { Cue } from "../captions/cues.js";
+import { type Cue, DEFAULT_CUE_OPTIONS } from "../captions/cues.js";
 import { breakLines } from "../captions/line_breaks.js";
 import type { CaptionStyle } from "../captions/style.js";
-import { captionAssStyles, speakerStyleName, type Telop } from "../captions/subtitle_files.js";
+import { CAPTION_WIDTH, captionAssStyles, speakerStyleName, type Telop } from "../captions/subtitle_files.js";
 import type { ShortClip } from "./clip_plan.js";
 import { type EmphasisTags, emphasise } from "./emphasis.js";
 
@@ -59,8 +59,16 @@ export const telopsInClip = (telops: readonly Telop[], clip: ShortClip, style: C
     return end_s > start_s ? [{ start_s, end_s, text: telop.text }] : [];
   });
 
+const widthPerCharacter = (frameWidth: number, lineChars: number): number => (frameWidth - 2 * ASS_SIDE_MARGIN) / lineChars;
+
+// A caption line fills the narrow frame as much as a full line fills the wide one, at the same proportion of the style's size.
+export const shortCaptionSize = (style: CaptionStyle, layout: ShortLayout): number =>
+  Math.round(
+    (style.caption.size * widthPerCharacter(SHORT_WIDTH, layout.captionLineChars)) / widthPerCharacter(CAPTION_WIDTH, DEFAULT_CUE_OPTIONS.maxLineChars),
+  );
+
 const shortStyles = (style: CaptionStyle, layout: ShortLayout): ReturnType<typeof captionAssStyles> => [
-  ...captionAssStyles({ ...style, caption: { ...style.caption, margin: layout.captionMargin } }),
+  ...captionAssStyles({ ...style, caption: { ...style.caption, size: shortCaptionSize(style, layout), margin: layout.captionMargin } }),
   { name: "Title", style: { ...style.telop, margin: layout.titleMargin }, alignment: ALIGN_TOP_CENTRE },
   { name: "Hook", style: style.shorts.hook, alignment: ALIGN_TOP_CENTRE },
   { name: "ShortTelop", style: { ...style.telop, margin: style.shorts.hook.margin }, alignment: ALIGN_TOP_CENTRE },
