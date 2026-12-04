@@ -97,9 +97,13 @@ const requireRanges = (ranges: readonly FrameRange[]): void => {
   }
 };
 
+// The rendered audio (input 1) is padded with silence so the video always ends first and -shortest cuts there:
+// at 30000/1001 the kept samples end a fraction of a sample before the last frame, which would otherwise lose it.
+// The pad is finite, so a render without -shortest still ends.
+const AUDIO_TAIL_PAD_S = 1;
 export const buildVideoFilterScript = (ranges: readonly FrameRange[]): string => {
   requireRanges(ranges);
-  return `[0:v:0]select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v]`;
+  return `[0:v:0]select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=pad_dur=${String(AUDIO_TAIL_PAD_S)}[a]`;
 };
 
 // The audio is rendered in a pass of its own: in the video's graph, thousands of join filters stall a long render.

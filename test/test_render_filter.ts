@@ -38,7 +38,7 @@ describe("buildAlignedAudioFilters", () => {
 
 describe("buildVideoFilterScript", () => {
   it("selects the kept frames and renumbers them", () => {
-    expect(buildVideoFilterScript([{ first: 25, last: 49 }])).toBe("[0:v:0]select='between(n,25,49)',setpts=N/FRAME_RATE/TB[v]");
+    expect(buildVideoFilterScript([{ first: 25, last: 49 }])).toBe("[0:v:0]select='between(n,25,49)',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=pad_dur=1[a]");
   });
 
   it("refuses to build a graph that keeps nothing", () => {

@@ -246,6 +246,24 @@ const countSteps = (samples: Int16Array, sampleRate_hz: number): number => {
   );
 };
 
+describe.skipIf(!ffmpegReady)("a non-integer frame rate (needs ffmpeg 7+)", () => {
+  it(
+    "keeps every planned frame and ends the audio with the video at 30000/1001",
+    async () => {
+      const inputPath = path.join(workDir, "ntsc.mp4");
+      const outputPath = path.join(workDir, "ntsc.out.mp4");
+      await encode(["testsrc2=s=160x90:r=30000/1001:d=4", "aevalsrc=if(between(t\\,1.5\\,2.5)\\,0.001\\,0.3)*sin(2*PI*440*t):s=48000:d=4"], inputPath);
+      const result = await editVideo(inputPath, outputPath);
+      const frame_s = 1001 / 30000;
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(result.frameRanges.length).toBeGreaterThan(1);
+      expect(Math.abs(video_s - keptFrameCount(result) * frame_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
 describe.skipIf(!ffmpegReady)("joins in the rendered audio (needs ffmpeg 7+)", () => {
   it(
     "leaves no step in a steady tone cut at frames where its phase does not line up",
