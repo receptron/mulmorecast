@@ -11,7 +11,8 @@ export interface CutOptions {
   marginDb: number;
   minCut_s: number;
   minSpeech_s: number;
-  padding_s: number;
+  speechLeadIn_s: number;
+  speechTail_s: number;
 }
 
 export interface CutPlan {
@@ -27,10 +28,11 @@ interface Run extends TimeRange {
 export const DEFAULT_CUT_OPTIONS: CutOptions = {
   window_s: 0.05,
   speechPercentile: 0.9,
-  marginDb: 20,
+  marginDb: 25,
   minCut_s: 0.4,
   minSpeech_s: 0.15,
-  padding_s: 0.1,
+  speechLeadIn_s: 0.1,
+  speechTail_s: 0.3,
 };
 
 const percentile = (sortedValues: readonly number[], fraction: number): number | undefined =>
@@ -70,15 +72,15 @@ const toRuns = (windows: readonly LoudnessWindow[], thresholdDb: number, duratio
 const silenceShortBursts = (runs: readonly Run[], minSpeech_s: number): Run[] =>
   mergeRuns(runs.map((run) => ({ ...run, loud: run.loud && run.end_s - run.start_s >= minSpeech_s })));
 
-const toCut = (run: TimeRange, duration_s: number, padding_s: number): TimeRange => ({
-  start_s: run.start_s > 0 ? run.start_s + padding_s : 0,
-  end_s: run.end_s < duration_s ? run.end_s - padding_s : duration_s,
+const toCut = (run: TimeRange, duration_s: number, options: CutOptions): TimeRange => ({
+  start_s: run.start_s > 0 ? run.start_s + options.speechTail_s : 0,
+  end_s: run.end_s < duration_s ? run.end_s - options.speechLeadIn_s : duration_s,
 });
 
 const findCuts = (runs: readonly Run[], duration_s: number, options: CutOptions): TimeRange[] =>
   runs
     .filter((run) => !run.loud && run.end_s - run.start_s >= options.minCut_s)
-    .map((run) => toCut(run, duration_s, options.padding_s))
+    .map((run) => toCut(run, duration_s, options))
     .filter((cut) => cut.end_s > cut.start_s);
 
 const complement = (cuts: readonly TimeRange[], duration_s: number): TimeRange[] => {

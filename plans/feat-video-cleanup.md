@@ -11,12 +11,14 @@
    - loud runs too short to be speech (clicks) count as quiet
    - quiet runs shorter than the minimum cut stay, so natural pauses survive
    - each cut is shrunk by a padding on sides that touch speech, so word edges are not clipped
-3. **Render**: one ffmpeg pass with `select` / `aselect` over the kept ranges, then `loudnorm` (I=-14, TP=-1.5, LRA=11) and resampling back to 48 kHz.
+3. **Render**: kept ranges are rounded to video frame numbers. Audio is cut into frames exactly one video frame long (resampled to a rate where that is a whole number of samples), and both streams are selected by the same frame numbers with `select` / `aselect`. Then `loudnorm` (I=-14, TP=-1.5, LRA=11) and resampling back to 48 kHz.
 
 ## Decisions
 
 - Volume only (user's choice). Mumbled speech at normal volume is not detected.
 - `select`/`aselect` + `setpts=N/FRAME_RATE/TB` streams in one pass; `trim`+`concat` would buffer every segment branch. Trade-off: timestamps are rebuilt assuming constant frame rate.
+- Selection is by frame number, not time. Selecting by time let each stream round every cut to its own frame size (video frames and AAC frames differ), and over a long recording with many cuts the error added up to visible lip-sync drift. With one audio frame per video frame and identical frame numbers, both streams lose exactly the same duration at every cut.
+- Padding is asymmetric (`speechLeadIn_s` / `speechTail_s`): Japanese sentence endings trail off quietly, so the tail after speech needs more room than the lead-in before it.
 - The filter graph goes through a script file (`-/filter_complex`), because hundreds of ranges overflow a command line on Windows.
 - The ffmpeg-output parser, the cut planner and the filter builder are pure and unit tested. The ffmpeg runner is thin.
 

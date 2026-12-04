@@ -20,8 +20,10 @@ const expectRanges = (actual: readonly TimeRange[], expected: readonly [number, 
   expect(actual.map((range) => [roundTime(range.start_s), roundTime(range.end_s)])).toEqual(expected);
 };
 
-const planFor = (sections: readonly (readonly [number, number])[], options = DEFAULT_CUT_OPTIONS) =>
-  planCuts(buildWindows(sections), durationOf(sections), options);
+// Fixed values, so these cases pin the algorithm rather than whatever the defaults are tuned to.
+const OPTIONS = { ...DEFAULT_CUT_OPTIONS, marginDb: 20, speechLeadIn_s: 0.1, speechTail_s: 0.1 };
+
+const planFor = (sections: readonly (readonly [number, number])[], options = OPTIONS) => planCuts(buildWindows(sections), durationOf(sections), options);
 
 describe("planCuts: what gets cut", () => {
   it("keeps a video that is speech throughout", () => {
@@ -40,6 +42,18 @@ describe("planCuts: what gets cut", () => {
         [2.9, 5],
       ],
     );
+  });
+
+  it("keeps a longer tail after speech than lead-in before it", () => {
+    const sections = [
+      [2, SPEECH_DB],
+      [1, SILENT],
+      [2, SPEECH_DB],
+    ] as const;
+    expectRanges(planFor(sections, { ...OPTIONS, speechTail_s: 0.3 }).keep, [
+      [0, 2.3],
+      [2.9, 5],
+    ]);
   });
 
   it("keeps a pause shorter than the minimum cut", () => {
@@ -95,7 +109,7 @@ describe("planCuts: what gets cut", () => {
       [1, SPEECH_DB - 25],
       [2, SPEECH_DB],
     ] as const;
-    expectRanges(planFor(sections, { ...DEFAULT_CUT_OPTIONS, marginDb: 30 }).keep, [[0, 5]]);
+    expectRanges(planFor(sections, { ...OPTIONS, marginDb: 30 }).keep, [[0, 5]]);
   });
 
   it("treats a click shorter than a syllable as silence", () => {
@@ -122,7 +136,7 @@ describe("planCuts: speech level", () => {
       [1.5, SPEECH_DB],
     ]);
     expect(plan.speechLevelDb).toBe(SPEECH_DB);
-    expect(plan.thresholdDb).toBe(SPEECH_DB - DEFAULT_CUT_OPTIONS.marginDb);
+    expect(plan.thresholdDb).toBe(SPEECH_DB - OPTIONS.marginDb);
   });
 
   it("keeps nothing when every window is silent", () => {
@@ -132,11 +146,11 @@ describe("planCuts: speech level", () => {
   });
 
   it("keeps nothing when there are no windows", () => {
-    expect(planCuts([], 3).keep).toEqual([]);
+    expect(planCuts([], 3, OPTIONS).keep).toEqual([]);
   });
 
   it("clamps the last window to the duration", () => {
-    expectRanges(planCuts([{ start_s: 0, rmsDb: SPEECH_DB }], 0.02).keep, [[0, 0.02]]);
+    expectRanges(planCuts([{ start_s: 0, rmsDb: SPEECH_DB }], 0.02, OPTIONS).keep, [[0, 0.02]]);
   });
 });
 
