@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { buildThumbnailPrompt, parseThumbnailReply } from "../src/thumbnail/thumbnail_prompt.js";
+
+describe("buildThumbnailPrompt", () => {
+  it("asks for JSON and includes the timed transcript", () => {
+    const prompt = buildThumbnailPrompt({ language: "ja", segments: [{ start_s: 62, end_s: 64, text: "本題です", words: [] }] });
+    expect(prompt).toContain('"catch"');
+    expect(prompt).toContain("[1:02] 本題です");
+  });
+});
+
+describe("parseThumbnailReply", () => {
+  it("reads the catch line and up to three moments, skipping unreadable ones", () => {
+    expect(parseThumbnailReply('はい。{"catch": " 仕様書は 無駄 ", "moments": ["1:02", "x", 3, "2:00", "3:00", "4:00"]}')).toEqual({
+      catchLine: "仕様書は 無駄",
+      moments_s: [62, 120, 180],
+    });
+  });
+
+  it("allows a reply without moments", () => {
+    expect(parseThumbnailReply('{"catch": "一言"}').moments_s).toEqual([]);
+  });
+
+  it.each(["", "ごめんなさい", '{"catch": ""}', '{"catch": "   "}', `{"catch": "${"あ".repeat(17)}"}`, '{"catch": 3}'])(
+    "rejects an unusable reply: %j",
+    (reply) => {
+      expect(() => parseThumbnailReply(reply)).toThrow(/no catch line/);
+    },
+  );
+});

@@ -9,7 +9,8 @@ const WORD_COST = 5;
 const HARD_COST = 12;
 
 const HIRAGANA = /^\p{Script=Hiragana}$/u;
-const PHRASE_START = /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Latin}\p{Nd}]$/u;
+// A digit after hiragana usually continues a quantity (3分の1), so it does not start a phrase.
+const PHRASE_START = /^[\p{Script=Han}\p{Script=Katakana}\p{Script=Latin}]$/u;
 // Characters that cannot start a line in Japanese typesetting.
 const NO_LINE_START = /^[ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ、。！？」』）]$/u;
 

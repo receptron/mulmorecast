@@ -3,9 +3,20 @@ import { readFile, writeFile } from "node:fs/promises";
 import { writeBlog } from "./blog/write_blog.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "./captions/make_captions.js";
 import { type CaptionStyle, parseCaptionStyle } from "./captions/style.js";
-import { type BlogCommand, type CaptionsCommand, type Command, parseCli, type PodcastCommand, type TranscribeCommand, type VideoCommand } from "./cli_args.js";
+import {
+  type BlogCommand,
+  type CaptionsCommand,
+  type Command,
+  type ThumbnailCommand,
+  parseCli,
+  type PodcastCommand,
+  type TranscribeCommand,
+  type VideoCommand,
+} from "./cli_args.js";
 import { buildOutputPaths } from "./outputs.js";
 import { makePodcast } from "./podcast/make_podcast.js";
+import { makeThumbnail } from "./thumbnail/make_thumbnail.js";
+import { DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle, type ThumbnailStyle } from "./thumbnail/thumbnail_style.js";
 import { remapTranscript } from "./transcript/remap.js";
 import { formatTimestamp } from "./transcript/timestamps.js";
 import { transcribe } from "./transcript/transcribe.js";
@@ -77,12 +88,12 @@ const runPodcast = async (command: PodcastCommand): Promise<void> => {
   console.log(outputPaths.podcast);
 };
 
-const readCaptionStyle = async (stylePath: string | undefined): Promise<CaptionStyle> => {
+const readStyle = async <Style>(stylePath: string | undefined, fallback: Style, parse: (jsonText: string) => Style): Promise<Style> => {
   if (stylePath === undefined) {
-    return DEFAULT_CAPTION_OPTIONS.style;
+    return fallback;
   }
   try {
-    return parseCaptionStyle(await readFile(stylePath, "utf8"));
+    return parse(await readFile(stylePath, "utf8"));
   } catch (error) {
     throw new Error(`cannot use the style in ${stylePath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
@@ -90,12 +101,21 @@ const readCaptionStyle = async (stylePath: string | undefined): Promise<CaptionS
 
 const runCaptions = async (command: CaptionsCommand): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
-  const style = await readCaptionStyle(command.stylePath);
+  const style: CaptionStyle = await readStyle(command.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
   const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo };
   const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style });
   console.log(`${String(edit.cues.length)} captions (${String(edit.unchanged)} kept as transcribed), ${String(edit.telops.length)} telops`);
   console.log(outputPaths.captions);
   console.log(outputPaths.captionedVideo);
+};
+
+const runThumbnail = async (command: ThumbnailCommand): Promise<void> => {
+  const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
+  const style: ThumbnailStyle = await readStyle(command.stylePath, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle);
+  const result = await makeThumbnail(command.inputPath, outputPaths.transcript, outputPaths.thumbnail, style);
+  const face = result.faceFound ? "" : ", no face found in any candidate";
+  console.log(`"${result.catchLine}" on the frame at ${formatTimestamp(result.time_s)} (best of ${String(result.candidateCount)}${face})`);
+  console.log(outputPaths.thumbnail);
 };
 
 const runCommand = (command: Command): Promise<void> => {
@@ -110,6 +130,8 @@ const runCommand = (command: Command): Promise<void> => {
       return runPodcast(command);
     case "captions":
       return runCaptions(command);
+    case "thumbnail":
+      return runThumbnail(command);
   }
 };
 

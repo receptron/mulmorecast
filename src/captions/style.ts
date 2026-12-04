@@ -44,7 +44,7 @@ const readColor = (value: unknown, fallback: string, name: string): string => {
   return color;
 };
 
-const readNumber = (value: unknown, fallback: number, name: string): number => {
+export const readNumber = (value: unknown, fallback: number, name: string): number => {
   if (value === undefined) {
     return fallback;
   }
@@ -64,7 +64,7 @@ const readBoolean = (value: unknown, fallback: boolean, name: string): boolean =
   return value;
 };
 
-const readTextStyle = (value: unknown, fallback: TextStyle, name: string): TextStyle => {
+export const readTextStyle = (value: unknown, fallback: TextStyle, name: string): TextStyle => {
   if (value === undefined) {
     return fallback;
   }

@@ -10,7 +10,7 @@ const OUTPUT_SUFFIXES: OutputPaths = {
   video: ".edited.mp4",
   transcript: ".transcript.json",
   podcast: ".podcast.mp3",
-  thumbnail: ".thumbnail.png",
+  thumbnail: ".thumbnail.jpg",
   blog: ".blog.md",
   captions: ".srt",
   captionedVideo: ".captioned.mp4",

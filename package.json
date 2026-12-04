@@ -44,6 +44,10 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@tensorflow/tfjs-converter": "^4.22.0",
+    "@tensorflow/tfjs-core": "^4.22.0",
+    "@vladmandic/human": "^3.3.6",
     "chaffjs": "^0.54.0",
     "jinglescript": "^1.5.1"
   }
