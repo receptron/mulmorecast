@@ -20,12 +20,13 @@ export interface RenderTimeline {
 }
 
 // Puts the first audio sample on the first video frame (padding or trimming the head, since streams can
-// start at different times), pads a short audio track with silence to the video's length, and restarts
-// the clock at zero, so audio time t is video time t for both the loudness analysis and the render.
+// start at different times), pads a short audio track with silence to the video's length or trims a long
+// one, and restarts the clock at zero, so audio time t is video time t for analysis, transcription and render.
 export const buildAlignedAudioFilters = (sampleRate_hz: number, timeline: RenderTimeline): string[] => [
   `aresample=${sampleRate_hz}:async=1:first_pts=${Math.round(timeline.videoStart_s * sampleRate_hz)}`,
   `apad=whole_dur=${timeline.videoDuration_s}`,
   "asetpts=N/SR/TB",
+  `atrim=duration=${timeline.videoDuration_s}`,
 ];
 
 // Aligned audio is cut into frames one video frame long (the last one padded), so audio frame n and video

@@ -2,14 +2,21 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type CommandRunner, runCommand } from "../run_command.js";
+import { buildProbeArgs } from "../video/ffmpeg_args.js";
+import { parseProbe, toRenderTimeline } from "../video/probe.js";
 import { parseWhisperJson, type Transcript } from "./transcript.js";
 import { buildExtractAudioArgs, buildWhisperArgs, DEFAULT_WHISPER_OPTIONS, type WhisperOptions } from "./whisper_args.js";
 
 const AUDIO_FILE_NAME = "audio.wav";
 
 const runWhisper = async (inputPath: string, workDir: string, options: WhisperOptions, run: CommandRunner): Promise<Transcript> => {
+  const probe = parseProbe(await run("ffprobe", buildProbeArgs(inputPath)));
+  if (!probe.hasAudio) {
+    throw new Error(`no audio track in ${inputPath}: nothing to transcribe`);
+  }
+  const timeline = toRenderTimeline(probe);
   const wavPath = path.join(workDir, AUDIO_FILE_NAME);
-  await run("ffmpeg", buildExtractAudioArgs(inputPath, wavPath));
+  await run("ffmpeg", buildExtractAudioArgs(inputPath, wavPath, timeline));
   await run("whisper", buildWhisperArgs(wavPath, workDir, options));
   const jsonPath = path.join(workDir, `${path.parse(AUDIO_FILE_NAME).name}.json`);
   try {
