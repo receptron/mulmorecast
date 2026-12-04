@@ -340,7 +340,7 @@ describe("makeCaptions topic labels", () => {
 
   it("reads back the path buildBurnArgs quoted, on either path style", () => {
     expect(unquoteFilterPath(quoteFilterPath("C:\\Users\\RUNNER~1\\Temp\\x\\captions.ass", "windows"))).toBe("C:/Users/RUNNER~1/Temp/x/captions.ass");
-    expect(unquoteFilterPath(quoteFilterPath("/tmp/it's: odd\\dir/c.ass", "posix"))).toBe("/tmp/it's: odd\\dir/c.ass");
+    expect(unquoteFilterPath(quoteFilterPath("/work/it's: odd\\dir/c.ass", "posix"))).toBe("/work/it's: odd\\dir/c.ass");
   });
 
   const captionWithTopics = async (name: string, topicReply: string, style = DEFAULT_CAPTION_OPTIONS.style) => {
