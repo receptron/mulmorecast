@@ -15,7 +15,7 @@ describe("buildTelopPage", () => {
     const page = buildTelopPage("しいたけより小さい", DEFAULT_CAPTION_STYLE, FULL_HD);
     expect(page).toContain('<span class="text">しいたけより小さい</span>');
     expect(page).toContain("font-size:92px");
-    expect(page).toContain("top:60px");
+    expect(page).toContain("top:110px");
     expect(page).toContain(DEFAULT_CAPTION_STYLE.htmlTelop.band);
     expect(page).toContain("color:#FFE600");
     expect(page).toContain("background:transparent");

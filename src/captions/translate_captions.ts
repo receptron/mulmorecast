@@ -9,6 +9,7 @@ import { burnIn, type CaptionPaths } from "./make_captions.js";
 import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
 import type { CaptionStyle } from "./style.js";
 import { buildSrt, type Telop } from "./subtitle_files.js";
+import type { TopicLabel } from "./topic_labels.js";
 import { buildTranslatePrompt, parseTranslateReply } from "./translate_prompt.js";
 
 // Translations run longer than the Japanese they replace, so batches are smaller than for wording.
@@ -76,18 +77,18 @@ const translateBatch = async (batch: Batch, language: string, text: TextModel): 
   };
 };
 
-export const translateCaptions = async (
-  data: CaptionsData,
-  language: string,
-  text: TextModel,
-  cuesPerBatch = DEFAULT_TRANSLATE_BATCH,
-): Promise<CaptionsData> => {
+// The topic labels ride with the first batch as extra telops, so they are translated with the opening in view.
+const translateTopicsWithFirst = async (batches: readonly Batch[], topics: readonly TopicLabel[], language: string, text: TextModel): Promise<CaptionsData> => {
   const translated: Batch[] = [];
-  for (const batch of splitForTranslation(data, cuesPerBatch)) {
-    translated.push(await translateBatch(batch, language, text));
+  for (const [index, batch] of batches.entries()) {
+    translated.push(await translateBatch(index === 0 ? { ...batch, telops: [...topics, ...batch.telops] } : batch, language, text));
   }
-  return { cues: translated.flatMap((batch) => batch.cues), telops: translated.flatMap((batch) => batch.telops) };
+  const telops = translated.flatMap((batch) => batch.telops);
+  return { cues: translated.flatMap((batch) => batch.cues), telops: telops.slice(topics.length), topics: telops.slice(0, topics.length) };
 };
+
+export const translateCaptions = async (data: CaptionsData, language: string, text: TextModel, cuesPerBatch = DEFAULT_TRANSLATE_BATCH): Promise<CaptionsData> =>
+  translateTopicsWithFirst(splitForTranslation(data, cuesPerBatch), data.topics, language, text);
 
 export interface TranslationJob {
   inputPath: string;
@@ -111,10 +112,6 @@ export const makeTranslatedCaptions = async (
   await mkdir(path.dirname(job.paths.srtPath), { recursive: true });
   await writeFile(job.paths.srtPath, buildSrt(translated.cues, DEFAULT_CUE_OPTIONS.maxLineChars));
   await writeFile(job.paths.dataPath, serializeCaptions(translated));
-  await burnIn(
-    { inputPath: job.inputPath, outputPath: job.paths.videoPath, cues: translated.cues, telops: translated.telops, style: job.style },
-    tools.run,
-    renderPages,
-  );
+  await burnIn({ inputPath: job.inputPath, outputPath: job.paths.videoPath, ...translated, style: job.style }, tools.run, renderPages);
   return translated;
 };

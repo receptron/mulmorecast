@@ -2,11 +2,13 @@ import { isRecord } from "../is_record.js";
 import type { Cue } from "./cues.js";
 import { isSpeaker } from "./speaker.js";
 import type { Telop } from "./subtitle_files.js";
+import type { TopicLabel } from "./topic_labels.js";
 
 // The worded captions and telops as burned in, kept so later steps (shorts, translations) need not ask the model again.
 export interface CaptionsData {
   cues: Cue[];
   telops: Telop[];
+  topics: TopicLabel[];
 }
 
 export const serializeCaptions = (data: CaptionsData): string => `${JSON.stringify(data, null, 2)}\n`;
@@ -25,7 +27,8 @@ const toCue = (value: unknown): Cue | undefined => {
   return speaker === undefined ? cue : { ...cue, speaker };
 };
 
-const toTelop = (value: unknown): Telop | undefined =>
+// Telops and topic labels share this shape.
+const toTimedText = (value: unknown): Telop | undefined =>
   isRecord(value) && isTime(value["start_s"]) && typeof value["text"] === "string" && value["text"].trim() !== ""
     ? { start_s: value["start_s"], text: value["text"] }
     : undefined;
@@ -44,14 +47,17 @@ const readList = <Item>(entries: unknown, name: string, toItem: (value: unknown)
 };
 
 const CUE_SHAPE = '{"start_s", "end_s" (not before start_s), "text", optional "speaker": guest | host | other}';
-const TELOP_SHAPE = '{"start_s", "text" (not blank)}';
+const TIMED_TEXT_SHAPE = '{"start_s", "text" (not blank)}';
 
-// A file without "telops" (written before telops were kept) reads as having none.
+const readOptionalList = (entries: unknown, name: string): Telop[] => (entries === undefined ? [] : readList(entries, name, toTimedText, TIMED_TEXT_SHAPE));
+
+// A file without "telops" or "topics" (written before they were kept) reads as having none.
 export const parseCaptionsData = (jsonText: string): CaptionsData => {
   const json: unknown = JSON.parse(jsonText);
   const record = isRecord(json) ? json : {};
   return {
     cues: readList(record["cues"], "cues", toCue, CUE_SHAPE),
-    telops: record["telops"] === undefined ? [] : readList(record["telops"], "telops", toTelop, TELOP_SHAPE),
+    telops: readOptionalList(record["telops"], "telops"),
+    topics: readOptionalList(record["topics"], "topics"),
   };
 };

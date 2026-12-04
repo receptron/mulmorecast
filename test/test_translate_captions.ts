@@ -18,7 +18,7 @@ afterAll(() => {
 });
 
 const cue = (start_s: number, text: string) => ({ start_s, end_s: start_s + 2, text, speaker: "guest" as const });
-const DATA = { cues: [cue(0, "こんにちは"), cue(3, "ソフト市場は小さい"), cue(6, "しいたけより")], telops: [{ start_s: 3, text: "しいたけ以下" }] };
+const DATA = { cues: [cue(0, "こんにちは"), cue(3, "ソフト市場は小さい"), cue(6, "しいたけより")], telops: [{ start_s: 3, text: "しいたけ以下" }], topics: [] };
 
 const reply = (captions: [number, string][], telops: [number, string][] = []): string =>
   JSON.stringify({ captions: captions.map(([id, text]) => ({ id, text })), telops: telops.map(([id, text]) => ({ id, text })) });
@@ -158,7 +158,9 @@ describe("translateCaptions", () => {
       { start_s: 3, text: "b" },
       { start_s: 7, text: "c" },
     ];
-    expect(splitForTranslation({ cues: DATA.cues, telops }, 2).map((batch) => [batch.cues.length, batch.telops.map((telop) => telop.text)])).toEqual([
+    expect(
+      splitForTranslation({ cues: DATA.cues, telops, topics: [] }, 2).map((batch) => [batch.cues.length, batch.telops.map((telop) => telop.text)]),
+    ).toEqual([
       [2, ["a", "b"]],
       [1, ["c"]],
     ]);
@@ -204,6 +206,31 @@ describe("translateCaptions", () => {
     expect(translated.cues.map((entry) => entry.text)).toEqual(["Hello", "The software market is small", "Smaller than shiitake"]);
   });
 
+  it("translates the topic labels with the first batch, ahead of its telops, and hands them back apart", async () => {
+    const prompts: string[] = [];
+    const withTopics = { ...DATA, topics: [{ start_s: 0, text: "市場の話" }] };
+    const text = scripted(
+      [
+        reply(
+          [
+            [1, "Hello"],
+            [2, "The software market is small"],
+            [3, "Smaller than shiitake"],
+          ],
+          [
+            [1, "The market"],
+            [2, "Below shiitake"],
+          ],
+        ),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions(withTopics, "en", text);
+    expect(prompts[0]).toContain("[1] 0:00 市場の話\n[2] 0:03 しいたけ以下");
+    expect(translated.topics).toEqual([{ start_s: 0, text: "The market" }]);
+    expect(translated.telops).toEqual([{ start_s: 3, text: "Below shiitake" }]);
+  });
+
   it("stops when a line is still missing after asking twice", async () => {
     const text = scripted([reply([[1, "Hello"]]), reply([])], []);
     await expect(translateCaptions(DATA, "en", text)).rejects.toThrow("no usable en translation for the lines at 0:03, 0:06, 0:03 (asked twice)");
@@ -247,7 +274,7 @@ describe("makeTranslatedCaptions", () => {
 
   it("refuses worded captions with nothing in them before asking the model", async () => {
     const sourceDataPath = path.join(workDir, "empty.captions.json");
-    writeFileSync(sourceDataPath, serializeCaptions({ cues: [], telops: [] }));
+    writeFileSync(sourceDataPath, serializeCaptions({ cues: [], telops: [], topics: [] }));
     const calls: string[] = [];
     const run: CommandRunner = (command) => {
       calls.push(command);

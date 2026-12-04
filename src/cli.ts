@@ -147,7 +147,8 @@ const runTranslation = async (command: CaptionsCommand, language: string, style:
   const sourceDataPath = buildOutputPaths(command.inputPath, command.outputDir).captionsData;
   const paths = buildTranslatedCaptionPaths(command.inputPath, command.outputDir, language);
   const translated = await makeTranslatedCaptions({ inputPath: command.inputPath, sourceDataPath, paths, language, style }, tools);
-  console.log(`${String(translated.cues.length)} captions and ${String(translated.telops.length)} telops translated to ${language}`);
+  const counts = `${String(translated.cues.length)} captions, ${String(translated.telops.length)} telops and ${String(translated.topics.length)} topic labels`;
+  console.log(`${counts} translated to ${language}`);
   console.log(paths.srtPath);
   console.log(paths.dataPath);
   console.log(paths.videoPath);
@@ -163,6 +164,9 @@ const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<vo
   const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
   const edit = await makeCaptions(command.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style, handTelops }, tools);
   console.log(`${String(edit.cues.length)} captions (${String(edit.unchanged)} kept as transcribed), ${String(edit.telops.length)} telops`);
+  edit.topics.forEach((topic) => {
+    console.log(`topic ${formatTimestamp(topic.start_s)} ${topic.text}`);
+  });
   console.log(outputPaths.captions);
   console.log(outputPaths.captionsData);
   console.log(outputPaths.captionedVideo);

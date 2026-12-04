@@ -24,6 +24,7 @@ export const escapeAss = (text: string): string =>
 export const ASS_SIDE_MARGIN = 40;
 
 export const ALIGN_BOTTOM_CENTRE = 2;
+export const ALIGN_TOP_LEFT = 7;
 export const ALIGN_TOP_CENTRE = 8;
 const ASS_TRUE = -1;
 

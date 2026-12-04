@@ -182,7 +182,7 @@ describe("short subtitles and render arguments", () => {
   });
 
   it("draws a vertical canvas with the title for the whole clip and the speaker-coloured captions", () => {
-    const ass = buildShortAss(clip, { cues, telops: [] }, DEFAULT_CAPTION_STYLE);
+    const ass = buildShortAss(clip, { cues, telops: [], topics: [] }, DEFAULT_CAPTION_STYLE);
     expect(ass).toContain("PlayResX: 1080\nPlayResY: 1920");
     expect(ass).toContain(`Dialogue: 0,0:00:00.00,0:01:00.00,Title,,0,0,0,,ソフト市場は\\Nしいたけより小さい`);
     expect(ass).toContain("Dialogue: 0,0:00:20.00,0:00:25.00,Caption-host,");
@@ -242,11 +242,14 @@ describe("shorts files", () => {
       { start_s: 1, end_s: 2, text: "い" },
     ];
     const telops = [{ start_s: 1, text: "強調" }];
-    expect(parseCaptionsData(serializeCaptions({ cues, telops }))).toEqual({ cues, telops });
-    expect(parseCaptionsData(JSON.stringify({ cues }))).toEqual({ cues, telops: [] });
+    const topics = [{ start_s: 0, text: "話題" }];
+    expect(parseCaptionsData(serializeCaptions({ cues, telops, topics }))).toEqual({ cues, telops, topics });
+    expect(parseCaptionsData(JSON.stringify({ cues }))).toEqual({ cues, telops: [], topics: [] });
     expect(() => parseCaptionsData("[]")).toThrow('expected {"cues"');
     expect(() => parseCaptionsData('{"cues": [], "telops": {}}')).toThrow('expected {"telops"');
     expect(() => parseCaptionsData('{"cues": [], "telops": [{"start_s": 1, "text": " "}]}')).toThrow("telops[0]");
+    expect(() => parseCaptionsData('{"cues": [], "topics": {}}')).toThrow('expected {"topics"');
+    expect(() => parseCaptionsData('{"cues": [], "topics": [{"start_s": -1, "text": "x"}]}')).toThrow("topics[0]");
     expect(() => parseCaptionsData('{"cues": [{"start_s": 2, "end_s": 1, "text": "x"}]}')).toThrow("cues[0]");
     expect(() => parseCaptionsData('{"cues": [{"start_s": 0, "end_s": 1, "text": "x", "speaker": "narrator"}]}')).toThrow("cues[0]");
     expect(() => parseCaptionsData('{"cues": [{"start_s": -1, "end_s": 1, "text": "x"}]}')).toThrow("cues[0]");

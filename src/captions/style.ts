@@ -8,7 +8,7 @@ export interface TextStyle {
   outlineColor: string;
   outline: number;
   bold: boolean;
-  // Distance from the frame edge (bottom for captions, top for telops), in 1080p pixels.
+  // Distance from the frame edge (bottom for captions, top for telops and topic labels), in 1080p pixels.
   margin: number;
 }
 
@@ -46,6 +46,10 @@ export interface CaptionStyle {
   telopRenderer: TelopRenderer;
   htmlTelop: HtmlTelopStyle;
   shorts: ShortsStyle;
+  // The topic label at the top left; its margin is from the top.
+  topic: TextStyle;
+  // false leaves the labels out and skips asking the model for them.
+  showTopics: boolean;
 }
 
 // At caption.size 160 a full caption line (16 Japanese characters) spans about nine tenths of the 1920-wide frame,
@@ -53,7 +57,7 @@ export interface CaptionStyle {
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   caption: { font: "Hiragino Sans", size: 160, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50 },
   speakerColors: { host: "#8FD8FF", other: "#B9F5A0" },
-  telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 60 },
+  telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 110 },
   telopDuration_s: 4,
   telopRenderer: "ass",
   htmlTelop: { band: "#E8175D", bandShade: "#7A002C", border: "#FFFFFF", label: "" },
@@ -63,6 +67,8 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
     emphasisColor: "#FFE600",
     emphasisScale_pct: 120,
   },
+  topic: { font: "Hiragino Sans", size: 52, color: "#FFFFFF", outlineColor: "#000000", outline: 4, bold: true, margin: 36 },
+  showTopics: true,
 };
 
 const HEX_COLOR = /^#[\dA-Fa-f]{6}$/u;
@@ -240,5 +246,7 @@ export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
     telopRenderer: readRenderer(json["telopRenderer"], DEFAULT_CAPTION_STYLE.telopRenderer),
     htmlTelop: readHtmlTelopStyle(json["htmlTelop"], DEFAULT_CAPTION_STYLE.htmlTelop),
     shorts: readShortsStyle(json["shorts"], DEFAULT_CAPTION_STYLE.shorts),
+    topic: readTextStyle(json["topic"], DEFAULT_CAPTION_STYLE.topic, "topic"),
+    showTopics: readBoolean(json["showTopics"], DEFAULT_CAPTION_STYLE.showTopics, "showTopics"),
   };
 };
