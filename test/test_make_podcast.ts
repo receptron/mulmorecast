@@ -4,23 +4,13 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { makePodcast } from "../src/podcast/make_podcast.js";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
+import { ffmpegReady } from "./ffmpeg_ready.js";
 
-const MIN_FFMPEG_MAJOR = 7;
 const E2E_TIMEOUT_MS = 120_000;
 // LAME pads the stream by up to a frame and a half; the decoder delay is trimmed by its header.
 const MP3_DURATION_EPSILON_S = 0.06;
 const LOUDNESS_TOLERANCE_LU = 1.5;
 const MS_PER_S = 1000;
-
-const ffmpegMajorVersion = async (): Promise<number> => {
-  try {
-    return Number(/ffmpeg version n?(\d+)/.exec(await runCommand("ffmpeg", ["-version"]))?.[1] ?? 0);
-  } catch {
-    return 0;
-  }
-};
-
-const ffmpegReady = (await ffmpegMajorVersion()) >= MIN_FFMPEG_MAJOR;
 
 // The video stops at 26 s; the podcast must still carry all of the audio.
 const AUDIO_DURATION_S = 30;
