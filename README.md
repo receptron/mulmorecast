@@ -11,7 +11,7 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: `video`, `transcribe`, `blog`, `podcast`, `captions` and `thumbnail` work.
+> Status: `video`, `transcribe`, `check`, `blog`, `podcast`, `captions` and `thumbnail` work.
 
 ## Requirements
 
@@ -63,7 +63,17 @@ Writes `<output-dir>/<name>.transcript.json`: segments and words with start/end 
 { "language": "ja", "segments": [{ "start_s": 0, "end_s": 4.04, "text": "…", "words": [{ "start_s": 0, "end_s": 0.12, "text": "デ", "probability": 0.95 }] }] }
 ```
 
+Whisper sometimes skips whole 30-second windows. After transcribing, the audio level is measured as `video` does it, and every stretch between words that holds 2 s or more of speech-level audio is cut out and given to Whisper again on its own; the words it returns replace whatever was there (stray words left between skipped windows are usually a line from elsewhere said again). This runs twice at most; anything still missing is printed with its times.
+
 Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript instead of being smoothed away; on the sample interview this also kept more of the speech. The prompt is given to every 30-second window (`--carry_initial_prompt`): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file. Pass `--initial-prompt` to replace it.
+
+### check
+
+```bash
+node lib/cli.js check <input-video> [output-dir] [--fill] [transcribe options]
+```
+
+Reports speech missing from `<output-dir>/<name>.transcript.json` (stretches of speech-level audio with no words) and exits 1 while any is left. `--fill` transcribes those stretches again, as `transcribe` does, and writes the repaired transcript back, so a long transcript need not be redone.
 
 ### blog
 

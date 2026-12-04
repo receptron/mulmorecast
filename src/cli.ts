@@ -6,6 +6,7 @@ import { type CaptionStyle, parseCaptionStyle } from "./captions/style.js";
 import {
   type BlogCommand,
   type CaptionsCommand,
+  type CheckCommand,
   type Command,
   type ThumbnailCommand,
   parseCli,
@@ -19,7 +20,8 @@ import { makeThumbnail } from "./thumbnail/make_thumbnail.js";
 import { DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle, type ThumbnailStyle } from "./thumbnail/thumbnail_style.js";
 import { remapTranscript } from "./transcript/remap.js";
 import { formatTimestamp } from "./transcript/timestamps.js";
-import { transcribe } from "./transcript/transcribe.js";
+import { checkTranscript, type GapReport, transcribe } from "./transcript/transcribe.js";
+import { DEFAULT_GAP_OPTIONS, type TranscriptGap } from "./transcript/transcript_gaps.js";
 import { parseTranscriptJson, type Transcript } from "./transcript/transcript.js";
 import { type EditVideoResult, editVideo } from "./video/edit_video.js";
 import { totalDuration_s } from "./video/plan_cuts.js";
@@ -62,12 +64,36 @@ const runVideo = async (command: VideoCommand): Promise<void> => {
   }
 };
 
+const describeGap = (gap: TranscriptGap): string =>
+  `${formatTimestamp(gap.start_s)}-${formatTimestamp(gap.end_s)} (${gap.speech_s.toFixed(1)}s of speech, no words)`;
+
+const printGapReport = (report: GapReport): void => {
+  if (report.filled.length > 0) {
+    console.log(`transcribed again: ${String(report.filled.length)} gaps`);
+  }
+  report.remaining.forEach((gap) => {
+    console.warn(`still missing: ${describeGap(gap)}`);
+  });
+};
+
 const runTranscribe = async (command: TranscribeCommand): Promise<void> => {
   const outputPath = buildOutputPaths(command.inputPath, command.outputDir).transcript;
-  const transcript = await transcribe(command.inputPath, outputPath, command.whisperOptions);
-  const wordCount = transcript.segments.reduce((count, segment) => count + segment.words.length, 0);
-  console.log(`${String(transcript.segments.length)} segments, ${String(wordCount)} words`);
+  const result = await transcribe(command.inputPath, outputPath, command.whisperOptions);
+  const wordCount = result.transcript.segments.reduce((count, segment) => count + segment.words.length, 0);
+  console.log(`${String(result.transcript.segments.length)} segments, ${String(wordCount)} words`);
+  printGapReport(result);
   console.log(outputPath);
+};
+
+const runCheck = async (command: CheckCommand): Promise<void> => {
+  const transcriptPath = buildOutputPaths(command.inputPath, command.outputDir).transcript;
+  const options = { fill: command.fill, whisperOptions: command.whisperOptions, gapOptions: DEFAULT_GAP_OPTIONS };
+  const report = await checkTranscript(command.inputPath, transcriptPath, options);
+  printGapReport(report);
+  if (report.remaining.length > 0) {
+    throw new Error(`${transcriptPath}: ${String(report.remaining.length)} gaps with speech and no words${command.fill ? "" : " (--fill transcribes them)"}`);
+  }
+  console.log(`${transcriptPath}: no speech missing`);
 };
 
 const runBlog = async (command: BlogCommand): Promise<void> => {
@@ -124,6 +150,8 @@ const runCommand = (command: Command): Promise<void> => {
       return runVideo(command);
     case "transcribe":
       return runTranscribe(command);
+    case "check":
+      return runCheck(command);
     case "blog":
       return runBlog(command);
     case "podcast":

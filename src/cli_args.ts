@@ -12,6 +12,9 @@ const USAGE = [
   `    --model           Whisper model (default ${DEFAULT_WHISPER_OPTIONS.model})`,
   `    --language        spoken language (default ${DEFAULT_WHISPER_OPTIONS.language})`,
   "    --initial-prompt  text Whisper reads first and imitates (default for ja: a line of fillers, so they are kept)",
+  "               speech Whisper skipped (2 s or more of speech-level audio with no words) is transcribed again and filled in",
+  "  check        report speech missing from <name>.transcript.json; exits 1 while any is left",
+  "    --fill            transcribe the missing parts and write them into the transcript (takes the transcribe options)",
   "  blog         write <name>.blog.md from <name>.transcript.json with Claude Code, checked by chaff",
   "  podcast      make <name>.podcast.mp3: chapters chosen by Claude Code from <name>.transcript.json, jingles, loudness",
   "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by Claude Code",
@@ -37,6 +40,12 @@ export interface TranscribeCommand extends InputAndOutput {
   whisperOptions: WhisperOptions;
 }
 
+export interface CheckCommand extends InputAndOutput {
+  kind: "check";
+  fill: boolean;
+  whisperOptions: WhisperOptions;
+}
+
 export interface BlogCommand extends InputAndOutput {
   kind: "blog";
 }
@@ -57,7 +66,7 @@ export interface ThumbnailCommand extends StyledCommand {
   kind: "thumbnail";
 }
 
-export type Command = VideoCommand | TranscribeCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand;
+export type Command = VideoCommand | TranscribeCommand | CheckCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand;
 
 export type ParsedCli = { ok: true; command: Command } | { ok: false; message: string };
 
@@ -91,20 +100,22 @@ const parseVideoCommand = (argv: readonly string[]): VideoCommand => {
   return { kind: "video", ...readInputAndOutput(positionals), cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb, minCut_s } };
 };
 
-const parseTranscribeCommand = (argv: readonly string[]): TranscribeCommand => {
-  const { positionals, values } = parseArgs({
-    args: [...argv],
-    allowPositionals: true,
-    options: { model: { type: "string" }, language: { type: "string" }, "initial-prompt": { type: "string" } },
-  });
+const WHISPER_OPTION_SPECS = { model: { type: "string" }, language: { type: "string" }, "initial-prompt": { type: "string" } } as const;
+
+const readWhisperOptions = (values: { model?: string; language?: string; "initial-prompt"?: string }): WhisperOptions => {
   const language = values.language ?? DEFAULT_WHISPER_OPTIONS.language;
   const initialPrompt = values["initial-prompt"] ?? defaultInitialPrompt(language);
-  const whisperOptions: WhisperOptions = {
-    model: values.model ?? DEFAULT_WHISPER_OPTIONS.model,
-    language,
-    ...(initialPrompt === undefined ? {} : { initialPrompt }),
-  };
-  return { kind: "transcribe", ...readInputAndOutput(positionals), whisperOptions };
+  return { model: values.model ?? DEFAULT_WHISPER_OPTIONS.model, language, ...(initialPrompt === undefined ? {} : { initialPrompt }) };
+};
+
+const parseTranscribeCommand = (argv: readonly string[]): TranscribeCommand => {
+  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: WHISPER_OPTION_SPECS });
+  return { kind: "transcribe", ...readInputAndOutput(positionals), whisperOptions: readWhisperOptions(values) };
+};
+
+const parseCheckCommand = (argv: readonly string[]): CheckCommand => {
+  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: { ...WHISPER_OPTION_SPECS, fill: { type: "boolean" } } });
+  return { kind: "check", ...readInputAndOutput(positionals), fill: values.fill === true, whisperOptions: readWhisperOptions(values) };
 };
 
 const readPositionalsOnly = (argv: readonly string[]): InputAndOutput =>
@@ -116,7 +127,7 @@ const readStyledCommand = (argv: readonly string[]): StyledCommand => {
   return { ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) };
 };
 
-const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "blog", "podcast", "captions", "thumbnail"];
+const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "check", "blog", "podcast", "captions", "thumbnail"];
 
 const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
 
@@ -126,6 +137,8 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): Command =
       return parseVideoCommand(argv);
     case "transcribe":
       return parseTranscribeCommand(argv);
+    case "check":
+      return parseCheckCommand(argv);
     case "blog":
       return { kind: "blog", ...readPositionalsOnly(argv) };
     case "podcast":
