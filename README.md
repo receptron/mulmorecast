@@ -36,7 +36,7 @@ Video and audio are cut at the same frame numbers, so lip sync holds however man
 
 | Option        | Default | Meaning                                                                             |
 | ------------- | ------- | ----------------------------------------------------------------------------------- |
-| `--margin-db` | 20      | how many dB below the speech level a part counts as too quiet; raise it to cut less |
+| `--margin-db` | 25      | how many dB below the speech level a part counts as too quiet; raise it to cut less |
 | `--min-cut`   | 0.4     | shortest quiet part, in seconds, that is cut                                        |
 
 Only the volume is measured: speech that is loud enough but mumbled or noisy is kept.
