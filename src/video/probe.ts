@@ -1,4 +1,5 @@
 import { isRecord } from "../is_record.js";
+import type { RenderTimeline } from "./render_filter.js";
 import { type FrameRate, parseFrameRate } from "./frame_grid.js";
 
 export interface ProbeResult {
@@ -62,3 +63,9 @@ export const parseProbe = (json: string): ProbeResult => {
     videoStart_s: readStart_s(videoStream),
   };
 };
+
+export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
+  frameRate: probe.frameRate,
+  videoStart_s: probe.videoStart_s,
+  videoDuration_s: probe.videoDuration_s,
+});
