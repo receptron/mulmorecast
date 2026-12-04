@@ -6,22 +6,23 @@
 
 収録が `talk.mp4` のとき:
 
-| ファイル                        | 書くコマンド                                      | 読むコマンド                                                              |
-| ------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
-| `talk.transcript.json`          | `transcribe`。`check --fill` が直します           | `video`（言いよどみのカット）、`check`。`talk.mp4` を渡したコマンド       |
-| `talk.edits.json`               | 自分、または `review`（追記）                     | `video`                                                                   |
-| `talk.edited.mp4`               | `video`                                           | `review`、およびこれを渡したすべてのコマンド                              |
-| `talk.edited.transcript.json`   | `video`（文字起こしがあるとき）                   | 編集後の動画を渡した `captions`、`thumbnail`、`podcast`、`blog`、`review` |
-| `talk.edited.telops.json`       | `video`（必ず書きます。手のテロップがなければ空） | `captions`、`review`                                                      |
-| `talk.edited.map.json`          | `video`（書き出しが成功した後）                   | `review`                                                                  |
-| `talk.edited.srt`               | `captions`                                        | YouTube の字幕として登録します                                            |
-| `talk.edited.captioned.mp4`     | `captions`                                        | —                                                                         |
-| `talk.edited.captions.json`     | `captions`                                        | `shorts`                                                                  |
-| `talk.edited.short-01.mp4` など | `shorts`                                          | —                                                                         |
-| `talk.edited.shorts.json`       | `shorts`                                          | 次の `shorts`（載っている動画を消します）                                 |
-| `talk.edited.thumbnail.jpg`     | `thumbnail`                                       | —                                                                         |
-| `talk.edited.podcast.mp3`       | `podcast`                                         | —                                                                         |
-| `talk.edited.blog.md`           | `blog`                                            | —                                                                         |
+| ファイル                                                       | 書くコマンド                                      | 読むコマンド                                                              |
+| -------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
+| `talk.transcript.json`                                         | `transcribe`。`check --fill` が直します           | `video`（言いよどみのカット）、`check`。`talk.mp4` を渡したコマンド       |
+| `talk.edits.json`                                              | 自分、または `review`（追記）                     | `video`                                                                   |
+| `talk.edited.mp4`                                              | `video`                                           | `review`、およびこれを渡したすべてのコマンド                              |
+| `talk.edited.transcript.json`                                  | `video`（文字起こしがあるとき）                   | 編集後の動画を渡した `captions`、`thumbnail`、`podcast`、`blog`、`review` |
+| `talk.edited.telops.json`                                      | `video`（必ず書きます。手のテロップがなければ空） | `captions`、`review`                                                      |
+| `talk.edited.map.json`                                         | `video`（書き出しが成功した後）                   | `review`                                                                  |
+| `talk.edited.srt`                                              | `captions`                                        | YouTube の字幕として登録します                                            |
+| `talk.edited.captioned.mp4`                                    | `captions`                                        | —                                                                         |
+| `talk.edited.captions.json`                                    | `captions`                                        | `shorts`、`captions --translate`                                          |
+| `talk.edited.en.srt`、`.en.captions.json`、`.en.captioned.mp4` | `captions --translate en`（どの言語タグでも）     | SRT を YouTube に別の字幕として登録します                                 |
+| `talk.edited.short-01.mp4` など                                | `shorts`                                          | —                                                                         |
+| `talk.edited.shorts.json`                                      | `shorts`                                          | 次の `shorts`（載っている動画を消します）                                 |
+| `talk.edited.thumbnail.jpg`                                    | `thumbnail`                                       | —                                                                         |
+| `talk.edited.podcast.mp3`                                      | `podcast`                                         | —                                                                         |
+| `talk.edited.blog.md`                                          | `blog`                                            | —                                                                         |
 
 どのコマンドも、渡された動画の `<name>.transcript.json` を読みます。編集後の動画なら、`video` が書いた、すでに編集後の時刻になっているものです。
 
@@ -37,7 +38,7 @@
 
 **対応表**（`*.edited.map.json`）: `{ "frameRate": { "numerator", "denominator" }, "frameRanges": [{ "first", "last" }, …] }`。編集後の動画が持つ収録のコマを順に並べたものです。`review` はこれを使って、編集後の動画の瞬間を収録の時刻に戻します。
 
-**整えた字幕**（`*.captions.json`）: `{ "cues": [{ "start_s", "end_s", "text", "speaker" }] }`。焼き込んだとおりの字幕で、`speaker` は `guest`、`host`、`other` のどれか（ないこともあります）です。
+**整えた字幕**（`*.captions.json`）: `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }] }`。焼き込んだとおりの字幕とテロップで、`speaker` は `guest`、`host`、`other` のどれか（ないこともあります）です。`telops` のないファイルはテロップなしとして読みます。
 
 **ショート動画の一覧**（`*.shorts.json`）: `{ "shorts": [{ "file", "start_s", "end_s", "title", "reason" }] }`。時刻は切り出し元の動画の時刻で、`reason` は単独で成り立つ理由です。
 

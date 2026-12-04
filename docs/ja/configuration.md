@@ -50,7 +50,7 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 }
 ```
 
-上の内容がそのまま既定値です。
+上の内容がそのまま既定値です。`captions --translate` も、訳した字幕の動画に同じファイルを使います。
 
 ### `caption` と `telop`（文字の見た目）
 

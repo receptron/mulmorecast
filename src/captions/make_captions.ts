@@ -61,7 +61,7 @@ const editCaptions = async (cues: readonly Cue[], transcript: Transcript, cuesPe
   };
 };
 
-interface BurnJob {
+export interface BurnJob {
   inputPath: string;
   outputPath: string;
   cues: readonly Cue[];
@@ -98,7 +98,7 @@ const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages:
   await run("ffmpeg", buildOverlayBurnArgs(job.inputPath, assPath, concatPath, job.outputPath));
 };
 
-const burnIn = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages): Promise<void> =>
+export const burnIn = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages): Promise<void> =>
   withWorkDir(async (workDir) => {
     if (job.style.telopRenderer === "html" && job.telops.length > 0) {
       await burnWithHtmlTelops(job, run, renderPages, workDir);
@@ -125,7 +125,7 @@ export const makeCaptions = async (
   const maxLineChars = DEFAULT_CUE_OPTIONS.maxLineChars;
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, maxLineChars));
-  await writeFile(paths.dataPath, serializeCaptions(edit.cues));
+  await writeFile(paths.dataPath, serializeCaptions({ cues: edit.cues, telops: edit.telops }));
   await burnIn({ inputPath, outputPath: paths.videoPath, cues: edit.cues, telops: edit.telops, style: options.style }, tools.run, renderPages);
   return edit;
 };

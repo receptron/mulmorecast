@@ -56,11 +56,48 @@ const bestBreak = (characters: readonly string[], maxLineChars: number): number 
   return Number.isFinite(best.cost) ? best.index : maxLineChars;
 };
 
-export const breakLines = (text: string, maxLineChars: number): string[] => {
+// Text in a script written with spaces (English, a translation) is wrapped at spaces instead; a Latin letter takes
+// about half the width of a Japanese character at the same size, so a line holds this many times as many.
+const LATIN_CHARS_PER_WIDE_CHAR = 2.5;
+
+const WIDE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+// A word longer than a line (a URL) is cut into line-long pieces, since libass would not break it either.
+const piecesOf = (word: string, maxLineChars: number): string[] => {
+  const characters = Array.from(word);
+  return Array.from({ length: Math.ceil(characters.length / maxLineChars) }, (_unused, index) =>
+    characters.slice(index * maxLineChars, (index + 1) * maxLineChars).join(""),
+  );
+};
+
+const wrapAtSpaces = (text: string, maxLineChars: number): string[] =>
+  text
+    .split(/\s+/u)
+    .filter((word) => word !== "")
+    .flatMap((word) => piecesOf(word, maxLineChars))
+    .reduce<string[]>((lines, word) => {
+      const last = lines.at(-1);
+      return last !== undefined && Array.from(`${last} ${word}`).length <= maxLineChars ? [...lines.slice(0, -1), `${last} ${word}`] : [...lines, word];
+    }, []);
+
+// Lines of near-equal length: the narrowest width that still needs no more lines than a full-width wrap.
+const balancedWrap = (text: string, maxLineChars: number): string[] => {
+  const lineCount = wrapAtSpaces(text, maxLineChars).length;
+  const widths = Array.from({ length: maxLineChars }, (_unused, index) => index + 1);
+  const width = widths.find((candidate) => wrapAtSpaces(text, candidate).length <= lineCount) ?? maxLineChars;
+  return wrapAtSpaces(text, width);
+};
+
+const breakWideLines = (text: string, maxLineChars: number): string[] => {
   const characters = Array.from(text.trim());
   if (characters.length <= maxLineChars) {
     return characters.length === 0 ? [] : [characters.join("")];
   }
   const breakIndex = bestBreak(characters, maxLineChars);
-  return [characters.slice(0, breakIndex).join("").trim(), ...breakLines(characters.slice(breakIndex).join(""), maxLineChars)];
+  return [characters.slice(0, breakIndex).join("").trim(), ...breakWideLines(characters.slice(breakIndex).join(""), maxLineChars)];
 };
+
+export const breakLines = (text: string, maxLineChars: number): string[] =>
+  WIDE_SCRIPT.test(text) || text.trim() === ""
+    ? breakWideLines(text, maxLineChars)
+    : balancedWrap(text.trim(), Math.round(maxLineChars * LATIN_CHARS_PER_WIDE_CHAR));

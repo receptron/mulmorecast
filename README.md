@@ -109,10 +109,12 @@ Give it the same input as `video`. It serves a page on this machine only (defaul
 ### captions
 
 ```bash
-node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>]
+node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>] [--translate <language>]
 ```
 
 Writes `<name>.srt`, `<name>.captioned.mp4` and `<name>.captions.json` (the worded captions, which `shorts` reuses). The text model tidies each caption, says who is speaking (captions are coloured by speaker) and picks telops; your hand telops are added. `--style` changes fonts, sizes, colours and the telop look, including TV-show style HTML banners (`"telopRenderer": "html"`); see [Caption style](docs/configuration.md#caption-style-captions---style).
+
+**Other languages.** After a normal run, `captions <edited-video> --translate en` translates those worded captions and telops (any language tag: `en`, `zh-TW`, …) into `<name>.en.srt` (add it to YouTube as another caption track), `<name>.en.captions.json` and `<name>.en.captioned.mp4`; the Japanese files stay as they are.
 
 ### thumbnail
 

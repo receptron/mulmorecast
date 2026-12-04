@@ -1,4 +1,4 @@
-import { parseCaptionsFile } from "../src/captions/captions_file.js";
+import { parseCaptionsData } from "../src/captions/captions_file.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -98,7 +98,7 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
       const srt = readFileSync(paths.srtPath, "utf8");
       expect(srt).toContain("00:00:00,500 --> ");
       expect(srt).toContain("今日は晴れです");
-      expect(parseCaptionsFile(readFileSync(paths.dataPath, "utf8"))).toEqual(edit.cues);
+      expect(parseCaptionsData(readFileSync(paths.dataPath, "utf8"))).toEqual({ cues: edit.cues, telops: edit.telops });
       expect(await maxLuma(paths.videoPath, 1.5, "bottom")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 1.5, "top")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 7.5, "bottom")).toBeLessThanOrEqual(BLACK_LUMA_MAX);

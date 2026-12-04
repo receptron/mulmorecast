@@ -63,3 +63,18 @@ export const buildShortClipPath = (inputVideoPath: string, outputDir: string, nu
   const listPath = buildOutputPaths(inputVideoPath, outputDir).shorts;
   return listPath.replace(/\.shorts\.json$/u, `.short-${String(number).padStart(SHORT_NUMBER_DIGITS, "0")}.mp4`);
 };
+
+// <name>.<language>.srt, .captioned.mp4 and .captions.json: a translated caption track beside the original.
+export const buildTranslatedCaptionPaths = (
+  inputVideoPath: string,
+  outputDir: string,
+  language: string,
+): { srtPath: string; videoPath: string; dataPath: string } => {
+  const original = buildOutputPaths(inputVideoPath, outputDir);
+  const withLanguage = (filePath: string, suffix: string): string => `${filePath.slice(0, -suffix.length)}.${language}${suffix}`;
+  return {
+    srtPath: withLanguage(original.captions, OUTPUT_SUFFIXES.captions),
+    videoPath: withLanguage(original.captionedVideo, OUTPUT_SUFFIXES.captionedVideo),
+    dataPath: withLanguage(original.captionsData, OUTPUT_SUFFIXES.captionsData),
+  };
+};
