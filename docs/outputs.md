@@ -38,7 +38,7 @@ Every command reads `<name>.transcript.json` of the video it is given: for the e
 
 **Edit map** (`*.edited.map.json`): `{ "frameRate": { "numerator", "denominator" }, "frameRanges": [{ "first", "last" }, …] }`, the recording's frames the edited video holds, in order. `review` uses it to turn a moment of the edited video back into the recording's time.
 
-**Worded captions** (`*.captions.json`): `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }], "topics": [{ "start_s", "text" }] }`, the captions, telops and topic labels as burned in, with `speaker` one of `guest`, `host`, `other` (or absent). Each topic label stays until the next one starts. A file without `telops` or `topics` reads as having none.
+**Worded captions** (`*.captions.json`): `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }], "topics": [{ "start_s", "text" }], "rules": "youtube" }`, the captions, telops and topic labels as burned in, with `speaker` one of `guest`, `host`, `other` (or absent). Each topic label stays until the next one starts. `rules` is the caption rules preset they were made with, which a translation follows. A file without `telops` or `topics` reads as having none, and one without `rules` as `youtube`.
 
 **Shorts list** (`*.shorts.json`): `{ "shorts": [{ "file", "start_s", "end_s", "title", "hook", "keywords", "topic", "reason" }] }`; times are on the clock of the video the shorts were cut from, `hook` is the opening line (empty for none), `keywords` the emphasised words, `topic` the `--topic` the short answers (left out without one), and `reason` says why the moment stands alone.
 
