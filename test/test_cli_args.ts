@@ -25,6 +25,18 @@ describe("parseCli", () => {
     });
   });
 
+  it("parses the review command with the default port and with --port", () => {
+    expect(parseCli(["review", "talk.mp4"])).toEqual({ ok: true, command: { kind: "review", inputPath: "talk.mp4", outputDir: "output", port: 4321 } });
+    expect(parseCli(["review", "talk.mp4", "out", "--port", "8080"])).toEqual({
+      ok: true,
+      command: { kind: "review", inputPath: "talk.mp4", outputDir: "out", port: 8080 },
+    });
+  });
+
+  it.each([["0"], ["65536"], ["80.5"], ["http"], [""]])("rejects --port %j", (port) => {
+    expect(failureMessage(["review", "talk.mp4", "--port", port])).toContain("--port must be a whole number from 1 to 65535");
+  });
+
   it("shows usage with no arguments", () => {
     expect(failureMessage([])).toContain("usage:");
   });
@@ -167,7 +179,7 @@ describe("parseCli", () => {
 describe("toolkitChoiceFor", () => {
   const providerCommand = (argv: string[]): { command: ProviderCommand; configPath: string | undefined } => {
     const parsed = parseCli(argv);
-    if (!parsed.ok || parsed.command.kind === "video") {
+    if (!parsed.ok || parsed.command.kind === "video" || parsed.command.kind === "review") {
       throw new Error("expected a command that uses providers");
     }
     return { command: parsed.command, configPath: parsed.configPath };

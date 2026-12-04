@@ -2,6 +2,9 @@ import { parseArgs } from "node:util";
 import { DEFAULT_WHISPER_OPTIONS } from "./transcript/whisper_args.js";
 import { type CutOptions, DEFAULT_CUT_OPTIONS } from "./video/plan_cuts.js";
 
+const DEFAULT_REVIEW_PORT = 4321;
+const MAX_PORT = 65_535;
+
 const USAGE = [
   "usage: mulmorecast <command> <input-video> [output-dir] [options] [--config <file>]",
   "",
@@ -22,6 +25,9 @@ const USAGE = [
   "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
   "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
+  "  review       open a local page (127.0.0.1 only) to watch <name>.edited.mp4 with its transcript, mark cuts and telops,",
+  "               and add them to <name>.edits.json; give it the same input as video, and run video then captions to apply",
+  `    --port            port to listen on (default ${String(DEFAULT_REVIEW_PORT)})`,
   "",
   "  output-dir   defaults to ./output",
   "  --config     JSON file choosing the text model and transcriber and loading plugins (default ./mulmorecast.config.json if present)",
@@ -72,7 +78,12 @@ export interface ThumbnailCommand extends StyledCommand {
   kind: "thumbnail";
 }
 
-export type Command = VideoCommand | TranscribeCommand | CheckCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand;
+export interface ReviewCommand extends InputAndOutput {
+  kind: "review";
+  port: number;
+}
+
+export type Command = VideoCommand | ReviewCommand | TranscribeCommand | CheckCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand;
 
 export type ParsedCli = { ok: true; command: Command; configPath: string | undefined } | { ok: false; message: string };
 
@@ -137,6 +148,22 @@ const parseVideoCommand = (argv: readonly string[]): ParsedCommand => {
   return { command: { kind: "video", ...readInputAndOutput(positionals), cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb, minCut_s } }, configPath };
 };
 
+const parsePort = (text: string | undefined): number => {
+  if (text === undefined) {
+    return DEFAULT_REVIEW_PORT;
+  }
+  const port = Number(text);
+  if (!Number.isInteger(port) || port < 1 || port > MAX_PORT) {
+    throw new Error(`--port must be a whole number from 1 to ${String(MAX_PORT)}, got "${text}"`);
+  }
+  return port;
+};
+
+const parseReviewCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, { ...CONFIG_OPTION, port: { type: "string" } } as const)));
+  return { command: { kind: "review", ...readInputAndOutput(positionals), port: parsePort(values.port) }, configPath };
+};
+
 const WHISPER_OPTION_SPECS = { model: { type: "string" }, language: { type: "string" }, "initial-prompt": { type: "string" } } as const;
 
 const readTranscriberFlags = (values: { model?: string; language?: string; "initial-prompt"?: string }): TranscriberFlags => ({
@@ -169,7 +196,7 @@ const parseStyledCommand = (kind: "captions" | "thumbnail", argv: readonly strin
   return { command: { kind, ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
 };
 
-const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "check", "blog", "podcast", "captions", "thumbnail"];
+const COMMAND_KINDS: readonly Command["kind"][] = ["video", "review", "transcribe", "check", "blog", "podcast", "captions", "thumbnail"];
 
 const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
 
@@ -177,6 +204,8 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): ParsedCom
   switch (kind) {
     case "video":
       return parseVideoCommand(argv);
+    case "review":
+      return parseReviewCommand(argv);
     case "transcribe":
       return parseTranscribeCommand(argv);
     case "check":
@@ -232,8 +261,8 @@ export interface ToolkitChoice {
   transcriberOptions: TranscriberFlags;
 }
 
-// Commands that call an AI; video does not, so it never reads a config.
-export type ProviderCommand = Exclude<Command, VideoCommand>;
+// Commands that call an AI; video and review do not, so they never read a config.
+export type ProviderCommand = Exclude<Command, VideoCommand | ReviewCommand>;
 
 // Only transcribe and check pass transcriber flags; the others still load the config, for the text model.
 export const toolkitChoiceFor = (command: ProviderCommand, configPath: string | undefined): ToolkitChoice => {

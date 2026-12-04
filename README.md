@@ -11,7 +11,7 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: `video`, `transcribe`, `check`, `blog`, `podcast`, `captions` and `thumbnail` work.
+> Status: `video`, `transcribe`, `check`, `blog`, `podcast`, `captions`, `thumbnail` and `review` work.
 
 ## Requirements
 
@@ -59,9 +59,26 @@ Only the volume is measured: speech that is loud enough but mumbled or noisy is 
 
 ```bash
 node lib/cli.js transcribe talk.mp4          # output/talk.transcript.json
-node lib/cli.js video talk.mp4               # output/talk.edited.mp4 + .edited.transcript.json + .edited.telops.json
+node lib/cli.js video talk.mp4               # output/talk.edited.mp4 + .edited.transcript.json + .edited.telops.json + .edited.map.json
 node lib/cli.js blog output/talk.edited.mp4  # output/talk.edited.blog.md
 ```
+
+`<name>.edited.map.json` records which frames of the recording the edited video holds; `review` uses it to turn a moment in the edited video back into the recording's time.
+
+### review
+
+```bash
+node lib/cli.js review <input-video> [output-dir] [--port <port>]
+```
+
+Give it the same input as `video`. It serves a page on `http://127.0.0.1:4321/` (this machine only; nothing is uploaded) that plays `<name>.edited.mp4` next to its transcript:
+
+- click a line to jump to it, or ✂ to cut that line;
+- **カット開始** / **カット終了** cut from one point of the playhead to another;
+- type a telop and **テロップを追加** to show it at the playhead;
+- **edits.json に保存** adds them to `<name>.edits.json` on the recording's clock, after the entries already there (which are kept as written, notes included; new ones get `"note": "review"`).
+
+Then run `video` and `captions` again to apply them. The page refuses requests addressed to any other host or sent from another origin.
 
 ### transcribe
 
