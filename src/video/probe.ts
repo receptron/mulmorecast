@@ -1,7 +1,7 @@
 import { type FrameRate, parseFrameRate } from "./frame_grid.js";
 
 export interface ProbeResult {
-  duration_s: number;
+  videoDuration_s: number;
   hasAudio: boolean;
   frameRate: FrameRate;
   videoStart_s: number;
@@ -9,9 +9,16 @@ export interface ProbeResult {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-const readDuration_s = (format: unknown): number => {
-  const duration_s = isRecord(format) ? Number(format["duration"]) : Number.NaN;
-  if (!Number.isFinite(duration_s) || duration_s <= 0) {
+const readPositive = (value: unknown): number | undefined => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+};
+
+// The output can only be as long as its video, and a longer audio track sets the container's duration.
+// Matroska reports no per-stream duration, so the container's is the fallback there.
+const readVideoDuration_s = (videoStream: Record<string, unknown>, format: unknown): number => {
+  const duration_s = readPositive(videoStream["duration"]) ?? readPositive(isRecord(format) ? format["duration"] : undefined);
+  if (duration_s === undefined) {
     throw new Error("ffprobe reported no usable duration");
   }
   return duration_s;
@@ -41,7 +48,7 @@ const readStart_s = (videoStream: Record<string, unknown>): number => {
   return Number.isFinite(start_s) ? start_s : 0;
 };
 
-// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,start_time:format=duration -of json`.
+// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,start_time,duration:format=duration -of json`.
 export const parseProbe = (json: string): ProbeResult => {
   const parsed: unknown = JSON.parse(json);
   if (!isRecord(parsed)) {
@@ -50,7 +57,7 @@ export const parseProbe = (json: string): ProbeResult => {
   const streams = readStreams(parsed["streams"]);
   const videoStream = findVideoStream(streams);
   return {
-    duration_s: readDuration_s(parsed["format"]),
+    videoDuration_s: readVideoDuration_s(videoStream, parsed["format"]),
     hasAudio: streams.some((stream) => stream["codec_type"] === "audio"),
     frameRate: readFrameRate(videoStream),
     videoStart_s: readStart_s(videoStream),

@@ -8,7 +8,7 @@ const probeJson = (streams: string, format = '{"duration":"6.000000"}'): string 
 describe("parseProbe", () => {
   it("reads the duration, the audio track and the frame rate", () => {
     expect(parseProbe(probeJson(`${AUDIO},${VIDEO}`))).toEqual({
-      duration_s: 6,
+      videoDuration_s: 6,
       hasAudio: true,
       frameRate: { numerator: 25, denominator: 1 },
       videoStart_s: 0,
@@ -25,6 +25,21 @@ describe("parseProbe", () => {
 
   it("rejects a video track with no frame rate", () => {
     expect(() => parseProbe(probeJson('{"codec_type":"video"}'))).toThrow(/no video frame rate/);
+  });
+
+  it("bounds the duration by the video track when the audio runs longer", () => {
+    const json = probeJson(
+      '{"codec_type":"video","r_frame_rate":"25/1","duration":"1.000000"},{"codec_type":"audio","duration":"2.000000"}',
+      '{"duration":"2.000000"}',
+    );
+    expect(parseProbe(json).videoDuration_s).toBe(1);
+  });
+
+  it.each(['"N/A"', '"0"', "null"])("falls back to the container duration when the video track reports %s", (duration) => {
+    expect(parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"25/1","duration":${duration}}`, '{"duration":"2.021000"}')).videoDuration_s).toBeCloseTo(
+      2.021,
+      9,
+    );
   });
 
   it("reports a video without audio", () => {

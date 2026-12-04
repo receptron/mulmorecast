@@ -32,7 +32,7 @@ node lib/cli.js video <input-video> [output-dir] [--margin-db <dB>] [--min-cut <
 2. cuts silence and parts too quiet to hear. "Too quiet" is relative to the video's own speech level, so it works for quiet and loud recordings alike. Pauses shorter than `--min-cut` (default 0.4 s) stay. 0.1 s is kept before speech and 0.3 s after it, because sentence endings (especially in Japanese) trail off quietly.
 3. evens out the loudness of what remains (-14 LUFS, the level YouTube normalizes to)
 
-Audio is first aligned to the first video frame (streams may start at different times), then video and audio are cut at the same frame numbers, so lip sync holds however many cuts there are. Constant-frame-rate input is assumed.
+Audio is first aligned to the first video frame (streams may start at different times), then video and audio are cut at the same frame numbers, so lip sync holds however many cuts there are. The output ends with the video track even when the audio track runs longer. Constant-frame-rate input is assumed.
 
 | Option        | Default | Meaning                                                                             |
 | ------------- | ------- | ----------------------------------------------------------------------------------- |

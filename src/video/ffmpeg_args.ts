@@ -4,7 +4,7 @@ export const buildProbeArgs = (inputPath: string): string[] => [
   "-v",
   "error",
   "-show_entries",
-  "stream=codec_type,r_frame_rate,start_time:format=duration",
+  "stream=codec_type,r_frame_rate,start_time,duration:format=duration",
   "-of",
   "json",
   inputPath,
@@ -23,10 +23,11 @@ export const buildLoudnessArgs = (inputPath: string, window_s: number): string[]
 };
 
 // `-/filter_complex <file>` (ffmpeg 7+) reads the graph from a file: hundreds of ranges overflow a
-// Windows command line.
+// Windows command line. `-shortest` stops at the last video frame when the audio track runs longer and
+// the container does not say by how much (Matroska has no per-stream duration).
 export const buildRenderArgs = (inputPath: string, filterScriptPath: string, outputPath: string): string[] => [
   ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath],
-  ...["-/filter_complex", filterScriptPath, "-map", "[v]", "-map", "[a]"],
+  ...["-/filter_complex", filterScriptPath, "-map", "[v]", "-map", "[a]", "-shortest"],
   ...["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"],
   outputPath,
 ];

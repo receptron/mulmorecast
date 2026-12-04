@@ -22,8 +22,8 @@ const analyze = async (inputPath: string, options: CutOptions): Promise<EditVide
   }
   const windows = parseLoudnessWindows(await runCommand("ffmpeg", buildLoudnessArgs(inputPath, options.window_s)));
   return {
-    plan: planCuts(windows, probe.duration_s, options),
-    originalDuration_s: probe.duration_s,
+    plan: planCuts(windows, probe.videoDuration_s, options),
+    originalDuration_s: probe.videoDuration_s,
     timeline: { frameRate: probe.frameRate, videoStart_s: probe.videoStart_s },
   };
 };

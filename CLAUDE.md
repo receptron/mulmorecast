@@ -16,6 +16,7 @@ yarn format && yarn lint && yarn build && yarn typecheck && yarn test
 
 - vitest, files at `test/test_*.ts` (pattern set in `vitest.config.mjs`). External APIs (LLM, image generation, Whisper) MUST be mocked.
 - Keep decisions in pure functions under `src/` (no fs / network / process) so they can be tested without ffmpeg or API keys.
+- `test/test_edit_video_e2e.ts` renders generated clips through real ffmpeg and checks sync and length; it skips itself unless ffmpeg 7+ is on `PATH`, so run it locally after touching the render path.
 
 ## Lint ratchet (ever-better)
 
