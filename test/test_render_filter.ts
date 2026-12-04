@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAlignedAudioFilters, buildFilterScript, buildSelectExpression } from "../src/video/render_filter.js";
+import { buildAlignedAudioFilters, buildAudioJoinGraph, buildFilterScript, buildSelectExpression } from "../src/video/render_filter.js";
 
 const PAL = { numerator: 25, denominator: 1 };
 const AT_ZERO = { frameRate: PAL, videoStart_s: 0, videoDuration_s: 6 };
@@ -33,13 +33,13 @@ describe("buildAlignedAudioFilters", () => {
 describe("buildFilterScript", () => {
   const script = buildFilterScript([{ first: 25, last: 49 }], AT_ZERO);
 
-  it("selects the same frame numbers for video and audio", () => {
+  it("selects frames for video and the samples of the same frames for audio", () => {
     expect(script).toContain("[0:v:0]select='between(n,25,49)',setpts=N/FRAME_RATE/TB[v]");
-    expect(script).toContain("aselect='between(n,25,49)',asetpts=N/SR/TB");
+    expect(script).toContain("atrim=end_sample=96000,asegment=samples=48000[s0][s1];");
   });
 
   it("aligns audio to the video, then cuts it into frames one video frame long, padding the last", () => {
-    expect(script).toContain("[0:a:0]aresample=48000:async=1:first_pts=0,apad=whole_dur=6,asetpts=N/SR/TB,atrim=duration=6,asetnsamples=n=1920:p=1,aselect=");
+    expect(script).toContain("[0:a:0]aresample=48000:async=1:first_pts=0,apad=whole_dur=6,asetpts=N/SR/TB,atrim=duration=6,asetnsamples=n=1920:p=1,atrim=");
   });
 
   it("raises the selection rate when the frame rate needs it", () => {
@@ -60,5 +60,55 @@ describe("buildFilterScript", () => {
 
   it("refuses to build a graph that keeps nothing", () => {
     expect(() => buildFilterScript([], AT_ZERO)).toThrow(/nothing to keep/);
+  });
+});
+
+describe("buildAudioJoinGraph", () => {
+  const FRAME_SAMPLES = 1920;
+  const RATE_HZ = 48_000;
+
+  it("splits at every edge of a kept range, fades each kept piece in and out, drops the rest and joins the kept pieces in order", () => {
+    expect(
+      buildAudioJoinGraph(
+        [
+          { first: 2, last: 4 },
+          { first: 10, last: 10 },
+        ],
+        FRAME_SAMPLES,
+        RATE_HZ,
+      ),
+    ).toEqual([
+      "atrim=end_sample=21120,asegment=samples=3840|9600|19200[s0][s1][s2][s3];",
+      "[s0]anullsink;",
+      "[s1]afade=t=in:ss=3840:ns=240,afade=t=out:ss=9360:ns=240[k1];",
+      "[s2]anullsink;",
+      "[s3]afade=t=in:ss=19200:ns=240,afade=t=out:ss=20880:ns=240[k3];",
+      "[k1][k3]concat=n=2:v=0:a=1",
+    ]);
+  });
+
+  it("needs no split when one range starts at the first frame", () => {
+    expect(buildAudioJoinGraph([{ first: 0, last: 9 }], FRAME_SAMPLES, RATE_HZ)).toEqual([
+      "atrim=end_sample=19200,anull[s0];",
+      "[s0]afade=t=in:ss=0:ns=240,afade=t=out:ss=18960:ns=240[k0];",
+      "[k0]concat=n=1:v=0:a=1",
+    ]);
+  });
+
+  it("shortens the fades to half a piece that is shorter than two fades", () => {
+    expect(buildAudioJoinGraph([{ first: 0, last: 0 }], 300, RATE_HZ)[1]).toBe("[s0]afade=t=in:ss=0:ns=150,afade=t=out:ss=150:ns=150[k0];");
+  });
+
+  it("keeps every sample of the kept frames: the pieces add up to the frames times the frame length", () => {
+    const ranges = [
+      { first: 1, last: 3 },
+      { first: 7, last: 8 },
+      { first: 20, last: 29 },
+    ];
+    const graph = buildAudioJoinGraph(ranges, FRAME_SAMPLES, RATE_HZ).join("\n");
+    const pieces = [...graph.matchAll(/afade=t=in:ss=(\d+):ns=\d+,afade=t=out:ss=(\d+):ns=(\d+)/gu)].map(
+      (match) => Number(match[2]) + Number(match[3]) - Number(match[1]),
+    );
+    expect(pieces).toEqual(ranges.map((range) => (range.last - range.first + 1) * FRAME_SAMPLES));
   });
 });

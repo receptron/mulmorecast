@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
 import { editVideo, type EditVideoResult } from "../src/video/edit_video.js";
 import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
 import { toFrameRanges } from "../src/video/frame_grid.js";
+import { buildFilterScript } from "../src/video/render_filter.js";
 import { DEFAULT_CUT_OPTIONS, totalDuration_s } from "../src/video/plan_cuts.js";
 import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
@@ -227,6 +228,44 @@ describe.skipIf(!ffmpegReady)("transcription audio end to end (needs ffmpeg 7+)"
       await runCommand("ffmpeg", buildExtractAudioArgs(inputPath, wavPath, toRenderTimeline(probe)));
       const [wav_s = Number.NaN] = await streamDurations_s(wavPath);
       expect(Math.abs(wav_s - probe.videoDuration_s)).toBeLessThanOrEqual(WAV_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
+// A step is a sample-to-sample change many times larger than a sine of this pitch and level can make on its own.
+const TONE_HZ = 440;
+const STEP_FACTOR = 4;
+
+const countSteps = (samples: Int16Array, sampleRate_hz: number): number => {
+  const peak = samples.reduce((largest, sample) => Math.max(largest, Math.abs(sample)), 0);
+  const largestNaturalChange = peak * 2 * Math.PI * (TONE_HZ / sampleRate_hz);
+  return samples.reduce(
+    (steps, sample, index) => (index > 0 && Math.abs(sample - (samples[index - 1] ?? sample)) > STEP_FACTOR * largestNaturalChange ? steps + 1 : steps),
+    0,
+  );
+};
+
+describe.skipIf(!ffmpegReady)("joins in the rendered audio (needs ffmpeg 7+)", () => {
+  it(
+    "leaves no step in a steady tone cut at frames where its phase does not line up",
+    async () => {
+      const inputPath = path.join(workDir, "tone.mp4");
+      const scriptPath = path.join(workDir, "tone-filter.txt");
+      const pcmPath = path.join(workDir, "tone.pcm");
+      await encode(["testsrc2=s=160x90:r=25:d=6", `sine=f=${String(TONE_HZ)}:r=48000:d=6`], inputPath);
+      const timeline = toRenderTimeline(parseProbe(await runCommand("ffprobe", buildProbeArgs(inputPath))));
+      const ranges = [
+        { first: 0, last: 30 },
+        { first: 37, last: 61 },
+        { first: 90, last: 120 },
+      ];
+      writeFileSync(scriptPath, buildFilterScript(ranges, timeline));
+      await ffmpeg(["-i", inputPath, "-/filter_complex", scriptPath, "-map", "[v]", "-f", "null", "-", "-map", "[a]", "-ac", "1", "-f", "s16le", pcmPath]);
+      const bytes = readFileSync(pcmPath);
+      const samples = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
+      expect(samples).toHaveLength(((31 + 25 + 31) * 48_000) / 25);
+      expect(countSteps(samples, 48_000)).toBe(0);
     },
     E2E_TIMEOUT_MS,
   );
