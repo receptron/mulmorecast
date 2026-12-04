@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildBurnArgs } from "../src/captions/burn_args.js";
+import { buildBurnArgs, quoteFilterPath } from "../src/captions/burn_args.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { libassReady } from "./ffmpeg_ready.js";
@@ -324,13 +324,24 @@ describe("makeCaptions before rendering", () => {
   });
 });
 
+// The reverse of quoteFilterPath: drop the outer quotes, then the quote-in-quotes form, then the option escapes.
+const unquoteFilterPath = (quoted: string): string =>
+  quoted
+    .slice(1, -1)
+    .replaceAll(String.raw`'\''`, "'")
+    .replaceAll(/\\(.)/gu, "$1");
+
 describe("makeCaptions topic labels", () => {
-  // buildBurnArgs quotes the path as ass=filename='<path>'; the temporary path has nothing in it to escape.
-  const ASS_FILTER_PREFIX = "ass=filename='";
+  const ASS_FILTER_PREFIX = "ass=filename=";
   const assPathIn = (args: readonly string[]): string | undefined => {
     const filter = args.at(args.indexOf("-vf") + 1);
-    return filter?.startsWith(ASS_FILTER_PREFIX) === true ? filter.slice(ASS_FILTER_PREFIX.length, -1) : undefined;
+    return filter?.startsWith(ASS_FILTER_PREFIX) === true ? unquoteFilterPath(filter.slice(ASS_FILTER_PREFIX.length)) : undefined;
   };
+
+  it("reads back the path buildBurnArgs quoted, on either path style", () => {
+    expect(unquoteFilterPath(quoteFilterPath("C:\\Users\\RUNNER~1\\Temp\\x\\captions.ass", "windows"))).toBe("C:/Users/RUNNER~1/Temp/x/captions.ass");
+    expect(unquoteFilterPath(quoteFilterPath("/work/it's: odd\\dir/c.ass", "posix"))).toBe("/work/it's: odd\\dir/c.ass");
+  });
 
   const captionWithTopics = async (name: string, topicReply: string, style = DEFAULT_CAPTION_OPTIONS.style) => {
     const transcriptPath = path.join(workDir, `${name}.json`);
