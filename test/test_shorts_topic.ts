@@ -109,14 +109,14 @@ describe("hook and telops in a short", () => {
   });
 
   it("pops in the hook and telops and emphasises keywords in the captions", () => {
-    const ass = buildShortAss(clip, { cues: [{ start_s: 105, end_s: 108, text: "NTTを辞めた" }], telops: [{ start_s: 110, text: "転職" }] }, style);
+    const ass = buildShortAss(clip, { cues: [{ start_s: 105, end_s: 108, text: "NTTを辞めた" }], telops: [{ start_s: 110, text: "転職" }], topics: [] }, style);
     expect(ass).toMatch(/^Style: Hook,Hiragino Sans,120,/mu);
     expect(ass).toContain("Dialogue: 0,0:00:00.00,0:00:02.50,Hook,,0,0,0,,{\\fscx70\\fscy70\\t(0,160,\\fscx100\\fscy100)\\fad(80,160)}なぜ辞めた?");
     expect(ass).toContain("ShortTelop,,0,0,0,,{\\fscx70");
     expect(ass).toContain("Dialogue: 0,0:00:05.00,0:00:08.00,Caption,,0,0,0,,{\\1c&H0000E6FF&\\fscx120\\fscy120}NTT{\\r}を辞めた");
     const hostile = buildShortAss(
       { ...clip, hook: "{\\b1}a\nb" },
-      { cues: [{ start_s: 105, end_s: 108, text: "{\\i1}NTT\\N" }], telops: [{ start_s: 110, text: "{x}\\c" }] },
+      { cues: [{ start_s: 105, end_s: 108, text: "{\\i1}NTT\\N" }], telops: [{ start_s: 110, text: "{x}\\c" }], topics: [] },
       style,
     );
     const payloads = hostile
@@ -127,7 +127,7 @@ describe("hook and telops in a short", () => {
     expect(payloads.join("")).not.toMatch(/[{}\\]/u);
     expect(hostile).toContain("｛＼b1｝a b");
     expect(hostile).toContain("｛x｝＼c");
-    const noHook = buildShortAss({ ...clip, hook: "" }, { cues: [], telops: [] }, style);
+    const noHook = buildShortAss({ ...clip, hook: "" }, { cues: [], telops: [], topics: [] }, style);
     expect(noHook).not.toContain(",Hook,,");
   });
 });

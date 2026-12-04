@@ -1,9 +1,10 @@
 import type { Cue } from "./cues.js";
 import { breakLines } from "./line_breaks.js";
-import { ALIGN_BOTTOM_CENTRE, ALIGN_TOP_CENTRE, type AssStyle, buildAssDocument, dialogue } from "./ass.js";
+import { ALIGN_BOTTOM_CENTRE, ALIGN_TOP_CENTRE, ALIGN_TOP_LEFT, type AssStyle, buildAssDocument, dialogue, escapeAss, rawDialogue } from "./ass.js";
 import { type Speaker, SPEAKERS } from "./speaker.js";
 import { type CaptionStyle, captionColor } from "./style.js";
 import { clockParts, MS_PER_S, pad } from "./subtitle_clock.js";
+import { type TopicLabel, topicSpans } from "./topic_labels.js";
 
 export interface Telop {
   start_s: number;
@@ -45,14 +46,34 @@ export const captionAssStyles = (style: CaptionStyle): AssStyle[] => [
 export const captionDialogue = (cue: Cue, maxLineChars: number): string =>
   dialogue(speakerStyleName(cue.speaker), cue.start_s, cue.end_s, breakLines(cue.text, maxLineChars));
 
+const TOPIC_FADE_IN_MS = 300;
+const TOPIC_FADE_IN = `{\\fad(${String(TOPIC_FADE_IN_MS)},0)}`;
+
+// A label lasts until the next one, the last until the final caption ends.
+const topicDialogues = (topics: readonly TopicLabel[], cues: readonly Cue[]): string[] =>
+  topicSpans(topics, Math.max(0, ...cues.map((cue) => cue.end_s))).map((span) =>
+    rawDialogue("Topic", span.start_s, span.end_s, `${TOPIC_FADE_IN}${escapeAss(span.text)}`),
+  );
+
+export interface AssContent {
+  cues: readonly Cue[];
+  telops: readonly Telop[];
+  topics: readonly TopicLabel[];
+}
+
 // Sizes and margins in the style are for 1080p.
-export const buildAss = (cues: readonly Cue[], telops: readonly Telop[], style: CaptionStyle, maxLineChars: number): string =>
+export const buildAss = (content: AssContent, style: CaptionStyle, maxLineChars: number): string =>
   buildAssDocument({
     width: CAPTION_WIDTH,
     height: CAPTION_HEIGHT,
-    styles: [...captionAssStyles(style), { name: "Telop", style: style.telop, alignment: ALIGN_TOP_CENTRE }],
+    styles: [
+      ...captionAssStyles(style),
+      { name: "Telop", style: style.telop, alignment: ALIGN_TOP_CENTRE },
+      { name: "Topic", style: style.topic, alignment: ALIGN_TOP_LEFT },
+    ],
     events: [
-      ...cues.map((cue) => captionDialogue(cue, maxLineChars)),
-      ...telops.map((telop) => dialogue("Telop", telop.start_s, telop.start_s + style.telopDuration_s, [telop.text])),
+      ...content.cues.map((cue) => captionDialogue(cue, maxLineChars)),
+      ...content.telops.map((telop) => dialogue("Telop", telop.start_s, telop.start_s + style.telopDuration_s, [telop.text])),
+      ...(style.showTopics ? topicDialogues(content.topics, content.cues) : []),
     ],
   });

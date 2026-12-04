@@ -33,12 +33,13 @@ const TRANSCRIPT = {
 };
 
 const REPLY = JSON.stringify({ captions: [{ id: 1, text: "今日は晴れです" }], telops: [{ id: 1, text: "天気の話" }] });
+const TOPIC_REPLY = JSON.stringify({ topics: [{ start: "0:00", label: "天気" }] });
 
 const withFakeClaude = (prompts: string[]): CommandRunner => {
   return async (command, args, input) => {
     if (command === "claude") {
       prompts.push(input ?? "");
-      return REPLY;
+      return (input ?? "").includes('{"topics"') ? TOPIC_REPLY : REPLY;
     }
     return runCommand(command, args, input);
   };
@@ -93,12 +94,13 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
         builtinToolkit(withFakeClaude(prompts)),
       );
 
-      expect(prompts).toHaveLength(2);
+      expect(prompts).toHaveLength(3);
+      expect(edit.topics).toEqual([{ start_s: 0, text: "天気" }]);
       expect(edit.cues.map((cue) => cue.text)).toEqual(["今日は晴れです", "今日は晴れです"]);
       const srt = readFileSync(paths.srtPath, "utf8");
       expect(srt).toContain("00:00:00,500 --> ");
       expect(srt).toContain("今日は晴れです");
-      expect(parseCaptionsData(readFileSync(paths.dataPath, "utf8"))).toEqual({ cues: edit.cues, telops: edit.telops });
+      expect(parseCaptionsData(readFileSync(paths.dataPath, "utf8"))).toEqual({ cues: edit.cues, telops: edit.telops, topics: edit.topics });
       expect(await maxLuma(paths.videoPath, 1.5, "bottom")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 1.5, "top")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 7.5, "bottom")).toBeLessThanOrEqual(BLACK_LUMA_MAX);
@@ -319,5 +321,65 @@ describe("makeCaptions before rendering", () => {
 
   it("refuses a transcript with no speech before asking Claude", async () => {
     await refuses("silent", { start_s: 0, end_s: 1, text: " ", words: [] }, /no speech/);
+  });
+});
+
+describe("makeCaptions topic labels", () => {
+  // buildBurnArgs quotes the path as ass=filename='<path>'; the temporary path has nothing in it to escape.
+  const ASS_FILTER_PREFIX = "ass=filename='";
+  const assPathIn = (args: readonly string[]): string | undefined => {
+    const filter = args.at(args.indexOf("-vf") + 1);
+    return filter?.startsWith(ASS_FILTER_PREFIX) === true ? filter.slice(ASS_FILTER_PREFIX.length, -1) : undefined;
+  };
+
+  const captionWithTopics = async (name: string, topicReply: string, style = DEFAULT_CAPTION_OPTIONS.style) => {
+    const transcriptPath = path.join(workDir, `${name}.json`);
+    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    const prompts: string[] = [];
+    const burnedAss: string[] = [];
+    const run: CommandRunner = (command, args, input) => {
+      if (command === "claude") {
+        prompts.push(input ?? "");
+        return Promise.resolve((input ?? "").includes('{"topics"') ? topicReply : REPLY);
+      }
+      const assPath = assPathIn(args);
+      if (assPath !== undefined) {
+        burnedAss.push(readFileSync(assPath, "utf8"));
+      }
+      return Promise.resolve("");
+    };
+    const warnings: string[] = [];
+    const paths = {
+      srtPath: path.join(workDir, `${name}.srt`),
+      videoPath: path.join(workDir, `${name}.mp4`),
+      dataPath: path.join(workDir, `${name}.captions.json`),
+    };
+    const options = { ...DEFAULT_CAPTION_OPTIONS, style, warn: (message: string) => warnings.push(message) };
+    const edit = await makeCaptions("talk.mp4", transcriptPath, paths, options, builtinToolkit(run));
+    return { edit, prompts, burnedAss, warnings, data: parseCaptionsData(readFileSync(paths.dataPath, "utf8")) };
+  };
+
+  it("keeps the labels in the captions data and burns them in", async () => {
+    const result = await captionWithTopics("topics", JSON.stringify({ topics: [{ start: "0:00", label: "天気" }] }));
+    expect(result.edit.topics).toEqual([{ start_s: 0, text: "天気" }]);
+    expect(result.data.topics).toEqual([{ start_s: 0, text: "天気" }]);
+    expect(result.burnedAss).toHaveLength(1);
+    expect(result.burnedAss[0]).toContain(",Topic,,0,0,0,,{\\fad(300,0)}天気");
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("warns and goes on without labels when the model's reply has none usable", async () => {
+    const result = await captionWithTopics("notopics", "sorry");
+    expect(result.edit.topics).toEqual([]);
+    expect(result.data.topics).toEqual([]);
+    expect(result.warnings).toEqual(["no topic labels: the model returned no usable topic labels"]);
+    expect(result.edit.cues.length).toBeGreaterThan(0);
+  });
+
+  it("does not ask for labels when showTopics is false", async () => {
+    const result = await captionWithTopics("off", "unused", parseCaptionStyle(JSON.stringify({ showTopics: false })));
+    expect(result.prompts.some((prompt) => prompt.includes('{"topics"'))).toBe(false);
+    expect(result.data.topics).toEqual([]);
+    expect(result.warnings).toEqual([]);
   });
 });

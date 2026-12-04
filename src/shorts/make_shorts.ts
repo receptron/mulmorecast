@@ -126,7 +126,7 @@ export const makeShorts = async (
   }
   const reply = parseShortsReply(await tools.text.ask(buildShortsPrompt(transcript, options.limits, options.topics)), options.limits, options.topics.length);
   const plan = planClips(reply.picks, transcript, options.limits);
-  const { captions, worded } = await readCaptions(paths, () => ({ cues: buildCues(transcript), telops: [] }));
+  const { captions, worded } = await readCaptions(paths, () => ({ cues: buildCues(transcript), telops: [], topics: [] }));
   await mkdir(path.dirname(paths.listPath), { recursive: true });
   await removePreviousRun(paths.listPath);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-shorts-"));

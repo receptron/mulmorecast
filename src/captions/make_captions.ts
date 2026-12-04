@@ -17,6 +17,7 @@ import { buildFrameSizeArgs, parseFrameSize } from "./frame_size.js";
 import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
 import { buildAss, buildSrt, type Telop } from "./subtitle_files.js";
 import { buildBlankPage, buildTelopPage } from "./telop_html.js";
+import { buildTopicPrompt, parseTopicReply, type TopicLabel } from "./topic_labels.js";
 import { buildOverlayBurnArgs, buildTelopConcat, buildTelopSchedule } from "./telop_overlay.js";
 
 export interface CaptionPaths {
@@ -31,9 +32,15 @@ export interface CaptionOptions {
   cuesPerBatch: number;
   // Telops written by hand, already on the edited video's clock.
   handTelops: readonly Telop[];
+  warn: (message: string) => void;
 }
 
-export const DEFAULT_CAPTION_OPTIONS: CaptionOptions = { style: DEFAULT_CAPTION_STYLE, cuesPerBatch: DEFAULT_CUES_PER_BATCH, handTelops: [] };
+export const DEFAULT_CAPTION_OPTIONS: CaptionOptions = {
+  style: DEFAULT_CAPTION_STYLE,
+  cuesPerBatch: DEFAULT_CUES_PER_BATCH,
+  handTelops: [],
+  warn: console.warn,
+};
 
 const readSpeechTranscript = async (transcriptPath: string): Promise<Transcript> => {
   const transcript = await readTranscript(transcriptPath);
@@ -61,11 +68,25 @@ const editCaptions = async (cues: readonly Cue[], transcript: Transcript, cuesPe
   };
 };
 
+// Topic labels are context, not content: when the model gives none usable, the captions go ahead without them.
+const askTopics = async (transcript: Transcript, options: CaptionOptions, text: TextModel): Promise<TopicLabel[]> => {
+  if (!options.style.showTopics) {
+    return [];
+  }
+  try {
+    return parseTopicReply(await text.ask(buildTopicPrompt(transcript)), transcript);
+  } catch (error) {
+    options.warn(`no topic labels: ${error instanceof Error ? error.message : String(error)}`);
+    return [];
+  }
+};
+
 export interface BurnJob {
   inputPath: string;
   outputPath: string;
   cues: readonly Cue[];
   telops: readonly Telop[];
+  topics: readonly TopicLabel[];
   style: CaptionStyle;
 }
 
@@ -80,7 +101,7 @@ const withWorkDir = async (work: (workDir: string) => Promise<void>): Promise<vo
 
 const writeAss = async (job: BurnJob, telops: readonly Telop[], workDir: string): Promise<string> => {
   const assPath = path.join(workDir, "captions.ass");
-  await writeFile(assPath, buildAss(job.cues, telops, job.style, DEFAULT_CUE_OPTIONS.maxLineChars));
+  await writeFile(assPath, buildAss({ cues: job.cues, telops, topics: job.topics }, job.style, DEFAULT_CUE_OPTIONS.maxLineChars));
   return assPath;
 };
 
@@ -107,6 +128,10 @@ export const burnIn = async (job: BurnJob, run: CommandRunner, renderPages: Rend
     await run("ffmpeg", buildBurnArgs(job.inputPath, await writeAss(job, job.telops, workDir), job.outputPath));
   });
 
+export interface CaptionResult extends CaptionEdit {
+  topics: TopicLabel[];
+}
+
 export const makeCaptions = async (
   inputPath: string,
   transcriptPath: string,
@@ -114,18 +139,20 @@ export const makeCaptions = async (
   options: CaptionOptions = DEFAULT_CAPTION_OPTIONS,
   tools: Toolkit = builtinToolkit(),
   renderPages: RenderPages = renderPagesInBrowser,
-): Promise<CaptionEdit> => {
+): Promise<CaptionResult> => {
   const transcript = await readSpeechTranscript(transcriptPath);
   const cues = buildCues(transcript);
   if (cues.length === 0) {
     throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
   }
   const generated = await editCaptions(cues, transcript, options.cuesPerBatch, tools.text);
-  const edit = { ...generated, telops: mergeTelops(generated.telops, options.handTelops, DEFAULT_CAPTION_REPLY_LIMITS.minTelopGap_s) };
+  const topics = await askTopics(transcript, options, tools.text);
+  const edit = { ...generated, telops: mergeTelops(generated.telops, options.handTelops, DEFAULT_CAPTION_REPLY_LIMITS.minTelopGap_s), topics };
   const maxLineChars = DEFAULT_CUE_OPTIONS.maxLineChars;
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, maxLineChars));
-  await writeFile(paths.dataPath, serializeCaptions({ cues: edit.cues, telops: edit.telops }));
-  await burnIn({ inputPath, outputPath: paths.videoPath, cues: edit.cues, telops: edit.telops, style: options.style }, tools.run, renderPages);
+  const data = { cues: edit.cues, telops: edit.telops, topics };
+  await writeFile(paths.dataPath, serializeCaptions(data));
+  await burnIn({ inputPath, outputPath: paths.videoPath, ...data, style: options.style }, tools.run, renderPages);
   return edit;
 };

@@ -43,26 +43,30 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 {
   "caption": { "font": "Hiragino Sans", "size": 160, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
   "speakerColors": { "host": "#8FD8FF", "other": "#B9F5A0" },
-  "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 60 },
+  "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 110 },
   "telopDuration_s": 4,
   "telopRenderer": "ass",
-  "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" }
+  "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" },
+  "topic": { "font": "Hiragino Sans", "size": 72, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 36 },
+  "showTopics": true
 }
 ```
 
 上の内容がそのまま既定値です。`captions --translate` も、訳した字幕の動画に同じファイルを使います。
 
-### `caption` と `telop`（文字の見た目）
+### `caption`、`telop`、`topic`（文字の見た目）
 
-| 項目           | 既定値（caption / telop） | 意味                                                                                             |
-| -------------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
-| `font`         | `Hiragino Sans`           | フォント名。カンマ、改行、`" ' < > \ ; { }` は使えません                                         |
-| `size`         | `160` / `92`              | 文字の大きさ。`160` だと字幕の一行いっぱいが画面の幅の九割ほどになり、スマートフォンでも読めます |
-| `color`        | `#FFFFFF` / `#FFE600`     | 文字の色。字幕ではゲストの色                                                                     |
-| `outlineColor` | `#000000` / `#1A1A1A`     | 縁取りの色                                                                                       |
-| `outline`      | `5` / `7`                 | 縁取りの太さ                                                                                     |
-| `bold`         | `true` / `true`           | 太字にするか                                                                                     |
-| `margin`       | `50` / `60`               | 画面の端からの距離。字幕は下端から、テロップは上端から                                           |
+| 項目           | 既定値（caption / telop / topic） | 意味                                                                                             |
+| -------------- | --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `font`         | `Hiragino Sans`                   | フォント名。カンマ、改行、`" ' < > \ ; { }` は使えません                                         |
+| `size`         | `160` / `92` / `72`               | 文字の大きさ。`160` だと字幕の一行いっぱいが画面の幅の九割ほどになり、スマートフォンでも読めます |
+| `color`        | `#FFFFFF` / `#FFE600` / `#FFFFFF` | 文字の色。字幕ではゲストの色                                                                     |
+| `outlineColor` | `#000000` / `#1A1A1A` / `#000000` | 縁取りの色                                                                                       |
+| `outline`      | `5` / `7` / `5`                   | 縁取りの太さ                                                                                     |
+| `bold`         | `true` / `true` / `true`          | 太字にするか                                                                                     |
+| `margin`       | `50` / `110` / `36`               | 画面の端からの距離。字幕は下端から、テロップと話題ラベルは上端から                               |
+
+`topic` は左上の話題ラベルです。いま何の話をしているかを短く常に出し、途中から見た人にも話の文脈がわかるようにします。テロップの既定の `margin` はこのラベルの下に来るよう取ってあり、一番長いテロップと一番長いラベルでも重なりません。
 
 ### その他の項目
 
@@ -76,12 +80,13 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 | `htmlTelop.bandShade` | `#7A002C` | 帯の下の影の色                                                                    |
 | `htmlTelop.border`    | `#FFFFFF` | 帯の縁取りの色                                                                    |
 | `htmlTelop.label`     | `""`      | 角に付ける小さな札（例: `POINT`）。空なら付けません                               |
+| `showTopics`          | `true`    | `false` にすると話題ラベルを出さず、文章モデルにも頼みません                      |
 
 `"telopRenderer": "html"` のときも、テロップの文字は `telop` の `font`、`size`、`color`、`outlineColor` を使います。`htmlTelop` にほかの項目を書くと誤りになります。
 
 ### ショート動画
 
-`shorts --style` も同じファイルを使います。字幕は `caption` と `speakerColors` を、上部の見出しは `telop` のフォント、大きさ、色、縁取りを使います。字幕の大きさは、一行いっぱいが横長の画面を埋めるのと同じ割合で細い画面を埋めるよう縮め、余白（`margin`）は縦長の配置のものに置き換わります（字幕は再生画面のボタンより上、見出しは上端から少し下）。場面の中のテロップは `telop` と `telopDuration_s` を使います。`telopRenderer` と `htmlTelop` は使いません（いつも縁取りの文字で描きます）。ショート動画だけが描くものは `shorts` にまとめます。
+`shorts --style` も同じファイルを使います。字幕は `caption` と `speakerColors` を、上部の見出しは `telop` のフォント、大きさ、色、縁取りを使います。字幕の大きさは、一行いっぱいが横長の画面を埋めるのと同じ割合で細い画面を埋めるよう縮め、余白（`margin`）は縦長の配置のものに置き換わります（字幕は再生画面のボタンより上、見出しは上端から少し下）。場面の中のテロップは `telop` と `telopDuration_s` を使います。`telopRenderer` と `htmlTelop` は使いません（いつも縁取りの文字で描きます）。ショート動画には見出しがあるので、話題ラベルは描きません。ショート動画だけが描くものは `shorts` にまとめます。
 
 | 項目                       | 既定                                                                                                                                  | 意味                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |

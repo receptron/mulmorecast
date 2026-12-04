@@ -18,7 +18,7 @@ afterAll(() => {
 });
 
 const cue = (start_s: number, text: string) => ({ start_s, end_s: start_s + 2, text, speaker: "guest" as const });
-const DATA = { cues: [cue(0, "こんにちは"), cue(3, "ソフト市場は小さい"), cue(6, "しいたけより")], telops: [{ start_s: 3, text: "しいたけ以下" }] };
+const DATA = { cues: [cue(0, "こんにちは"), cue(3, "ソフト市場は小さい"), cue(6, "しいたけより")], telops: [{ start_s: 3, text: "しいたけ以下" }], topics: [] };
 
 const reply = (captions: [number, string][], telops: [number, string][] = []): string =>
   JSON.stringify({ captions: captions.map(([id, text]) => ({ id, text })), telops: telops.map(([id, text]) => ({ id, text })) });
@@ -158,7 +158,9 @@ describe("translateCaptions", () => {
       { start_s: 3, text: "b" },
       { start_s: 7, text: "c" },
     ];
-    expect(splitForTranslation({ cues: DATA.cues, telops }, 2).map((batch) => [batch.cues.length, batch.telops.map((telop) => telop.text)])).toEqual([
+    expect(
+      splitForTranslation({ cues: DATA.cues, telops, topics: [] }, 2).map((batch) => [batch.cues.length, batch.telops.map((telop) => telop.text)]),
+    ).toEqual([
       [2, ["a", "b"]],
       [1, ["c"]],
     ]);
@@ -201,6 +203,71 @@ describe("translateCaptions", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain("[1] 0:03 ソフト市場は小さい");
     expect(prompts[1]).not.toContain("こんにちは");
+    expect(translated.cues.map((entry) => entry.text)).toEqual(["Hello", "The software market is small", "Smaller than shiitake"]);
+  });
+
+  it("translates the topic labels with the first batch, ahead of its telops, and hands them back apart", async () => {
+    const prompts: string[] = [];
+    const withTopics = { ...DATA, topics: [{ start_s: 0, text: "市場の話" }] };
+    const text = scripted(
+      [
+        reply(
+          [
+            [1, "Hello"],
+            [2, "The software market is small"],
+            [3, "Smaller than shiitake"],
+          ],
+          [
+            [1, "The market"],
+            [2, "Below shiitake"],
+          ],
+        ),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions(withTopics, "en", text);
+    expect(prompts[0]).toContain("[1] 0:00 市場の話\n[2] 0:03 しいたけ以下");
+    expect(translated.topics).toEqual([{ start_s: 0, text: "The market" }]);
+    expect(translated.telops).toEqual([{ start_s: 3, text: "Below shiitake" }]);
+  });
+
+  it("asks again for a missing topic label together with missing captions and telops, and keeps each in its place", async () => {
+    const prompts: string[] = [];
+    const withTopics = {
+      ...DATA,
+      topics: [
+        { start_s: 0, text: "市場の話" },
+        { start_s: 6, text: "しいたけの話" },
+      ],
+    };
+    const text = scripted(
+      [
+        reply(
+          [
+            [1, "Hello"],
+            [3, "Smaller than shiitake"],
+          ],
+          [[1, "The market"]],
+        ),
+        reply(
+          [[1, "The software market is small"]],
+          [
+            [1, "About shiitake"],
+            [2, "Below shiitake"],
+          ],
+        ),
+      ],
+      prompts,
+    );
+    const translated = await translateCaptions(withTopics, "en", text);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("[1] 0:06 しいたけの話\n[2] 0:03 しいたけ以下");
+    expect(prompts[1]).not.toContain("市場の話");
+    expect(translated.topics).toEqual([
+      { start_s: 0, text: "The market" },
+      { start_s: 6, text: "About shiitake" },
+    ]);
+    expect(translated.telops).toEqual([{ start_s: 3, text: "Below shiitake" }]);
     expect(translated.cues.map((entry) => entry.text)).toEqual(["Hello", "The software market is small", "Smaller than shiitake"]);
   });
 
@@ -247,7 +314,7 @@ describe("makeTranslatedCaptions", () => {
 
   it("refuses worded captions with nothing in them before asking the model", async () => {
     const sourceDataPath = path.join(workDir, "empty.captions.json");
-    writeFileSync(sourceDataPath, serializeCaptions({ cues: [], telops: [] }));
+    writeFileSync(sourceDataPath, serializeCaptions({ cues: [], telops: [], topics: [] }));
     const calls: string[] = [];
     const run: CommandRunner = (command) => {
       calls.push(command);

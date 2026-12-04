@@ -43,26 +43,30 @@ Sizes, outlines and margins are in pixels of a 1920x1080 frame and scale with th
 {
   "caption": { "font": "Hiragino Sans", "size": 160, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
   "speakerColors": { "host": "#8FD8FF", "other": "#B9F5A0" },
-  "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 60 },
+  "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 110 },
   "telopDuration_s": 4,
   "telopRenderer": "ass",
-  "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" }
+  "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" },
+  "topic": { "font": "Hiragino Sans", "size": 72, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 36 },
+  "showTopics": true
 }
 ```
 
 The block above is the full default. `captions --translate` takes the same file for the translated video.
 
-### `caption` and `telop` (text style)
+### `caption`, `telop` and `topic` (text style)
 
-| Field          | Default (caption / telop) | Meaning                                                                                                         |
-| -------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `font`         | `Hiragino Sans`           | font family; may not contain a comma, a line break or `" ' < > \ ; { }`                                         |
-| `size`         | `160` / `92`              | font size; at `160` a full caption line spans about nine tenths of the frame width, so captions read on a phone |
-| `color`        | `#FFFFFF` / `#FFE600`     | text colour; for captions, the guest's colour                                                                   |
-| `outlineColor` | `#000000` / `#1A1A1A`     | outline colour                                                                                                  |
-| `outline`      | `5` / `7`                 | outline width                                                                                                   |
-| `bold`         | `true` / `true`           | bold text                                                                                                       |
-| `margin`       | `50` / `60`               | distance from the frame edge: bottom for captions, top for telops                                               |
+| Field          | Default (caption / telop / topic) | Meaning                                                                                                         |
+| -------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `font`         | `Hiragino Sans`                   | font family; may not contain a comma, a line break or `" ' < > \ ; { }`                                         |
+| `size`         | `160` / `92` / `72`               | font size; at `160` a full caption line spans about nine tenths of the frame width, so captions read on a phone |
+| `color`        | `#FFFFFF` / `#FFE600` / `#FFFFFF` | text colour; for captions, the guest's colour                                                                   |
+| `outlineColor` | `#000000` / `#1A1A1A` / `#000000` | outline colour                                                                                                  |
+| `outline`      | `5` / `7` / `5`                   | outline width                                                                                                   |
+| `bold`         | `true` / `true` / `true`          | bold text                                                                                                       |
+| `margin`       | `50` / `110` / `36`               | distance from the frame edge: bottom for captions, top for telops and the topic label                           |
+
+`topic` is the topic label at the top left: a few words on what is being talked about, shown all the time so a viewer joining midway has context. The telops' default `margin` leaves room for it, so the longest telop and the longest label do not overlap.
 
 ### Other fields
 
@@ -76,12 +80,13 @@ The block above is the full default. `captions --translate` takes the same file 
 | `htmlTelop.bandShade` | `#7A002C` | the drop shade under the banner                                                            |
 | `htmlTelop.border`    | `#FFFFFF` | banner border                                                                              |
 | `htmlTelop.label`     | `""`      | a small corner tag such as `POINT`; empty for none                                         |
+| `showTopics`          | `true`    | `false` leaves the topic labels out and does not ask the text model for them               |
 
 With `"telopRenderer": "html"`, the telop text still takes `telop.font`, `size`, `color` and `outlineColor`. Other keys in `htmlTelop` are errors.
 
 ### Shorts
 
-`shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; the caption size is scaled so a full line fills the narrow frame as a full line fills the wide one, and their margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). Telops inside a clip use `telop` and `telopDuration_s`; `telopRenderer` and `htmlTelop` do not apply (they are always drawn as outlined text). What only shorts draw is under `shorts`:
+`shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; the caption size is scaled so a full line fills the narrow frame as a full line fills the wide one, and their margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). Telops inside a clip use `telop` and `telopDuration_s`; `telopRenderer` and `htmlTelop` do not apply (they are always drawn as outlined text). Shorts have a title of their own and draw no topic label. What only shorts draw is under `shorts`:
 
 | Field                      | Default                                                                                                                               | Meaning                                                                                                |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |

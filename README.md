@@ -4,14 +4,14 @@
 
 Give it one recorded talk or interview and it makes:
 
-| Output    | What it becomes                                                                  |
-| --------- | -------------------------------------------------------------------------------- |
-| video     | the video, edited: silences, too-quiet parts, fillers and your own cuts removed  |
-| captions  | an SRT caption track, and a copy of the video with captions and telops burned in |
-| podcast   | audio only, with chapters, jingles and even loudness                             |
-| thumbnail | a thumbnail image: a good frame of the speaker with a catch line                 |
-| shorts    | vertical short clips of the moments that stand alone, with captions and a title  |
-| blog      | a blog post written from the transcript, with YouTube chapters                   |
+| Output    | What it becomes                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| video     | the video, edited: silences, too-quiet parts, fillers and your own cuts removed                |
+| captions  | an SRT caption track, and a copy of the video with captions, telops and topic labels burned in |
+| podcast   | audio only, with chapters, jingles and even loudness                                           |
+| thumbnail | a thumbnail image: a good frame of the speaker with a catch line                               |
+| shorts    | vertical short clips of the moments that stand alone, with captions and a title                |
+| blog      | a blog post written from the transcript, with YouTube chapters                                 |
 
 Transcription (local Whisper), cutting, face detection and rendering all run on your machine. Only the transcript goes to the text model (Claude Code by default); frames never leave the machine.
 
@@ -116,9 +116,9 @@ Give it the same input as `video`. It serves a page on this machine only (defaul
 node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>] [--translate <language>]
 ```
 
-Writes `<name>.srt`, `<name>.captioned.mp4` and `<name>.captions.json` (the worded captions, which `shorts` reuses). The text model tidies each caption, says who is speaking (captions are coloured by speaker) and picks telops; your hand telops are added. `--style` changes fonts, sizes, colours and the telop look, including TV-show style HTML banners (`"telopRenderer": "html"`); see [Caption style](docs/configuration.md#caption-style-captions---style).
+Writes `<name>.srt`, `<name>.captioned.mp4` and `<name>.captions.json` (the worded captions, which `shorts` reuses). The text model tidies each caption, says who is speaking (captions are coloured by speaker), picks telops, and names the topic of each part of the talk, shown at the top left all the time so a viewer joining midway knows what is being discussed; your hand telops are added. `--style` changes fonts, sizes, colours and the telop look, including TV-show style HTML banners (`"telopRenderer": "html"`); see [Caption style](docs/configuration.md#caption-style-captions---style).
 
-**Other languages.** After a normal run, `captions <edited-video> --translate en` translates those worded captions and telops (a language tag such as `en`, `zh-TW` or `zh-Hant-TW`, written in its standard form — `EN` becomes `en` — and used in the file names) into `<name>.en.srt` (add it to YouTube as another caption track), `<name>.en.captions.json` and `<name>.en.captioned.mp4`; the Japanese files stay as they are.
+**Other languages.** After a normal run, `captions <edited-video> --translate en` translates those worded captions, telops and topic labels (a language tag such as `en`, `zh-TW` or `zh-Hant-TW`, written in its standard form — `EN` becomes `en` — and used in the file names) into `<name>.en.srt` (add it to YouTube as another caption track), `<name>.en.captions.json` and `<name>.en.captioned.mp4`; the Japanese files stay as they are.
 
 ### thumbnail
 

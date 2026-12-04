@@ -7,7 +7,7 @@
 | 出力           | できるもの                                                                 |
 | -------------- | -------------------------------------------------------------------------- |
 | 動画           | 無音、聞き取れないほど小さい部分、言いよどみ、手で指定した部分を切った動画 |
-| 字幕           | SRT の字幕ファイルと、字幕とテロップを焼き込んだ動画                       |
+| 字幕           | SRT の字幕ファイルと、字幕、テロップ、話題ラベルを焼き込んだ動画           |
 | ポッドキャスト | 音声だけの番組。チャプター、ジングル、音量の調整つき                       |
 | サムネイル     | 話し手がよく写ったコマにキャッチコピーを載せた画像                         |
 | ショート動画   | 単独で成り立つ場面を切り出した縦長の短い動画。字幕と見出しつき             |
@@ -116,9 +116,9 @@ node lib/cli.js review <input-video> [output-dir] [--port <port>]
 node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>] [--translate <言語>]
 ```
 
-`<name>.srt`、`<name>.captioned.mp4`、`<name>.captions.json`（整えた字幕。`shorts` が使い回します）を書きます。文章モデルが字幕を整え、誰が話しているかを判定し（字幕は話し手ごとに色が変わります）、テロップを選びます。手で書いたテロップも加わります。`--style` でフォント、文字の大きさ、色、テロップの見た目を変えられます。テレビ番組風の HTML の帯（`"telopRenderer": "html"`）も選べます。[字幕の見た目](docs/ja/configuration.md#字幕の見た目-captions---style)を参照してください。
+`<name>.srt`、`<name>.captioned.mp4`、`<name>.captions.json`（整えた字幕。`shorts` が使い回します）を書きます。文章モデルが字幕を整え、誰が話しているかを判定し（字幕は話し手ごとに色が変わります）、テロップを選び、話のまとまりごとに話題を名付けます。話題は左上に常に出すので、途中から見た人にも何の話かわかります。手で書いたテロップも加わります。`--style` でフォント、文字の大きさ、色、テロップの見た目を変えられます。テレビ番組風の HTML の帯（`"telopRenderer": "html"`）も選べます。[字幕の見た目](docs/ja/configuration.md#字幕の見た目-captions---style)を参照してください。
 
-**ほかの言語。** 普通に一度実行した後、`captions <edited-video> --translate en` で、その整えた字幕とテロップを翻訳します（言語は `en`、`zh-TW`、`zh-Hant-TW` などの言語タグ。`EN` は `en` のように標準の書き方に直してファイル名に使います）。`<name>.en.srt`（YouTube に別の字幕として登録します）、`<name>.en.captions.json`、`<name>.en.captioned.mp4` を書き、日本語のファイルはそのまま残します。
+**ほかの言語。** 普通に一度実行した後、`captions <edited-video> --translate en` で、その整えた字幕、テロップ、話題ラベルを翻訳します（言語は `en`、`zh-TW`、`zh-Hant-TW` などの言語タグ。`EN` は `en` のように標準の書き方に直してファイル名に使います）。`<name>.en.srt`（YouTube に別の字幕として登録します）、`<name>.en.captions.json`、`<name>.en.captioned.mp4` を書き、日本語のファイルはそのまま残します。
 
 ### thumbnail
 

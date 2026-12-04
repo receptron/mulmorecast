@@ -64,7 +64,10 @@ describe.skipIf(!libassReady)("makeShorts end to end (needs ffmpeg 7+ with libas
       ]);
       const paths = pathsIn("talk");
       writeFileSync(paths.transcriptPath, JSON.stringify(TRANSCRIPT));
-      writeFileSync(paths.captionsDataPath, serializeCaptions({ cues: [{ start_s: 6, end_s: 9, text: "整えた字幕", speaker: "host" }], telops: [] }));
+      writeFileSync(
+        paths.captionsDataPath,
+        serializeCaptions({ cues: [{ start_s: 6, end_s: 9, text: "整えた字幕", speaker: "host" }], telops: [], topics: [] }),
+      );
       const prompts: string[] = [];
       const faceLooks: number[] = [];
       const detectFace: FaceDetector = (frame) => {
