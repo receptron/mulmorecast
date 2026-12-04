@@ -1,0 +1,32 @@
+---
+name: mulmorecast-review
+description: Fix the edit by hand with mulmorecast's local review page — mark cuts and telops while watching the edited video, save them into <name>.edits.json, then render again.
+---
+
+# Review page and hand edits
+
+## Ask first
+
+- Which recording (the same input they gave `video`) and output folder. `video` must have run already: the page needs `<name>.edited.mp4` and `<name>.edited.map.json`.
+- Whether port 4321 is free; if not, pick another with `--port`.
+
+## Steps
+
+1. `node lib/cli.js review talk.mp4 out` — prints `review … at http://127.0.0.1:4321/ (Ctrl-C to stop)` and `saves add to out/talk.edits.json`. Run it in the background and give the user the URL. The page answers on this machine only.
+2. Tell them how to use the page: the edited video plays beside its transcript; ✂ cuts one line, they can cut from one point to another, or add a telop at the playhead; saving appends to `talk.edits.json` (new entries carry `"note": "review"`). Existing entries are kept as written.
+3. When they are done, stop the server, then run `node lib/cli.js video talk.mp4 out` and `node lib/cli.js captions out/talk.edited.mp4 out` again. Re-run any other outputs they want refreshed (thumbnail, podcast, blog, shorts), since the edited video changed.
+
+The file can also be edited by hand. Times are on the **original recording's** clock (`m:ss`, `h:mm:ss`, or seconds):
+
+```json
+{
+  "cuts": [{ "start": "0:00", "end": "2:02", "note": "before the greeting" }],
+  "telops": [{ "at": "5:10", "text": "Guest arrives" }]
+}
+```
+
+Any other key is an error. A telop whose moment was cut is reported and left out.
+
+## Explaining the result
+
+After `video`, point out the `hand cuts from …: N, …s` line, and any telop it reported as cut. After `captions`, the telop count includes their hand telops.

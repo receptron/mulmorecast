@@ -1,0 +1,27 @@
+---
+name: mulmorecast-translate
+description: Make a translated caption track (SRT) and captioned video in another language from mulmorecast's worded captions, keeping each caption's timing and speaker.
+---
+
+# Translated captions
+
+## Ask first
+
+- The language, as a tag: `en`, `zh-TW`, `ko`, …
+- That `captions` has already run on the edited video: translation reads `out/<name>.edited.captions.json`. If it is missing, run `captions` first.
+- Whether they need the burned-in video too, or only the SRT (both are always written; the video takes as long as a normal `captions` run).
+
+## Run
+
+```bash
+node lib/cli.js captions out/talk.edited.mp4 out --translate en [--style style.json]
+```
+
+Only the caption and telop text goes to the text model, in batches.
+
+## Explaining the result
+
+- It prints `N captions and M telops translated to en`, then `out/talk.edited.en.srt`, `out/talk.edited.en.captions.json` and `out/talk.edited.en.captioned.mp4`. The original-language files are untouched.
+- On YouTube the `.en.srt` is added as another caption track for the same video.
+- If it stops with `no usable en translation for the lines at … (asked twice)`, the model did not answer those lines twice; run it again. Nothing half-translated is left as the final track.
+- `shorts` keeps the original-language captions.

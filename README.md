@@ -23,6 +23,10 @@ Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output
 - [Configuration](docs/configuration.md): every JSON file (hand edits, caption and thumbnail styles, providers), with its fields and defaults
 - [Output files](docs/outputs.md): every file the commands write, and which command reads it
 
+## Using it with Claude Code
+
+Open this repository in Claude Code and ask it how to use mulmorecast, or to make the outputs from your video. [CLAUDE.md](CLAUDE.md) tells it to ask what you want first and walk you through each step with the skills in [.claude/skills/](.claude/skills/) (setup check, the whole pipeline, review, shorts, styles, translation, troubleshooting); your video stays on your machine. Everything the tool can do, by category, is in [SPEC.ja.md](SPEC.ja.md) (Japanese).
+
 ## Requirements
 
 - Node.js 24+
