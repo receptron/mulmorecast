@@ -1,3 +1,4 @@
+import { isRecord } from "../is_record.js";
 import { type FrameRate, parseFrameRate } from "./frame_grid.js";
 
 export interface ProbeResult {
@@ -6,8 +7,6 @@ export interface ProbeResult {
   frameRate: FrameRate;
   videoStart_s: number;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 const readPositive = (value: unknown): number | undefined => {
   const parsed = Number(value);
