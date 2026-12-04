@@ -1,23 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { buildFilterScript, buildSelectExpression } from "../src/video/render_filter.js";
 
+const PAL = { numerator: 25, denominator: 1 };
+
 describe("buildSelectExpression", () => {
-  it("joins ranges with + and fixes the precision", () => {
+  it("joins inclusive frame ranges with +", () => {
     expect(
       buildSelectExpression([
-        { start_s: 0, end_s: 2.1 },
-        { start_s: 2.9, end_s: 5.123456 },
+        { first: 0, last: 52 },
+        { first: 72, last: 124 },
       ]),
-    ).toBe("between(t,0.000,2.100)+between(t,2.900,5.123)");
+    ).toBe("between(n,0,52)+between(n,72,124)");
   });
 });
 
 describe("buildFilterScript", () => {
-  const script = buildFilterScript([{ start_s: 1, end_s: 2 }]);
+  const script = buildFilterScript([{ first: 25, last: 49 }], PAL);
 
-  it("selects the same ranges for video and audio", () => {
-    expect(script).toContain("[0:v:0]select='between(t,1.000,2.000)',setpts=N/FRAME_RATE/TB[v]");
-    expect(script).toContain("[0:a:0]aselect='between(t,1.000,2.000)',asetpts=N/SR/TB");
+  it("selects the same frame numbers for video and audio", () => {
+    expect(script).toContain("[0:v:0]select='between(n,25,49)',setpts=N/FRAME_RATE/TB[v]");
+    expect(script).toContain("aselect='between(n,25,49)',asetpts=N/SR/TB");
+  });
+
+  it("cuts audio into frames exactly one video frame long first", () => {
+    expect(script).toContain("[0:a:0]aresample=48000,asetnsamples=n=1920:p=0,aselect=");
+  });
+
+  it("raises the selection rate when the frame rate needs it", () => {
+    expect(buildFilterScript([{ first: 0, last: 1 }], { numerator: 30000, denominator: 1001 })).toContain("aresample=60000,asetnsamples=n=2002:p=0");
   });
 
   it("normalizes loudness and resamples back to 48 kHz", () => {
@@ -25,10 +35,12 @@ describe("buildFilterScript", () => {
   });
 
   it("uses a custom loudness target", () => {
-    expect(buildFilterScript([{ start_s: 0, end_s: 1 }], { integratedLufs: -16, truePeakDb: -1, loudnessRangeLu: 7 })).toContain("loudnorm=I=-16:TP=-1:LRA=7");
+    expect(buildFilterScript([{ first: 0, last: 1 }], PAL, { integratedLufs: -16, truePeakDb: -1, loudnessRangeLu: 7 })).toContain(
+      "loudnorm=I=-16:TP=-1:LRA=7",
+    );
   });
 
   it("refuses to build a graph that keeps nothing", () => {
-    expect(() => buildFilterScript([])).toThrow(/nothing to keep/);
+    expect(() => buildFilterScript([], PAL)).toThrow(/nothing to keep/);
   });
 });

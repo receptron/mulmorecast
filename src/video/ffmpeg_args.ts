@@ -3,10 +3,8 @@ const ANALYSIS_SAMPLE_RATE_HZ = 16_000;
 export const buildProbeArgs = (inputPath: string): string[] => [
   "-v",
   "error",
-  "-select_streams",
-  "a:0",
   "-show_entries",
-  "stream=index:format=duration",
+  "stream=codec_type,r_frame_rate:format=duration",
   "-of",
   "json",
   inputPath,

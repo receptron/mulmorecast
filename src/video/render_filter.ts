@@ -1,4 +1,4 @@
-import type { TimeRange } from "./plan_cuts.js";
+import { type FrameRange, type FrameRate, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
 
 export interface LoudnessTarget {
   integratedLufs: number;
@@ -10,22 +10,27 @@ export interface LoudnessTarget {
 const DEFAULT_LOUDNESS_TARGET: LoudnessTarget = { integratedLufs: -14, truePeakDb: -1.5, loudnessRangeLu: 11 };
 
 const OUTPUT_SAMPLE_RATE_HZ = 48_000;
-const TIME_DECIMALS = 3;
 
-const formatTime = (time_s: number): string => time_s.toFixed(TIME_DECIMALS);
+export const buildSelectExpression = (ranges: readonly FrameRange[]): string => ranges.map((range) => `between(n,${range.first},${range.last})`).join("+");
 
-export const buildSelectExpression = (keep: readonly TimeRange[]): string =>
-  keep.map((range) => `between(t,${formatTime(range.start_s)},${formatTime(range.end_s)})`).join("+");
-
-// loudnorm upsamples to 192 kHz internally, so the output is resampled back explicitly.
-export const buildFilterScript = (keep: readonly TimeRange[], target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string => {
-  if (keep.length === 0) {
+// Video and audio are selected by the same frame numbers, with one audio frame per video frame, so
+// every cut removes exactly the same duration from both and sync cannot drift however many cuts there
+// are. loudnorm upsamples to 192 kHz internally, so the output is resampled back explicitly.
+export const buildFilterScript = (ranges: readonly FrameRange[], frameRate: FrameRate, target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string => {
+  if (ranges.length === 0) {
     throw new Error("nothing to keep: the filter would produce an empty video");
   }
-  const expression = buildSelectExpression(keep);
+  const expression = buildSelectExpression(ranges);
+  const selectionRate_hz = selectionSampleRate(frameRate, OUTPUT_SAMPLE_RATE_HZ);
+  const frameSamples = samplesPerFrame(selectionRate_hz, frameRate);
   const loudnorm = `loudnorm=I=${target.integratedLufs}:TP=${target.truePeakDb}:LRA=${target.loudnessRangeLu}`;
-  return [
-    `[0:v:0]select='${expression}',setpts=N/FRAME_RATE/TB[v];`,
-    `[0:a:0]aselect='${expression}',asetpts=N/SR/TB,${loudnorm},aresample=${OUTPUT_SAMPLE_RATE_HZ}[a]`,
-  ].join("\n");
+  const audioChain = [
+    `aresample=${selectionRate_hz}`,
+    `asetnsamples=n=${frameSamples}:p=0`,
+    `aselect='${expression}'`,
+    "asetpts=N/SR/TB",
+    loudnorm,
+    `aresample=${OUTPUT_SAMPLE_RATE_HZ}`,
+  ];
+  return [`[0:v:0]select='${expression}',setpts=N/FRAME_RATE/TB[v];`, `[0:a:0]${audioChain.join(",")}[a]`].join("\n");
 };
