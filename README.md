@@ -80,7 +80,7 @@ Reads `<output-dir>/<name>.transcript.json` (as `blog` does) and writes `<output
 
 1. Claude Code reads the timed transcript and picks a title and chapters (where the topic changes). Each chapter start is moved to the nearest spoken line, and chapters shorter than a minute are merged into the one before.
 2. [jinglescript](https://www.npmjs.com/package/jinglescript) renders an intro, a chapter stinger and an outro from the scores in `assets/podcast/` (the same scores give the same audio every time; edit them to change the show's sound).
-3. ffmpeg plays intro, chapter 1, then a pause, the stinger and a pause before each next chapter, and the outro; jingles sit a little under the speech, the whole is normalised to -16 LUFS / -1.5 dBTP, and the title and chapters are written into the MP3 (ID3 chapters).
+3. ffmpeg plays intro, chapter 1, then a pause, the stinger and a pause before each next chapter, and the outro; jingles sit a little under the speech, the whole is normalised to -16 LUFS / -1.5 dBTP, and the title and chapters are written into the MP3 (ID3 chapters; each later chapter starts at the pause before its stinger, so a jump plays the stinger first).
 
 Give it the edited video, whose speech is already trimmed, so the podcast has no long silences.
 
