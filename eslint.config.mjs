@@ -45,6 +45,13 @@ export default tseslint.config(
   },
   sonarjs.configs.recommended,
   security.configs.recommended,
+  {
+    rules: {
+      // This CLI exists to read and write paths the user typed, so every fs call has a non-literal
+      // path and the rule flags all of them without separating a real traversal from normal use.
+      "security/detect-non-literal-fs-filename": "off",
+    },
+  },
   prettierRecommended,
 
   { languageOptions: { globals: globals.node } },

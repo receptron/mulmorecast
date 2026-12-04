@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { parseProbe } from "../src/video/probe.js";
+
+const VIDEO = '{"codec_type":"video","r_frame_rate":"25/1","start_time":"0.000000"}';
+const AUDIO = '{"codec_type":"audio","r_frame_rate":"0/0"}';
+const probeJson = (streams: string, format = '{"duration":"6.000000"}'): string => `{"streams":[${streams}],"format":${format}}`;
+
+describe("parseProbe", () => {
+  it("reads the duration, the audio track and the frame rate", () => {
+    expect(parseProbe(probeJson(`${AUDIO},${VIDEO}`))).toEqual({
+      videoDuration_s: 6,
+      hasAudio: true,
+      frameRate: { numerator: 25, denominator: 1 },
+      videoStart_s: 0,
+    });
+  });
+
+  it("reads the video stream's start time", () => {
+    expect(parseProbe(probeJson('{"codec_type":"video","r_frame_rate":"25/1","start_time":"1.400000"}')).videoStart_s).toBeCloseTo(1.4, 9);
+  });
+
+  it.each(['"N/A"', "null"])("treats a missing start time (%s) as zero", (startTime) => {
+    expect(parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"25/1","start_time":${startTime}}`)).videoStart_s).toBe(0);
+  });
+
+  it("rejects a video track with no frame rate", () => {
+    expect(() => parseProbe(probeJson('{"codec_type":"video"}'))).toThrow(/no video frame rate/);
+  });
+
+  it("bounds the duration by the video track when the audio runs longer", () => {
+    const json = probeJson(
+      '{"codec_type":"video","r_frame_rate":"25/1","duration":"1.000000"},{"codec_type":"audio","duration":"2.000000"}',
+      '{"duration":"2.000000"}',
+    );
+    expect(parseProbe(json).videoDuration_s).toBe(1);
+  });
+
+  it.each(['"N/A"', '"0"', "null"])("falls back to the container duration when the video track reports %s", (duration) => {
+    expect(parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"25/1","duration":${duration}}`, '{"duration":"2.021000"}')).videoDuration_s).toBeCloseTo(
+      2.021,
+      9,
+    );
+  });
+
+  it("reports a video without audio", () => {
+    expect(parseProbe(probeJson(VIDEO)).hasAudio).toBe(false);
+  });
+
+  it("uses the first video track", () => {
+    expect(parseProbe(probeJson(`${VIDEO},{"codec_type":"video","r_frame_rate":"30/1"}`)).frameRate.numerator).toBe(25);
+  });
+
+  it("ignores stream entries that are not objects", () => {
+    expect(parseProbe(probeJson(`null,"x",${VIDEO}`)).frameRate.numerator).toBe(25);
+  });
+
+  it.each([probeJson(AUDIO), '{"format":{"duration":"6.0"}}'])("rejects a file with no usable video track: %s", (json) => {
+    expect(() => parseProbe(json)).toThrow(/no video track/);
+  });
+
+  it("rejects an unusable frame rate", () => {
+    expect(() => parseProbe(probeJson('{"codec_type":"video","r_frame_rate":"0/0"}'))).toThrow(/unusable video frame rate/);
+  });
+
+  it.each(["{}", '{"duration":"N/A"}', '{"duration":"0"}', '"6"'])("rejects a missing or unusable duration: %s", (format) => {
+    expect(() => parseProbe(probeJson(VIDEO, format))).toThrow(/no usable duration/);
+  });
+
+  it.each(["[]", "null", '"text"'])("rejects output that is not an object: %s", (json) => {
+    expect(() => parseProbe(json)).toThrow(/not a JSON object/);
+  });
+
+  it("rejects malformed JSON", () => {
+    expect(() => parseProbe("{")).toThrow(SyntaxError);
+  });
+});

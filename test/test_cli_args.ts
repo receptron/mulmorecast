@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { parseCli } from "../src/cli_args.js";
+import { DEFAULT_CUT_OPTIONS } from "../src/video/plan_cuts.js";
+
+const failureMessage = (argv: readonly string[]): string => {
+  const parsed = parseCli(argv);
+  return parsed.ok ? "" : parsed.message;
+};
+
+describe("parseCli", () => {
+  it("parses the video command with defaults", () => {
+    expect(parseCli(["video", "talk.mp4"])).toEqual({ ok: true, command: { inputPath: "talk.mp4", outputDir: "output", cutOptions: DEFAULT_CUT_OPTIONS } });
+  });
+
+  it("reads the output dir and both options", () => {
+    const parsed = parseCli(["video", "talk.mp4", "out", "--margin-db", "15", "--min-cut", "0.8"]);
+    expect(parsed).toEqual({
+      ok: true,
+      command: { inputPath: "talk.mp4", outputDir: "out", cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb: 15, minCut_s: 0.8 } },
+    });
+  });
+
+  it("shows usage with no arguments", () => {
+    expect(failureMessage([])).toContain("usage:");
+  });
+
+  it("names an unknown command", () => {
+    expect(failureMessage(["podcast", "talk.mp4"])).toContain('unknown command "podcast"');
+  });
+
+  it("requires an input video", () => {
+    expect(failureMessage(["video"])).toContain("expected <input-video>");
+  });
+
+  it("rejects extra positionals", () => {
+    expect(failureMessage(["video", "a.mp4", "out", "extra"])).toContain("expected <input-video>");
+  });
+
+  it.each(["abc", "0", "1x", ""])("rejects a margin that is not a positive number: %j", (value) => {
+    expect(failureMessage(["video", "talk.mp4", "--margin-db", value])).toContain("--margin-db must be a positive number");
+  });
+
+  it("rejects a negative value", () => {
+    expect(failureMessage(["video", "talk.mp4", "--min-cut=-3"])).toContain("--min-cut must be a positive number");
+  });
+
+  it("rejects an unknown option", () => {
+    expect(failureMessage(["video", "talk.mp4", "--loud"])).toContain("--loud");
+  });
+
+  it("rejects an option without a value", () => {
+    expect(failureMessage(["video", "talk.mp4", "--min-cut"])).toContain("--min-cut");
+  });
+});
