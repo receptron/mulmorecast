@@ -1,3 +1,5 @@
+import { buildAlignedAudioFilters, type RenderTimeline } from "../video/render_filter.js";
+
 export interface WhisperOptions {
   model: string;
   language: string;
@@ -6,6 +8,8 @@ export interface WhisperOptions {
 
 // Whisper imitates the style of the prompt. Without fillers in it, it drops えー / あのー from the
 // transcript, and the filler cut cannot find them; with them it also keeps more of the speech.
+// The prompt is carried into every 30 s window: given only to the first, one window that drops
+// fillers and punctuation sets that style for the rest of the file.
 const FILLER_PROMPTS: ReadonlyMap<string, string> = new Map([
   ["ja", "えー、あのー、まあ、その、えっと、なんか、うん、はい。えーと、あのですね、まあ、そうですね。"],
 ]);
@@ -16,9 +20,10 @@ export const DEFAULT_WHISPER_OPTIONS: WhisperOptions = { model: "turbo", languag
 
 const WHISPER_SAMPLE_RATE_HZ = 16_000;
 
-export const buildExtractAudioArgs = (inputPath: string, wavPath: string): string[] => [
-  ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath],
-  ...["-map", "0:a:0", "-vn", "-ac", "1", "-ar", String(WHISPER_SAMPLE_RATE_HZ), "-c:a", "pcm_s16le", wavPath],
+// The audio is put on the video's clock, as for the cut analysis, so transcript times are video times.
+export const buildExtractAudioArgs = (inputPath: string, wavPath: string, timeline: RenderTimeline): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath, "-map", "0:a:0", "-vn"],
+  ...["-af", buildAlignedAudioFilters(WHISPER_SAMPLE_RATE_HZ, timeline).join(","), "-ac", "1", "-c:a", "pcm_s16le", wavPath],
 ];
 
 // fp16 is off because Whisper only runs it on CUDA and warns on every other device.
@@ -26,5 +31,5 @@ export const buildWhisperArgs = (wavPath: string, outputDir: string, options: Wh
   wavPath,
   ...["--model", options.model, "--language", options.language],
   ...["--word_timestamps", "True", "--output_format", "json", "--output_dir", outputDir, "--fp16", "False", "--verbose", "False"],
-  ...(options.initialPrompt === undefined ? [] : ["--initial_prompt", options.initialPrompt]),
+  ...(options.initialPrompt === undefined ? [] : ["--initial_prompt", options.initialPrompt, "--carry_initial_prompt", "True"]),
 ];

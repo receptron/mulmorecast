@@ -1,20 +1,52 @@
 #!/usr/bin/env node
+import { readFile, writeFile } from "node:fs/promises";
 import { writeBlog } from "./blog/write_blog.js";
 import { type BlogCommand, type Command, parseCli, type PodcastCommand, type TranscribeCommand, type VideoCommand } from "./cli_args.js";
 import { buildOutputPaths } from "./outputs.js";
-import { formatTimestamp } from "./transcript/timestamps.js";
 import { makePodcast } from "./podcast/make_podcast.js";
+import { remapTranscript } from "./transcript/remap.js";
+import { formatTimestamp } from "./transcript/timestamps.js";
 import { transcribe } from "./transcript/transcribe.js";
-import { editVideo } from "./video/edit_video.js";
+import { parseTranscriptJson, type Transcript } from "./transcript/transcript.js";
+import { type EditVideoResult, editVideo } from "./video/edit_video.js";
 import { totalDuration_s } from "./video/plan_cuts.js";
 
+const readTranscriptIfPresent = async (transcriptPath: string): Promise<Transcript | undefined> => {
+  try {
+    return parseTranscriptJson(await readFile(transcriptPath, "utf8"));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw new Error(`cannot read ${transcriptPath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+};
+
+const writeEditedTranscript = async (transcript: Transcript, result: EditVideoResult, editedVideoPath: string, outputDir: string): Promise<string> => {
+  const editedTranscriptPath = buildOutputPaths(editedVideoPath, outputDir).transcript;
+  const edited = remapTranscript(transcript, result.frameRanges, result.timeline.frameRate);
+  await writeFile(editedTranscriptPath, `${JSON.stringify(edited, null, 2)}\n`);
+  return editedTranscriptPath;
+};
+
 const runVideo = async (command: VideoCommand): Promise<void> => {
-  const outputPath = buildOutputPaths(command.inputPath, command.outputDir).video;
-  const { plan, originalDuration_s } = await editVideo(command.inputPath, outputPath, command.cutOptions);
-  const kept_s = totalDuration_s(plan.keep);
-  console.log(`speech level ${plan.speechLevelDb.toFixed(1)} dB, cut below ${plan.thresholdDb.toFixed(1)} dB`);
-  console.log(`${originalDuration_s.toFixed(1)}s -> ${kept_s.toFixed(1)}s (${plan.keep.length} segments kept)`);
-  console.log(outputPath);
+  const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
+  const transcript = await readTranscriptIfPresent(outputPaths.transcript);
+  const result = await editVideo(command.inputPath, outputPaths.video, command.cutOptions, transcript);
+  const kept_s =
+    result.frameRanges.reduce((sum, range) => sum + range.last - range.first + 1, 0) *
+    (result.timeline.frameRate.denominator / result.timeline.frameRate.numerator);
+  console.log(`speech level ${result.plan.speechLevelDb.toFixed(1)} dB, cut below ${result.plan.thresholdDb.toFixed(1)} dB`);
+  if (transcript === undefined) {
+    console.log(`no ${outputPaths.transcript}: fillers kept (run "mulmorecast transcribe" first to cut them)`);
+  } else {
+    console.log(`fillers: ${String(result.fillerCuts.length)} cut, ${totalDuration_s(result.fillerCuts).toFixed(1)}s`);
+  }
+  console.log(`${result.originalDuration_s.toFixed(1)}s -> ${kept_s.toFixed(1)}s (${String(result.frameRanges.length)} segments kept)`);
+  console.log(outputPaths.video);
+  if (transcript !== undefined) {
+    console.log(await writeEditedTranscript(transcript, result, outputPaths.video, command.outputDir));
+  }
 };
 
 const runTranscribe = async (command: TranscribeCommand): Promise<void> => {

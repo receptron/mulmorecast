@@ -3,9 +3,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { runCommand } from "../src/run_command.js";
+import type { Transcript } from "../src/transcript/transcript.js";
+import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
 import { editVideo, type EditVideoResult } from "../src/video/edit_video.js";
+import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
 import { toFrameRanges } from "../src/video/frame_grid.js";
 import { DEFAULT_CUT_OPTIONS, totalDuration_s } from "../src/video/plan_cuts.js";
+import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
 
 const MIN_FFMPEG_MAJOR = 7;
 const FRAME_S = 0.04;
@@ -172,6 +176,68 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
       const result = await editVideo(inputPath, outputPath);
       expect(totalDuration_s(result.plan.keep)).toBeCloseTo(1, 1);
       await expectRenderMatchesPlan(outputPath, result);
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
+const FILLER_TRANSCRIPT: Transcript = {
+  language: "ja",
+  segments: [
+    {
+      start_s: 0,
+      end_s: 6,
+      text: "今日は、えー、雨です",
+      words: [
+        { text: "今日は、", start_s: 0, end_s: 1, probability: 1 },
+        { text: "えー、", start_s: 1.3, end_s: 1.3, probability: 1 },
+        { text: "雨", start_s: 2.5, end_s: 3, probability: 1 },
+        { text: "です", start_s: 3, end_s: 6, probability: 1 },
+      ],
+    },
+  ],
+};
+
+describe.skipIf(!ffmpegReady)("editVideo with a transcript end to end (needs ffmpeg 7+)", () => {
+  it(
+    "cuts the filler the transcript names and renders exactly the frames left",
+    async () => {
+      const inputPath = path.join(workDir, "filler.mp4");
+      const outputPath = path.join(workDir, "filler.out.mp4");
+      // A steady tone: the volume rule keeps everything, so only the filler cut can shorten the video.
+      await encode(["testsrc2=s=160x90:r=25:d=6", "sine=frequency=440:sample_rate=48000:duration=6"], inputPath);
+      const withoutTranscript = await editVideo(inputPath, outputPath);
+      const result = await editVideo(inputPath, outputPath, DEFAULT_CUT_OPTIONS, FILLER_TRANSCRIPT);
+      expect(result.fillerCuts).toHaveLength(1);
+      const [cut] = result.fillerCuts;
+      expect(cut?.start_s).toBeGreaterThanOrEqual(1);
+      expect(cut?.end_s).toBeLessThanOrEqual(2.5);
+      const frames = result.frameRanges.reduce((count, range) => count + range.last - range.first + 1, 0);
+      expect(frames).toBeLessThan(keptFrameCount(withoutTranscript));
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - frames * FRAME_S)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
+const WAV_EPSILON_S = 0.001;
+
+describe.skipIf(!ffmpegReady)("transcription audio end to end (needs ffmpeg 7+)", () => {
+  it.each([
+    ["longer", 2],
+    ["shorter", 0.5],
+  ])(
+    "is exactly as long as the video when the audio track is %s",
+    async (name, audio_s) => {
+      const inputPath = path.join(workDir, `extract-${name}.mp4`);
+      const wavPath = path.join(workDir, `extract-${name}.wav`);
+      await encode(["testsrc2=s=160x90:r=25:d=1", `sine=frequency=440:sample_rate=48000:duration=${String(audio_s)}`], inputPath);
+      const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(inputPath)));
+      await runCommand("ffmpeg", buildExtractAudioArgs(inputPath, wavPath, toRenderTimeline(probe)));
+      const [wav_s = Number.NaN] = await streamDurations_s(wavPath);
+      expect(Math.abs(wav_s - probe.videoDuration_s)).toBeLessThanOrEqual(WAV_EPSILON_S);
     },
     E2E_TIMEOUT_MS,
   );

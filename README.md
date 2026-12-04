@@ -43,6 +43,14 @@ Audio is first aligned to the first video frame (streams may start at different 
 
 Only the volume is measured: speech that is loud enough but mumbled or noisy is kept.
 
+**Fillers**: if `<output-dir>/<name>.transcript.json` exists (run `transcribe` on the same input first), `video` also cuts Japanese fillers (えー, えーと, あのー, そのー, and まあ / あの / その when set apart by pauses; replies such as はい / ええ stay). Each cut runs between the words around the filler, moved to the quietest point near them so word edges are not clipped. It then writes `<name>.edited.transcript.json`, the transcript on the edited video's clock, which `blog` reads when given the edited video.
+
+```bash
+node lib/cli.js transcribe talk.mp4          # output/talk.transcript.json
+node lib/cli.js video talk.mp4               # output/talk.edited.mp4 + output/talk.edited.transcript.json
+node lib/cli.js blog output/talk.edited.mp4  # output/talk.edited.blog.md
+```
+
 ### transcribe
 
 ```bash
@@ -55,7 +63,7 @@ Writes `<output-dir>/<name>.transcript.json`: segments and words with start/end 
 { "language": "ja", "segments": [{ "start_s": 0, "end_s": 4.04, "text": "…", "words": [{ "start_s": 0, "end_s": 0.12, "text": "デ", "probability": 0.95 }] }] }
 ```
 
-Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript instead of being smoothed away; on the sample interview this also kept more of the speech. Pass `--initial-prompt` to replace it.
+Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript instead of being smoothed away; on the sample interview this also kept more of the speech. The prompt is given to every 30-second window (`--carry_initial_prompt`): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file. Pass `--initial-prompt` to replace it.
 
 ### blog
 
@@ -68,7 +76,7 @@ Reads `<output-dir>/<name>.transcript.json` (run `transcribe` first) and writes 
 1. Claude Code (`claude -p`) writes an article from the timed transcript: a title, a lead, sections, quotes, and a `## チャプター` list in the `m:ss 見出し` form YouTube turns into chapters. Fillers and misrecognitions are cleaned up; facts not in the transcript are not added.
 2. [chaff](https://www.npmjs.com/package/chaffjs) checks it as an owned-media article. If it finds anything, Claude rewrites once following chaff's plan, and the counts before and after are printed.
 
-Transcribe the **edited** video if the chapter times should match it.
+Give it the **edited** video (whose `.edited.transcript.json` `video` wrote) so the chapter times match it.
 
 ### podcast
 
