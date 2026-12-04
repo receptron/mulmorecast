@@ -11,13 +11,13 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: `video`, `transcribe`, `blog`, `podcast` and `captions` work. thumbnail is not implemented yet.
+> Status: `video`, `transcribe`, `blog`, `podcast`, `captions` and `thumbnail` work.
 
 ## Requirements
 
 - Node.js 24+
 - ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
-- for `blog`, `podcast` and `captions`: Claude Code (`claude` on `PATH`, logged in)
+- for `blog`, `podcast`, `captions` and `thumbnail`: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe`: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
 
 ## Usage
@@ -115,6 +115,32 @@ Give it the edited video so the times match. `--style` takes a JSON file; any fi
 ```
 
 Sizes and margins are in pixels of a 1920x1080 frame and scale with the video.
+
+### thumbnail
+
+```bash
+node lib/cli.js thumbnail <input-video> [output-dir] [--style <style.json>]
+```
+
+Reads `<output-dir>/<name>.transcript.json` and writes `<output-dir>/<name>.thumbnail.jpg` (1280x720, needs ffmpeg with libass):
+
+1. Claude Code reads the transcript and answers with a catch line of up to 16 characters and up to three moments where it is said. A line that comes back too long is sent back once.
+2. Candidate frames are taken around those moments and across the whole video, and scored on this machine: a face detector ([Human](https://github.com/vladmandic/human), WebAssembly, models shipped in the package) finds the speaker's face, how far it is turned, and whether the eyes are shut or looking down; sharpness, stillness (little change a fifth of a second either side) and exposure break ties. Frames are never sent anywhere.
+3. The picture is cropped towards the face (at most 1.3x), the catch line is drawn large on the side away from the face over a dark band, and the result is saved as JPEG.
+
+`--style` takes a JSON file; any field left out keeps its default:
+
+```json
+{
+  "text": { "font": "Hiragino Sans", "size": 118, "color": "#FFE600", "outlineColor": "#000000", "outline": 9, "bold": true, "margin": 36 },
+  "maxLineChars": 9,
+  "bandOpacity": 0.45,
+  "bandHeight": 300,
+  "maxZoom": 1.3
+}
+```
+
+Sizes are in pixels of the 1280x720 thumbnail; `maxZoom: 1` keeps the whole frame.
 
 ## Development
 

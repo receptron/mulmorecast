@@ -31,7 +31,7 @@ describe("parseCli", () => {
   });
 
   it("names an unknown command", () => {
-    expect(failureMessage(["thumbnail", "talk.mp4"])).toContain('unknown command "thumbnail"');
+    expect(failureMessage(["poster", "talk.mp4"])).toContain('unknown command "poster"');
   });
 
   it("requires an input video", () => {
@@ -100,6 +100,14 @@ describe("parseCli", () => {
     expect(parseCli(["captions", "talk.mp4", "out", "--style", "style.json"])).toEqual({
       ok: true,
       command: { kind: "captions", inputPath: "talk.mp4", outputDir: "out", stylePath: "style.json" },
+    });
+  });
+
+  it("parses the thumbnail command with and without a style", () => {
+    expect(parseCli(["thumbnail", "talk.mp4"])).toEqual({ ok: true, command: { kind: "thumbnail", inputPath: "talk.mp4", outputDir: "output" } });
+    expect(parseCli(["thumbnail", "talk.mp4", "--style", "s.json"])).toEqual({
+      ok: true,
+      command: { kind: "thumbnail", inputPath: "talk.mp4", outputDir: "output", stylePath: "s.json" },
     });
   });
 

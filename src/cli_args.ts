@@ -16,6 +16,8 @@ const USAGE = [
   "  podcast      make <name>.podcast.mp3: chapters chosen by Claude Code from <name>.transcript.json, jingles, loudness",
   "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by Claude Code",
   "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
+  "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment Claude Code picks, with its catch line",
+  "    --style           JSON file overriding the text style, line length and the dark band behind the text",
   "",
   "  output-dir   defaults to ./output",
 ].join("\n");
@@ -43,12 +45,19 @@ export interface PodcastCommand extends InputAndOutput {
   kind: "podcast";
 }
 
-export interface CaptionsCommand extends InputAndOutput {
-  kind: "captions";
+interface StyledCommand extends InputAndOutput {
   stylePath?: string;
 }
 
-export type Command = VideoCommand | TranscribeCommand | BlogCommand | PodcastCommand | CaptionsCommand;
+export interface CaptionsCommand extends StyledCommand {
+  kind: "captions";
+}
+
+export interface ThumbnailCommand extends StyledCommand {
+  kind: "thumbnail";
+}
+
+export type Command = VideoCommand | TranscribeCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand;
 
 export type ParsedCli = { ok: true; command: Command } | { ok: false; message: string };
 
@@ -101,13 +110,13 @@ const parseTranscribeCommand = (argv: readonly string[]): TranscribeCommand => {
 const readPositionalsOnly = (argv: readonly string[]): InputAndOutput =>
   readInputAndOutput(parseArgs({ args: [...argv], allowPositionals: true, options: {} }).positionals);
 
-const parseCaptionsCommand = (argv: readonly string[]): CaptionsCommand => {
+const readStyledCommand = (argv: readonly string[]): StyledCommand => {
   const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: { style: { type: "string" } } });
   const stylePath = values.style;
-  return { kind: "captions", ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) };
+  return { ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) };
 };
 
-const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "blog", "podcast", "captions"];
+const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "blog", "podcast", "captions", "thumbnail"];
 
 const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
 
@@ -122,7 +131,9 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): Command =
     case "podcast":
       return { kind: "podcast", ...readPositionalsOnly(argv) };
     case "captions":
-      return parseCaptionsCommand(argv);
+      return { kind: "captions", ...readStyledCommand(argv) };
+    case "thumbnail":
+      return { kind: "thumbnail", ...readStyledCommand(argv) };
   }
 };
 

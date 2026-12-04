@@ -72,6 +72,7 @@ describe("breakLines", () => {
     ["YouTubeの方を担当しておりますので", 16, ["YouTubeの方を", "担当しておりますので"]],
     ["意外と みんな賢くないと思ったのもあるし", 16, ["意外と みんな賢くないと", "思ったのもあるし"]],
     ["ちょっと待ってくださいねーっ", 8, ["ちょっと待って", "くださいねーっ"]],
+    ["仕様書の3分の1でコードが書ける", 9, ["仕様書の3分の1で", "コードが書ける"]],
   ])("breaks %j at %d characters", (text, maxLineChars, expected) => {
     expect(breakLines(text, maxLineChars)).toEqual(expected);
   });

@@ -1,0 +1,114 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { type CommandRunner, runCommand } from "../src/run_command.js";
+import { createFaceDetector } from "../src/thumbnail/face_detector.js";
+import { makeThumbnail } from "../src/thumbnail/make_thumbnail.js";
+import { libassReady } from "./ffmpeg_ready.js";
+
+const E2E_TIMEOUT_MS = 180_000;
+
+const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-thumbnail-test-"));
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+const TRANSCRIPT = { language: "ja", segments: [{ start_s: 1, end_s: 4, text: "仕様書は要らないという話です", words: [] }] };
+
+// The first answer is one character too long, so the run has to ask again.
+const REPLIES = [JSON.stringify({ catch: "あ".repeat(17), moments: ["0:02"] }), `はい。${JSON.stringify({ catch: "仕様書は要らない", moments: ["0:02"] })}`];
+
+const withFakeClaude = (prompts: string[]): CommandRunner => {
+  return async (command, args, input) => {
+    if (command === "claude") {
+      prompts.push(input ?? "");
+      return REPLIES.at(prompts.length - 1) ?? "";
+    }
+    return runCommand(command, args, input);
+  };
+};
+
+const probeImage = async (imagePath: string): Promise<string> =>
+  runCommand("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", imagePath]);
+
+describe("face detector", () => {
+  it(
+    "loads its models from the package and finds no face in a flat grey frame",
+    async () => {
+      const detect = await createFaceDetector();
+      const width = 64;
+      const height = 36;
+      expect(await detect({ width, height, pixels: new Uint8Array(width * height * 3).fill(128) })).toBeUndefined();
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(!libassReady)("makeThumbnail end to end (needs ffmpeg 7+ with libass)", () => {
+  it(
+    "asks again for a catch line that is too long and writes a 1280x720 JPEG",
+    async () => {
+      const inputPath = path.join(workDir, "talk.mp4");
+      const transcriptPath = path.join(workDir, "talk.transcript.json");
+      const outputPath = path.join(workDir, "out", "talk.thumbnail.jpg");
+      await runCommand("ffmpeg", [
+        ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=6"],
+        ...["-c:v", "libx264", "-pix_fmt", "yuv420p", inputPath],
+      ]);
+      writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+      const prompts: string[] = [];
+
+      const result = await makeThumbnail(inputPath, transcriptPath, outputPath, undefined, withFakeClaude(prompts));
+
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("16 文字以内");
+      expect(result.catchLine).toBe("仕様書は要らない");
+      expect(result.faceFound).toBe(false);
+      expect(result.time_s).toBeGreaterThan(0);
+      expect(result.time_s).toBeLessThan(6);
+      expect((await probeImage(outputPath)).trim()).toBe("mjpeg,1280,720");
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
+describe("makeThumbnail before rendering", () => {
+  it("refuses a transcript with no speech before asking Claude", async () => {
+    const calls: string[] = [];
+    const transcriptPath = path.join(workDir, "silent.json");
+    writeFileSync(transcriptPath, JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 1, text: " ", words: [] }] }));
+    const run: CommandRunner = (command) => {
+      calls.push(command);
+      return Promise.resolve(
+        command === "ffprobe" ? JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6" }], format: { duration: "6" } }) : "",
+      );
+    };
+    await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "x.jpg"), undefined, run)).rejects.toThrow(/no speech/);
+    expect(calls).toEqual(["ffprobe"]);
+  });
+
+  it("gives up after a second unusable catch line", async () => {
+    const transcriptPath = path.join(workDir, "t.json");
+    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    const run: CommandRunner = (command) =>
+      Promise.resolve(
+        command === "ffprobe"
+          ? JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6" }], format: { duration: "6" } })
+          : "わかりません",
+      );
+    await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "y.jpg"), undefined, run)).rejects.toThrow(/no catch line.*\(twice\)/);
+  });
+});
+
+describe("face detector loading", () => {
+  it(
+    "leaves the global fetch as it was after overlapping loads",
+    async () => {
+      const original = globalThis.fetch;
+      await Promise.all([createFaceDetector(), createFaceDetector(), createFaceDetector()]);
+      expect(globalThis.fetch).toBe(original);
+    },
+    E2E_TIMEOUT_MS,
+  );
+});

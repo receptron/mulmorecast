@@ -1,0 +1,46 @@
+import { isRecord } from "../is_record.js";
+import { extractJsonObject } from "../llm/extract_json.js";
+import { formatTranscriptLines, parseTimestamp } from "../transcript/timestamps.js";
+import type { Transcript } from "../transcript/transcript.js";
+
+export const MAX_CATCH_CHARS = 16;
+const MAX_MOMENTS = 3;
+
+export interface ThumbnailPlan {
+  catchLine: string;
+  moments_s: number[];
+}
+
+const INSTRUCTIONS = [
+  "あなたは YouTube のサムネイルを作る編集者です。インタビュー動画の書き起こしを読み、サムネイルに大きく載せる一言と、その絵に使う場面を選んでください。",
+  "",
+  `- 一言は ${String(MAX_CATCH_CHARS)} 文字以内。動画の一番強い主張や意外な発言を、見た人が思わず開きたくなる言葉にしてください。`,
+  "- 話していないことや誇張しすぎた内容は書かないでください。句読点は使わず、区切りたいところは半角スペースにしてください。",
+  `- 場面は、その一言に関係する発言をしている時刻を ${String(MAX_MOMENTS)} つまで、書き起こしの [m:ss] の形で選んでください。`,
+  "",
+  "出力は次の形の JSON だけにしてください。前置きや説明、コードフェンスは付けないでください。",
+  '{"catch": "一言", "moments": ["12:34"]}',
+  "",
+  "書き起こし:",
+];
+
+export const buildThumbnailPrompt = (transcript: Transcript): string => [...INSTRUCTIONS, formatTranscriptLines(transcript)].join("\n");
+
+const isThumbnailReply = (value: unknown): boolean => isRecord(value) && typeof value["catch"] === "string";
+
+const readMoments = (value: unknown): number[] =>
+  (Array.isArray(value) ? value : [])
+    .flatMap((entry) => {
+      const moment_s = typeof entry === "string" ? parseTimestamp(entry) : undefined;
+      return moment_s === undefined ? [] : [moment_s];
+    })
+    .slice(0, MAX_MOMENTS);
+
+export const parseThumbnailReply = (reply: string): ThumbnailPlan => {
+  const json = extractJsonObject(reply, isThumbnailReply);
+  const catchLine = isRecord(json) && typeof json["catch"] === "string" ? json["catch"].replaceAll(/\s+/gu, " ").trim() : "";
+  if (catchLine === "" || Array.from(catchLine).length > MAX_CATCH_CHARS) {
+    throw new Error(`the model returned no catch line of 1 to ${String(MAX_CATCH_CHARS)} characters`);
+  }
+  return { catchLine, moments_s: isRecord(json) ? readMoments(json["moments"]) : [] };
+};
