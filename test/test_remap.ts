@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { remapTranscript, toEditedTime } from "../src/transcript/remap.js";
+import { toFrameRanges } from "../src/video/frame_grid.js";
 import { parseTranscriptJson, type Transcript } from "../src/transcript/transcript.js";
 
 const PAL = { numerator: 25, denominator: 1 };
@@ -78,19 +79,46 @@ describe("toEditedTime", () => {
 
   it.each([
     [0, 0],
-    [0.5, 0.5],
+    [0.5, 0.52],
+    [0.96, 0.96],
+    [4.99, 1],
     [5, 1],
-    [7.25, 3.25],
-  ])("puts source second %f at edited second %f", (source_s, edited_s) => {
+    [5.03, 1.04],
+    [7.25, 3.24],
+    [8.96, 4.96],
+  ])("puts source second %f on the nearest kept frame, edited second %f", (source_s, edited_s) => {
     expect(toEditedTime(source_s, ranges, PAL)).toBeCloseTo(edited_s, 9);
   });
 
-  it.each([[1.5], [3], [4.99], [9.5], [-1]])("reports source second %f as cut", (source_s) => {
+  it.each([[0.98], [1], [1.5], [3], [4.96], [8.98], [9], [9.5]])("reports source second %f as cut", (source_s) => {
     expect(toEditedTime(source_s, ranges, PAL)).toBeUndefined();
   });
 
-  it("agrees with remapTranscript on where a kept word lands", () => {
+  it("agrees with remapTranscript on where a word starting on a frame lands", () => {
     const remapped = remapTranscript(transcript, ranges, PAL);
     expect(remapped.segments[1]?.words[0]?.start_s).toBeCloseTo(toEditedTime(5, ranges, PAL) ?? Number.NaN, 9);
+  });
+
+  it("works on the 30000/1001 grid", () => {
+    const ntsc = { numerator: 30000, denominator: 1001 };
+    // Frames 30-59: source 1.001 s up to 2.002 s.
+    const ntscRanges = [{ first: 30, last: 59 }];
+    expect(toEditedTime(1.001, ntscRanges, ntsc)).toBeCloseTo(0, 9);
+    expect(toEditedTime(1.5, ntscRanges, ntsc)).toBeCloseTo(0.5005, 9);
+    expect(toEditedTime(2.002, ntscRanges, ntsc)).toBeUndefined();
+  });
+
+  it.each([
+    [{ numerator: 25, denominator: 1 }],
+    [{ numerator: 30000, denominator: 1001 }],
+    [{ numerator: 24000, denominator: 1001 }],
+    [{ numerator: 60, denominator: 1 }],
+  ])("keeps a moment written at a cut's end, at %j", (frameRate) => {
+    // A cut from 0 to t: whatever t is, a telop written at t must land on the first kept frame.
+    const misses = Array.from({ length: 2000 }, (_, step) => 1 + step * 0.037).filter((cutEnd_s) => {
+      const kept = toFrameRanges([{ start_s: cutEnd_s, end_s: cutEnd_s + 10 }], frameRate);
+      return toEditedTime(cutEnd_s, kept, frameRate) !== 0;
+    });
+    expect(misses).toEqual([]);
   });
 });

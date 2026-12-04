@@ -29,7 +29,12 @@ export const mergeTelops = (generated: readonly Telop[], hand: readonly Telop[],
   );
 
 const isTelop = (value: unknown): value is Telop =>
-  isRecord(value) && typeof value["start_s"] === "number" && Number.isFinite(value["start_s"]) && value["start_s"] >= 0 && typeof value["text"] === "string";
+  isRecord(value) &&
+  typeof value["start_s"] === "number" &&
+  Number.isFinite(value["start_s"]) &&
+  value["start_s"] >= 0 &&
+  typeof value["text"] === "string" &&
+  value["text"].trim() !== "";
 
 export const parseTelopsFile = (jsonText: string): Telop[] => {
   const json: unknown = JSON.parse(jsonText);

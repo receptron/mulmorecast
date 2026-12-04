@@ -69,7 +69,15 @@ describe("parseTelopsFile", () => {
     expect(parseTelopsFile("[]")).toEqual([]);
   });
 
-  it.each([["{}"], ['[{"start_s": "1", "text": "x"}]'], ['[{"start_s": -1, "text": "x"}]'], ['[{"start_s": 1}]'], ["[null]"]])("rejects %s", (jsonText) => {
+  it.each([
+    ["{}"],
+    ['[{"start_s": "1", "text": "x"}]'],
+    ['[{"start_s": -1, "text": "x"}]'],
+    ['[{"start_s": 1}]'],
+    ["[null]"],
+    ['[{"start_s": 1, "text": ""}]'],
+    ['[{"start_s": 1, "text": "  "}]'],
+  ])("rejects %s", (jsonText) => {
     expect(() => parseTelopsFile(jsonText)).toThrow("expected a list");
   });
 

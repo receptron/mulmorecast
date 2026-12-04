@@ -24,7 +24,7 @@ export const parseFrameRate = (text: string): FrameRate => {
 };
 
 // Times are on the video's own clock: zero is the first video frame.
-const toFrameIndex = (time_s: number, frameRate: FrameRate): number => Math.max(0, Math.round((time_s * frameRate.numerator) / frameRate.denominator));
+export const toFrameIndex = (time_s: number, frameRate: FrameRate): number => Math.max(0, Math.round((time_s * frameRate.numerator) / frameRate.denominator));
 
 const appendOrMerge = (ranges: FrameRange[], range: FrameRange): FrameRange[] => {
   const previous = ranges.at(-1);
