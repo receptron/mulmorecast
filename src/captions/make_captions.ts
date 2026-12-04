@@ -69,7 +69,11 @@ export const makeCaptions = async (
   run: CommandRunner = runCommand,
 ): Promise<CaptionEdit> => {
   const transcript = await readSpeechTranscript(transcriptPath);
-  const edit = await editCaptions(buildCues(transcript), transcript, options.cuesPerBatch, run);
+  const cues = buildCues(transcript);
+  if (cues.length === 0) {
+    throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
+  }
+  const edit = await editCaptions(cues, transcript, options.cuesPerBatch, run);
   const maxLineChars = DEFAULT_CUE_OPTIONS.maxLineChars;
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, maxLineChars));

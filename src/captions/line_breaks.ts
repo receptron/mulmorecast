@@ -1,7 +1,8 @@
 // libass does not wrap text without spaces, so Japanese captions are broken into lines here.
 // A break is scored by how far it leaves the lines from equal length plus how badly it splits the text:
-// at a space is free, where hiragana gives way to another script (a particle before the next phrase) is cheap,
-// inside a word is dear.
+// at a space is free (the space becomes the line break), where hiragana gives way to another script (a particle
+// before the next phrase) is cheap, inside a word is dear. A line does not start with a small kana or a long-vowel
+// mark unless the text leaves no other place to break, as in a run of small kana longer than a line.
 
 const SPACE_COST = 0;
 const PHRASE_COST = 2;

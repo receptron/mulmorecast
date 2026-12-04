@@ -46,6 +46,11 @@ describe("buildAss", () => {
   it("shows a telop for the style's duration, with braces and backslashes made harmless", () => {
     expect(ass).toContain("Dialogue: 0,0:00:10.00,0:00:14.00,Telop,,0,0,0,,｛重要｝＼ここ");
   });
+
+  it("keeps a line break inside a caption from ending its Dialogue record", () => {
+    const broken = buildAss([{ start_s: 0, end_s: 1, text: "あ\r\nい" }], [], DEFAULT_CAPTION_STYLE, 16);
+    expect(broken).toContain("Dialogue: 0,0:00:00.00,0:00:01.00,Caption,,0,0,0,,あ い\n");
+  });
 });
 
 describe("parseCaptionStyle", () => {
@@ -66,6 +71,8 @@ describe("parseCaptionStyle", () => {
     ["a negative size", JSON.stringify({ telop: { size: -1 } }), /telop.size must be a number/],
     ["a text size", JSON.stringify({ caption: { size: "60" } }), /caption.size must be a number/],
     ["an empty font", JSON.stringify({ caption: { font: " " } }), /caption.font must be a non-empty string/],
+    ["a font with a comma", JSON.stringify({ caption: { font: "A,B" } }), /caption.font must not contain a comma/],
+    ["a font with a line break", JSON.stringify({ telop: { font: "A\nB" } }), /telop.font must not contain/],
     ["a non-boolean bold", JSON.stringify({ telop: { bold: "yes" } }), /telop.bold must be true or false/],
     ["a style that is not an object", JSON.stringify({ caption: 3 }), /caption must be an object/],
   ])("rejects %s", (_name, json, message) => {

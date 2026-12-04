@@ -123,15 +123,24 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
 });
 
 describe("makeCaptions before rendering", () => {
-  it("refuses a transcript with no speech before asking Claude", async () => {
+  const refuses = async (name: string, segment: unknown, message: RegExp): Promise<void> => {
     const calls: string[] = [];
-    const transcriptPath = path.join(workDir, "silent.json");
-    writeFileSync(transcriptPath, JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 1, text: " ", words: [] }] }));
+    const transcriptPath = path.join(workDir, `${name}.json`);
+    writeFileSync(transcriptPath, JSON.stringify({ language: "ja", segments: [segment] }));
     const run: CommandRunner = (command) => {
       calls.push(command);
       return Promise.resolve("");
     };
-    await expect(makeCaptions("talk.mp4", transcriptPath, { srtPath: "a.srt", videoPath: "a.mp4" }, undefined, run)).rejects.toThrow(/no speech/);
+    const paths = { srtPath: path.join(workDir, `${name}.srt`), videoPath: path.join(workDir, `${name}.mp4`) };
+    await expect(makeCaptions("talk.mp4", transcriptPath, paths, undefined, run)).rejects.toThrow(message);
     expect(calls).toEqual([]);
+  };
+
+  it("refuses a transcript whose speech has no word timings before asking Claude", async () => {
+    await refuses("textonly", { start_s: 0, end_s: 1, text: "話した", words: [] }, /no word timings/);
+  });
+
+  it("refuses a transcript with no speech before asking Claude", async () => {
+    await refuses("silent", { start_s: 0, end_s: 1, text: " ", words: [] }, /no speech/);
   });
 });
