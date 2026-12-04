@@ -126,6 +126,7 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
       const labelAss = buildAss({ cues: [{ start_s: 0, end_s: 2, text: "" }], telops: [], topics: [topic] }, DEFAULT_CAPTION_STYLE, 16);
       const labelBox = await inkBox(labelAss, CAPTION_WIDTH, CAPTION_HEIGHT, LABEL_SHOWN_AT_S);
       expect(labelBox.right).toBeGreaterThan(labelBox.left);
+      expect(labelBox.right).toBeLessThanOrEqual(CAPTION_WIDTH - ASS_SIDE_MARGIN);
       expect(overlaps(telopBox, labelBox)).toBe(false);
     },
     RENDER_TIMEOUT_MS,

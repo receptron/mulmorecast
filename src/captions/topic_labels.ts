@@ -41,7 +41,7 @@ export const buildTopicPrompt = (transcript: Transcript, limits: TopicLimits = D
 const isTopicReply = (value: unknown): boolean => isRecord(value) && Array.isArray(value["topics"]);
 
 // A label well past the limit is a sentence, not a label; a little over is kept, since it still fits the frame.
-export const TOPIC_LABEL_OVERRUN = 1.5;
+export const TOPIC_LABEL_OVERRUN = 1.25;
 
 const toTopic = (entry: unknown, maxLabelChars: number): TopicLabel | undefined => {
   if (!isRecord(entry) || typeof entry["start"] !== "string" || typeof entry["label"] !== "string") {

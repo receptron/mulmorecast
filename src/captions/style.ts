@@ -57,7 +57,7 @@ export interface CaptionStyle {
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   caption: { font: "Hiragino Sans", size: 160, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50 },
   speakerColors: { host: "#8FD8FF", other: "#B9F5A0" },
-  telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 110 },
+  telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 200 },
   telopDuration_s: 4,
   telopRenderer: "ass",
   htmlTelop: { band: "#E8175D", bandShade: "#7A002C", border: "#FFFFFF", label: "" },
@@ -67,7 +67,7 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
     emphasisColor: "#FFE600",
     emphasisScale_pct: 120,
   },
-  topic: { font: "Hiragino Sans", size: 72, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 36 },
+  topic: { font: "Hiragino Sans", size: 144, color: "#FFFFFF", outlineColor: "#000000", outline: 7, bold: true, margin: 36 },
   showTopics: true,
 };
 
