@@ -123,10 +123,14 @@ describe("parseCli", () => {
   });
 
   it.each([
-    [["blog", "talk.mp4", "--config"], "--config needs a file"],
+    [["blog", "talk.mp4", "--config"], "--config"],
     [["blog", "talk.mp4", "--config="], "--config needs a file"],
-    [["blog", "--config", "--fill", "talk.mp4"], "--config needs a file"],
+    [["--config="], "--config needs a file"],
+    [["--config", "--fill", "blog", "talk.mp4"], "--config needs a file"],
+    [["blog", "--config", "--fill", "talk.mp4"], "--config"],
     [["blog", "--config", "a.json", "talk.mp4", "--config=b.json"], "--config given twice"],
+    [["--config", "a.json", "blog", "talk.mp4", "--config=b.json"], "--config given twice"],
+    [["transcribe", "talk.mp4", "--model", "--config=x.json"], "--model"],
   ])("rejects %j", (argv, message) => {
     expect(failureMessage(argv)).toContain(message);
   });
@@ -185,5 +189,29 @@ describe("the usage text", () => {
     const usage = failureMessage([]);
     expect(usage).not.toMatch(/(blog|podcast|captions|thumbnail) .*Claude Code/);
     expect(usage).toContain("the built-in text model is Claude Code");
+  });
+});
+
+describe("--config next to other options", () => {
+  it("leaves a value that only looks like --config to the option it belongs to", () => {
+    const parsed = parseCli(["transcribe", "talk.mp4", "--initial-prompt=--config=prompt"]);
+    expect(parsed).toEqual({
+      ok: true,
+      command: { kind: "transcribe", inputPath: "talk.mp4", outputDir: "output", transcriberOptions: { initialPrompt: "--config=prompt" } },
+      configPath: undefined,
+    });
+  });
+
+  it("leaves a positional after -- alone", () => {
+    const parsed = parseCli(["blog", "--", "--config=talk.mp4"]);
+    expect(parsed.ok ? [parsed.command, parsed.configPath] : parsed.message).toEqual([
+      { kind: "blog", inputPath: "--config=talk.mp4", outputDir: "output" },
+      undefined,
+    ]);
+  });
+
+  it("takes --config on video too, which then ignores it", () => {
+    const parsed = parseCli(["video", "talk.mp4", "--config", "c.json", "--min-cut", "1"]);
+    expect(parsed.ok ? parsed.configPath : parsed.message).toBe("c.json");
   });
 });

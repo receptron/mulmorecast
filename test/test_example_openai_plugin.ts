@@ -40,6 +40,16 @@ describe("the example openai-compatible plugin", () => {
     await expect(failure).rejects.not.toThrow("sk-secret-123");
   });
 
+  it.each([
+    [404, { error: "x" }],
+    [200, { choices: [] }],
+  ])("keeps credentials and a query in baseUrl out of the error (status %i)", async (status, body) => {
+    vi.stubGlobal("fetch", answerWith(body, status));
+    const failure = createModel({ model: "m1", baseUrl: "https://user:pa55@api.example.test/v1?sig=s3cret#frag" }).ask("hi");
+    await expect(failure).rejects.toThrow("https://api.example.test/v1");
+    await expect(failure).rejects.not.toThrow(/pa55|s3cret|user:/);
+  });
+
   it("rejects an answer without content", async () => {
     vi.stubGlobal("fetch", answerWith({ choices: [] }));
     await expect(createModel({ model: "m1" }).ask("hi")).rejects.toThrow("without choices[0].message.content");
@@ -67,6 +77,7 @@ describe("the example openai-compatible plugin", () => {
   it.each([
     [{}, '"model" is required'],
     [{ model: "m", baseUrl: 1 }, '"baseUrl" must be'],
+    [{ model: "m", baseUrl: "not a url" }, '"baseUrl" must be a URL'],
     [{ model: "m", timeout_ms: 0 }, '"timeout_ms" must be'],
   ])("rejects the options %j", (options, message) => {
     expect(() => createModel(options)).toThrow(message);

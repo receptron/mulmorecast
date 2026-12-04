@@ -23,7 +23,7 @@ Each step that calls an AI goes through an interface, so a local model can be sw
 }
 ```
 
-CLI flags (`--model`, `--language`, `--initial-prompt`) are passed only when given, and override the config's transcriber options; defaults (model, language, the Japanese filler prompt) belong to `whisper-cli` itself, so another transcriber is not handed Whisper defaults. `--config` is taken out of argv before the command's options are parsed, so it works anywhere on the line.
+CLI flags (`--model`, `--language`, `--initial-prompt`) are passed only when given, and override the config's transcriber options; defaults (model, language, the Japanese filler prompt) belong to `whisper-cli` itself, so another transcriber is not handed Whisper defaults. `--config` is an option of every command (parsed by `parseArgs`, so a value of another option that looks like `--config=…` stays that option's value), and may also come before the command name.
 
 ## Plugins
 

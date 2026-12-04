@@ -11,6 +11,8 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 
 interface Settings {
   baseUrl: string;
+  // For error messages: a base URL can carry a user:password or a signed query, which must not be printed.
+  shownUrl: string;
   model: string;
   apiKeyEnv: string;
   timeout_ms: number;
@@ -36,13 +38,24 @@ const readTimeout = (options: ProviderOptions): number => {
 
 const trimTrailingSlashes = (url: string): string => (url.endsWith("/") ? trimTrailingSlashes(url.slice(0, -1)) : url);
 
+const withoutSecrets = (url: string): string => {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin + parsed.pathname;
+  } catch (error) {
+    throw new Error(NAME + ': option "baseUrl" must be a URL', { cause: error });
+  }
+};
+
 const readSettings = (options: ProviderOptions): Settings => {
   const model = optionalText(options, "model");
   if (model === undefined) {
     throw new Error(NAME + ': option "model" is required');
   }
+  const baseUrl = trimTrailingSlashes(optionalText(options, "baseUrl") ?? DEFAULT_BASE_URL);
   return {
-    baseUrl: trimTrailingSlashes(optionalText(options, "baseUrl") ?? DEFAULT_BASE_URL),
+    baseUrl,
+    shownUrl: withoutSecrets(baseUrl),
     model,
     apiKeyEnv: optionalText(options, "apiKeyEnv") ?? DEFAULT_API_KEY_ENV,
     timeout_ms: readTimeout(options),
@@ -77,7 +90,7 @@ const postChat = async (settings: Settings, prompt: string): Promise<unknown> =>
     }
     return await response.json();
   } catch (error) {
-    throw new Error(NAME + ": " + url + ": " + (error instanceof Error ? error.message : String(error)), { cause: error });
+    throw new Error(NAME + ": " + settings.shownUrl + "/chat/completions: " + (error instanceof Error ? error.message : String(error)), { cause: error });
   } finally {
     clearTimeout(timer);
   }
@@ -90,7 +103,7 @@ const createModel = (options: ProviderOptions): TextModel => {
     ask: async (prompt) => {
       const answer = firstAnswer(await postChat(settings, prompt));
       if (answer === undefined) {
-        throw new Error(NAME + ": " + settings.baseUrl + " answered without choices[0].message.content");
+        throw new Error(NAME + ": " + settings.shownUrl + " answered without choices[0].message.content");
       }
       return answer;
     },

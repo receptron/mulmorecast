@@ -95,15 +95,46 @@ const readInputAndOutput = (positionals: readonly string[]): InputAndOutput => {
   return { inputPath, outputDir };
 };
 
-const parseVideoCommand = (argv: readonly string[]): VideoCommand => {
-  const { positionals, values } = parseArgs({
-    args: [...argv],
-    allowPositionals: true,
-    options: { "margin-db": { type: "string" }, "min-cut": { type: "string" } },
-  });
+const CONFIG_FLAG = "--config";
+
+const requireConfigFile = (value: string): string => {
+  if (value === "") {
+    throw new Error(CONFIG_FLAG + " needs a file");
+  }
+  return value;
+};
+
+const pickConfigPath = (given: readonly string[]): string | undefined => {
+  if (given.length > 1) {
+    throw new Error(CONFIG_FLAG + " given twice");
+  }
+  const [configPath] = given;
+  return configPath === undefined ? undefined : requireConfigFile(configPath);
+};
+
+// --config is an option of every command, so parseArgs itself decides which tokens are option values.
+const CONFIG_OPTION = { config: { type: "string", multiple: true } } as const;
+
+const parseWithConfig = <Values extends { config?: string[] }>(parsed: { positionals: string[]; values: Values }) => ({
+  positionals: parsed.positionals,
+  values: parsed.values,
+  configPath: pickConfigPath(parsed.values.config ?? []),
+});
+
+const argsFor = <Options>(argv: readonly string[], options: Options) => ({ args: [...argv], allowPositionals: true, options }) as const;
+
+interface ParsedCommand {
+  command: Command;
+  configPath: string | undefined;
+}
+
+const parseVideoCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(
+    parseArgs(argsFor(argv, { ...CONFIG_OPTION, "margin-db": { type: "string" }, "min-cut": { type: "string" } } as const)),
+  );
   const marginDb = parsePositiveNumber("margin-db", values["margin-db"], DEFAULT_CUT_OPTIONS.marginDb);
   const minCut_s = parsePositiveNumber("min-cut", values["min-cut"], DEFAULT_CUT_OPTIONS.minCut_s);
-  return { kind: "video", ...readInputAndOutput(positionals), cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb, minCut_s } };
+  return { command: { kind: "video", ...readInputAndOutput(positionals), cutOptions: { ...DEFAULT_CUT_OPTIONS, marginDb, minCut_s } }, configPath };
 };
 
 const WHISPER_OPTION_SPECS = { model: { type: "string" }, language: { type: "string" }, "initial-prompt": { type: "string" } } as const;
@@ -114,30 +145,35 @@ const readTranscriberFlags = (values: { model?: string; language?: string; "init
   ...(values["initial-prompt"] === undefined ? {} : { initialPrompt: values["initial-prompt"] }),
 });
 
-const parseTranscribeCommand = (argv: readonly string[]): TranscribeCommand => {
-  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: WHISPER_OPTION_SPECS });
-  return { kind: "transcribe", ...readInputAndOutput(positionals), transcriberOptions: readTranscriberFlags(values) };
+const parseTranscribeCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, { ...CONFIG_OPTION, ...WHISPER_OPTION_SPECS } as const)));
+  return { command: { kind: "transcribe", ...readInputAndOutput(positionals), transcriberOptions: readTranscriberFlags(values) }, configPath };
 };
 
-const parseCheckCommand = (argv: readonly string[]): CheckCommand => {
-  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: { ...WHISPER_OPTION_SPECS, fill: { type: "boolean" } } });
-  return { kind: "check", ...readInputAndOutput(positionals), fill: values.fill === true, transcriberOptions: readTranscriberFlags(values) };
+const parseCheckCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(
+    parseArgs(argsFor(argv, { ...CONFIG_OPTION, ...WHISPER_OPTION_SPECS, fill: { type: "boolean" } } as const)),
+  );
+  const fill = values.fill === true;
+  return { command: { kind: "check", ...readInputAndOutput(positionals), fill, transcriberOptions: readTranscriberFlags(values) }, configPath };
 };
 
-const readPositionalsOnly = (argv: readonly string[]): InputAndOutput =>
-  readInputAndOutput(parseArgs({ args: [...argv], allowPositionals: true, options: {} }).positionals);
+const parsePlainCommand = (kind: "blog" | "podcast", argv: readonly string[]): ParsedCommand => {
+  const { positionals, configPath } = parseWithConfig(parseArgs(argsFor(argv, CONFIG_OPTION)));
+  return { command: { kind, ...readInputAndOutput(positionals) }, configPath };
+};
 
-const readStyledCommand = (argv: readonly string[]): StyledCommand => {
-  const { positionals, values } = parseArgs({ args: [...argv], allowPositionals: true, options: { style: { type: "string" } } });
+const parseStyledCommand = (kind: "captions" | "thumbnail", argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, { ...CONFIG_OPTION, style: { type: "string" } } as const)));
   const stylePath = values.style;
-  return { ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) };
+  return { command: { kind, ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
 };
 
 const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "check", "blog", "podcast", "captions", "thumbnail"];
 
 const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
 
-const parseCommand = (kind: Command["kind"], argv: readonly string[]): Command => {
+const parseCommand = (kind: Command["kind"], argv: readonly string[]): ParsedCommand => {
   switch (kind) {
     case "video":
       return parseVideoCommand(argv);
@@ -146,55 +182,46 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): Command =
     case "check":
       return parseCheckCommand(argv);
     case "blog":
-      return { kind: "blog", ...readPositionalsOnly(argv) };
     case "podcast":
-      return { kind: "podcast", ...readPositionalsOnly(argv) };
+      return parsePlainCommand(kind, argv);
     case "captions":
-      return { kind: "captions", ...readStyledCommand(argv) };
     case "thumbnail":
-      return { kind: "thumbnail", ...readStyledCommand(argv) };
+      return parseStyledCommand(kind, argv);
   }
 };
 
-interface SplitArgs {
+interface LeadingConfig {
   configPath: string | undefined;
-  rest: string[];
+  rest: readonly string[];
 }
 
-const CONFIG_FLAG = "--config";
-const CONFIG_PREFIX = CONFIG_FLAG + "=";
-
-const requireConfigFile = (value: string | undefined): string => {
-  if (value === undefined || value === "" || value.startsWith("--")) {
-    throw new Error(CONFIG_FLAG + " needs a file");
+// "--config <file>" may also come before the command name, where no command option can own the token.
+const takeLeadingConfig = (argv: readonly string[]): LeadingConfig => {
+  const [first, second] = argv;
+  if (first === CONFIG_FLAG) {
+    if (second === undefined || second.startsWith("-")) {
+      throw new Error(CONFIG_FLAG + " needs a file");
+    }
+    return { configPath: second, rest: argv.slice(2) };
   }
-  return value;
-};
-
-// --config applies to every command, so it is taken out before the command's own options are parsed.
-const splitConfigOption = (argv: readonly string[]): SplitArgs => {
-  const flagAt = argv.findIndex((arg) => arg === CONFIG_FLAG || arg.startsWith(CONFIG_PREFIX));
-  if (flagAt === -1) {
-    return { configPath: undefined, rest: [...argv] };
+  if (first?.startsWith(CONFIG_FLAG + "=") === true) {
+    return { configPath: requireConfigFile(first.slice(CONFIG_FLAG.length + 1)), rest: argv.slice(1) };
   }
-  const flag = argv.at(flagAt) ?? "";
-  const joined = flag.startsWith(CONFIG_PREFIX);
-  const configPath = requireConfigFile(joined ? flag.slice(CONFIG_PREFIX.length) : argv.at(flagAt + 1));
-  const rest = [...argv.slice(0, flagAt), ...argv.slice(flagAt + (joined ? 1 : 2))];
-  if (rest.some((arg) => arg === CONFIG_FLAG || arg.startsWith(CONFIG_PREFIX))) {
-    throw new Error(CONFIG_FLAG + " given twice");
-  }
-  return { configPath, rest };
+  return { configPath: undefined, rest: argv };
 };
 
 export const parseCli = (argv: readonly string[]): ParsedCli => {
   try {
-    const { configPath, rest: commandArgs } = splitConfigOption(argv);
-    const [subcommand, ...rest] = commandArgs;
+    const leading = takeLeadingConfig(argv);
+    const [subcommand, ...rest] = leading.rest;
     if (!isCommandKind(subcommand)) {
       return { ok: false, message: subcommand === undefined ? USAGE : `unknown command "${subcommand}"\n\n${USAGE}` };
     }
-    return { ok: true, command: parseCommand(subcommand, rest), configPath };
+    const { command, configPath } = parseCommand(subcommand, rest);
+    if (leading.configPath !== undefined && configPath !== undefined) {
+      throw new Error(CONFIG_FLAG + " given twice");
+    }
+    return { ok: true, command, configPath: leading.configPath ?? configPath };
   } catch (error) {
     return { ok: false, message: `${error instanceof Error ? error.message : String(error)}\n\n${USAGE}` };
   }
