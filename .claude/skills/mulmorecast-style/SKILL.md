@@ -29,6 +29,8 @@ Caption example (pixels of a 1920x1080 frame, scaled to the video):
 
 `shorts` only changes shorts: the opening hook line (`hook`, `hookDuration_s`) and the emphasised keywords in the captions (`emphasisColor`, `emphasisScale_pct`).
 
+The topic label at the top left takes `topic` (a text style like `telop`); `"showTopics": false` leaves the labels out.
+
 `"telopRenderer": "html"` needs `npx playwright-core install chromium-headless-shell` once.
 
 Thumbnail example (pixels of the 1280x720 thumbnail):

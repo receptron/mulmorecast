@@ -21,7 +21,7 @@ Only the caption and telop text goes to the text model, in batches.
 
 ## Explaining the result
 
-- It prints `N captions and M telops translated to en`, then `out/talk.edited.en.srt`, `out/talk.edited.en.captions.json` and `out/talk.edited.en.captioned.mp4`. The original-language files are untouched.
+- It prints `N captions, M telops and K topic labels translated to en`, then `out/talk.edited.en.srt`, `out/talk.edited.en.captions.json` and `out/talk.edited.en.captioned.mp4`. The original-language files are untouched.
 - On YouTube the `.en.srt` is added as another caption track for the same video.
 - If it stops with `no usable en translation for the lines at … (asked twice)`, the model did not answer those lines twice; run it again. Nothing half-translated is left as the final track.
 - `shorts` keeps the original-language captions.
