@@ -12,7 +12,7 @@
     "lib"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "repository": "https://github.com/receptron/mulmorecast.git",
   "author": "isamu <isamu@to-kyo.to>",
@@ -41,5 +41,8 @@
     "typescript-eslint": "^8.74.0",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "chaffjs": "^0.54.0"
   }
 }

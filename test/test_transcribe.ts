@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { type CommandRunner, transcribe } from "../src/transcript/transcribe.js";
+import type { CommandRunner } from "../src/run_command.js";
+import { transcribe } from "../src/transcript/transcribe.js";
 import { DEFAULT_WHISPER_OPTIONS } from "../src/transcript/whisper_args.js";
 
 const testDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-transcribe-test-"));

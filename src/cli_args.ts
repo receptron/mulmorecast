@@ -12,6 +12,7 @@ const USAGE = [
   `    --model           Whisper model (default ${DEFAULT_WHISPER_OPTIONS.model})`,
   `    --language        spoken language (default ${DEFAULT_WHISPER_OPTIONS.language})`,
   "    --initial-prompt  text Whisper reads first and imitates (default for ja: a line of fillers, so they are kept)",
+  "  blog         write <name>.blog.md from <name>.transcript.json with Claude Code, checked by chaff",
   "",
   "  output-dir   defaults to ./output",
 ].join("\n");
@@ -31,7 +32,11 @@ export interface TranscribeCommand extends InputAndOutput {
   whisperOptions: WhisperOptions;
 }
 
-export type Command = VideoCommand | TranscribeCommand;
+export interface BlogCommand extends InputAndOutput {
+  kind: "blog";
+}
+
+export type Command = VideoCommand | TranscribeCommand | BlogCommand;
 
 export type ParsedCli = { ok: true; command: Command } | { ok: false; message: string };
 
@@ -81,7 +86,25 @@ const parseTranscribeCommand = (argv: readonly string[]): TranscribeCommand => {
   return { kind: "transcribe", ...readInputAndOutput(positionals), whisperOptions };
 };
 
-const isCommandKind = (text: string | undefined): text is Command["kind"] => text === "video" || text === "transcribe";
+const parseBlogCommand = (argv: readonly string[]): BlogCommand => {
+  const { positionals } = parseArgs({ args: [...argv], allowPositionals: true, options: {} });
+  return { kind: "blog", ...readInputAndOutput(positionals) };
+};
+
+const COMMAND_KINDS: readonly Command["kind"][] = ["video", "transcribe", "blog"];
+
+const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
+
+const parseCommand = (kind: Command["kind"], argv: readonly string[]): Command => {
+  switch (kind) {
+    case "video":
+      return parseVideoCommand(argv);
+    case "transcribe":
+      return parseTranscribeCommand(argv);
+    case "blog":
+      return parseBlogCommand(argv);
+  }
+};
 
 export const parseCli = (argv: readonly string[]): ParsedCli => {
   const [subcommand, ...rest] = argv;
@@ -89,7 +112,7 @@ export const parseCli = (argv: readonly string[]): ParsedCli => {
     return { ok: false, message: subcommand === undefined ? USAGE : `unknown command "${subcommand}"\n\n${USAGE}` };
   }
   try {
-    return { ok: true, command: subcommand === "video" ? parseVideoCommand(rest) : parseTranscribeCommand(rest) };
+    return { ok: true, command: parseCommand(subcommand, rest) };
   } catch (error) {
     return { ok: false, message: `${error instanceof Error ? error.message : String(error)}\n\n${USAGE}` };
   }

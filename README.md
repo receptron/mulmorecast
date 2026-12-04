@@ -11,12 +11,13 @@ Upload one video, get four outputs:
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 
-> Status: `video` and `transcribe` work. podcast, thumbnail and blog are not implemented yet.
+> Status: `video`, `transcribe` and `blog` work. podcast and thumbnail are not implemented yet.
 
 ## Requirements
 
-- Node.js 22+
+- Node.js 24+
 - ffmpeg / ffprobe **7.0 or later** on `PATH` (the filter graph is passed with `-/filter_complex`)
+- for `blog`: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe`: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). It runs locally; the turbo model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
 
 ## Usage
@@ -55,6 +56,19 @@ Writes `<output-dir>/<name>.transcript.json`: segments and words with start/end 
 ```
 
 Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript instead of being smoothed away; on the sample interview this also kept more of the speech. Pass `--initial-prompt` to replace it.
+
+### blog
+
+```bash
+node lib/cli.js blog <input-video> [output-dir]
+```
+
+Reads `<output-dir>/<name>.transcript.json` (run `transcribe` first) and writes `<output-dir>/<name>.blog.md`:
+
+1. Claude Code (`claude -p`) writes an article from the timed transcript: a title, a lead, sections, quotes, and a `## チャプター` list in the `m:ss 見出し` form YouTube turns into chapters. Fillers and misrecognitions are cleaned up; facts not in the transcript are not added.
+2. [chaff](https://www.npmjs.com/package/chaffjs) checks it as an owned-media article. If it finds anything, Claude rewrites once following chaff's plan, and the counts before and after are printed.
+
+Transcribe the **edited** video if the chapter times should match it.
 
 ## Development
 

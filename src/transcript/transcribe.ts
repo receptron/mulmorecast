@@ -1,13 +1,11 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { runCommand } from "../run_command.js";
+import { type CommandRunner, runCommand } from "../run_command.js";
 import { parseWhisperJson, type Transcript } from "./transcript.js";
 import { buildExtractAudioArgs, buildWhisperArgs, DEFAULT_WHISPER_OPTIONS, type WhisperOptions } from "./whisper_args.js";
 
 const AUDIO_FILE_NAME = "audio.wav";
-
-export type CommandRunner = (command: string, args: readonly string[]) => Promise<string>;
 
 const runWhisper = async (inputPath: string, workDir: string, options: WhisperOptions, run: CommandRunner): Promise<Transcript> => {
   const wavPath = path.join(workDir, AUDIO_FILE_NAME);

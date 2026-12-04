@@ -88,4 +88,12 @@ describe("parseCli", () => {
   it("requires an input video for transcribe", () => {
     expect(failureMessage(["transcribe"])).toContain("expected <input-video>");
   });
+
+  it("parses the blog command", () => {
+    expect(parseCli(["blog", "talk.mp4", "out"])).toEqual({ ok: true, command: { kind: "blog", inputPath: "talk.mp4", outputDir: "out" } });
+  });
+
+  it("rejects options on blog", () => {
+    expect(failureMessage(["blog", "talk.mp4", "--model", "x"])).toContain("--model");
+  });
 });

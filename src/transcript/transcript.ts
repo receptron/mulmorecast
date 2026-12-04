@@ -21,41 +21,69 @@ export interface Transcript {
 
 const readTime = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined);
 
-const toWord = (value: unknown): TranscriptWord | undefined => {
-  if (!isRecord(value) || typeof value["word"] !== "string") {
-    return undefined;
-  }
-  const start_s = readTime(value["start"]);
-  const end_s = readTime(value["end"]);
-  if (start_s === undefined || end_s === undefined || end_s < start_s) {
+// Whisper's JSON and the saved transcript differ only in field names, so one reader serves both.
+interface JsonFormat {
+  name: string;
+  start: (record: Record<string, unknown>) => unknown;
+  end: (record: Record<string, unknown>) => unknown;
+  wordText: (record: Record<string, unknown>) => unknown;
+}
+
+const WHISPER_FORMAT: JsonFormat = {
+  name: "whisper",
+  start: (record) => record["start"],
+  end: (record) => record["end"],
+  wordText: (record) => record["word"],
+};
+
+const TRANSCRIPT_FORMAT: JsonFormat = {
+  name: "transcript",
+  start: (record) => record["start_s"],
+  end: (record) => record["end_s"],
+  wordText: (record) => record["text"],
+};
+
+const readSpan = (record: Record<string, unknown>, format: JsonFormat): { start_s: number; end_s: number } | undefined => {
+  const start_s = readTime(format.start(record));
+  const end_s = readTime(format.end(record));
+  return start_s === undefined || end_s === undefined || end_s < start_s ? undefined : { start_s, end_s };
+};
+
+const toWord = (value: unknown, format: JsonFormat): TranscriptWord | undefined => {
+  const text = isRecord(value) ? format.wordText(value) : undefined;
+  const span = isRecord(value) ? readSpan(value, format) : undefined;
+  if (!isRecord(value) || typeof text !== "string" || span === undefined) {
     return undefined;
   }
   const probability = typeof value["probability"] === "number" && Number.isFinite(value["probability"]) ? value["probability"] : 0;
-  return { start_s, end_s, text: value["word"].trim(), probability };
+  return { ...span, text: text.trim(), probability };
 };
 
-const toSegment = (value: unknown, index: number): TranscriptSegment => {
+const toSegment = (value: unknown, index: number, format: JsonFormat): TranscriptSegment => {
   if (!isRecord(value) || typeof value["text"] !== "string") {
-    throw new Error(`whisper segment ${String(index)} has no text`);
+    throw new Error(`${format.name} segment ${String(index)} has no text`);
   }
-  const start_s = readTime(value["start"]);
-  const end_s = readTime(value["end"]);
-  if (start_s === undefined || end_s === undefined || end_s < start_s) {
-    throw new Error(`whisper segment ${String(index)} has no usable start/end time`);
+  const span = readSpan(value, format);
+  if (span === undefined) {
+    throw new Error(`${format.name} segment ${String(index)} has no usable start/end time`);
   }
   const rawWords = value["words"] ?? [];
   if (!Array.isArray(rawWords)) {
-    throw new Error(`whisper segment ${String(index)} has words that are not a list`);
+    throw new Error(`${format.name} segment ${String(index)} has words that are not a list`);
   }
-  const words = rawWords.map(toWord).filter((word): word is TranscriptWord => word !== undefined && word.text !== "");
-  return { start_s, end_s, text: value["text"].trim(), words };
+  const words = rawWords.map((word) => toWord(word, format)).filter((word): word is TranscriptWord => word !== undefined && word.text !== "");
+  return { ...span, text: value["text"].trim(), words };
 };
 
-export const parseWhisperJson = (jsonText: string): Transcript => {
+const parseWith = (jsonText: string, format: JsonFormat): Transcript => {
   const parsed: unknown = JSON.parse(jsonText);
   if (!isRecord(parsed) || !Array.isArray(parsed["segments"])) {
-    throw new Error("whisper output has no segments array");
+    throw new Error(`${format.name} JSON has no segments array`);
   }
   const language = typeof parsed["language"] === "string" ? parsed["language"] : "";
-  return { language, segments: parsed["segments"].map(toSegment) };
+  return { language, segments: parsed["segments"].map((segment, index) => toSegment(segment, index, format)) };
 };
+
+export const parseWhisperJson = (jsonText: string): Transcript => parseWith(jsonText, WHISPER_FORMAT);
+
+export const parseTranscriptJson = (jsonText: string): Transcript => parseWith(jsonText, TRANSCRIPT_FORMAT);
