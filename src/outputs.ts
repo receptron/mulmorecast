@@ -1,6 +1,6 @@
 import path from "node:path";
 
-export const OUTPUT_KINDS = ["video", "transcript", "podcast", "thumbnail", "blog", "captions", "captionedVideo"] as const;
+export const OUTPUT_KINDS = ["video", "transcript", "podcast", "thumbnail", "blog", "captions", "captionedVideo", "edits"] as const;
 
 export type OutputKind = (typeof OUTPUT_KINDS)[number];
 
@@ -14,6 +14,7 @@ const OUTPUT_SUFFIXES: OutputPaths = {
   blog: ".blog.md",
   captions: ".srt",
   captionedVideo: ".captioned.mp4",
+  edits: ".edits.json",
 };
 
 export const buildOutputPaths = (inputVideoPath: string, outputDir: string): OutputPaths => {
@@ -30,5 +31,6 @@ export const buildOutputPaths = (inputVideoPath: string, outputDir: string): Out
     blog: outputPathFor(OUTPUT_SUFFIXES.blog),
     captions: outputPathFor(OUTPUT_SUFFIXES.captions),
     captionedVideo: outputPathFor(OUTPUT_SUFFIXES.captionedVideo),
+    edits: outputPathFor(OUTPUT_SUFFIXES.edits),
   };
 };

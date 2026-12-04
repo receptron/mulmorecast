@@ -210,6 +210,21 @@ describe.skipIf(!ffmpegReady)("editVideo with a transcript end to end (needs ffm
     },
     E2E_TIMEOUT_MS,
   );
+
+  it(
+    "takes out a hand cut on the original clock, on top of the automatic cuts",
+    async () => {
+      const inputPath = path.join(workDir, "hand-cut.mp4");
+      const outputPath = path.join(workDir, "hand-cut.out.mp4");
+      await encode(["testsrc2=s=160x90:r=25:d=6", "sine=frequency=440:sample_rate=48000:duration=6"], inputPath);
+      const result = await editVideo(inputPath, outputPath, DEFAULT_CUT_OPTIONS, undefined, [{ start_s: 0, end_s: 2 }]);
+      expect(result.frameRanges).toStrictEqual([{ first: 50, last: 149 }]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - 100 * FRAME_S)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
 });
 
 const WAV_EPSILON_S = 0.001;

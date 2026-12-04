@@ -65,16 +65,18 @@ export const renderInPasses = async (
   }
 };
 
-// With a transcript of the input (on the video's clock), fillers are cut as well as quiet parts.
+// With a transcript of the input (on the video's clock), fillers are cut as well as quiet parts;
+// hand cuts (same clock) are taken out on top of both.
 export const editVideo = async (
   inputPath: string,
   outputPath: string,
   options: CutOptions = DEFAULT_CUT_OPTIONS,
   transcript?: Transcript,
+  handCuts: readonly TimeRange[] = [],
 ): Promise<EditVideoResult> => {
   const { windows, ...analysis } = await analyze(inputPath, options);
   const fillerCuts = transcript === undefined ? [] : findFillerCuts(transcript, windows, analysis.originalDuration_s);
-  const frameRanges = toFrameRanges(subtractRanges(analysis.plan.keep, fillerCuts), analysis.timeline.frameRate);
+  const frameRanges = toFrameRanges(subtractRanges(analysis.plan.keep, [...fillerCuts, ...handCuts]), analysis.timeline.frameRate);
   if (frameRanges.length === 0) {
     throw new Error(`nothing audible in ${inputPath}: every part would be cut`);
   }
