@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { serializeEditMap } from "../src/review/edit_map.js";
 import type { ReviewSession } from "../src/review/review_server.js";
 import { listenForReview, loadReviewSession } from "../src/review/review_session.js";
@@ -175,6 +175,44 @@ describe("review server", () => {
     const port = await start(newSession("origin"));
     expect((await postEdits(port, { cuts: [] }, { origin: "http://evil.example" })).status).toBe(403);
     expect((await postEdits(port, { cuts: [] }, { "content-type": "text/plain" })).status).toBe(400);
+  });
+
+  it("refuses a save without an Origin, as no browser page sends one", async () => {
+    const session = newSession("noorigin");
+    const port = await start(session);
+    const reply = await send(port, "POST", "/edits", { "content-type": "application/json" }, JSON.stringify({ telops: [{ at_s: 1, text: "x" }] }));
+    expect(reply.status).toBe(403);
+    expect(() => readFileSync(session.editsPath)).toThrow();
+  });
+
+  it("answers an unexpected failure without the details, which stay in the terminal", async () => {
+    const session = newSession("internal");
+    mkdirSync(session.editsPath);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const port = await start(session);
+      const reply = await postEdits(port, { telops: [{ at_s: 1, text: "x" }] });
+      expect(reply.status).toBe(500);
+      expect(reply.body.toString("utf8")).not.toContain(workDir);
+      expect(reply.body.toString("utf8")).toContain("internal error");
+      expect(logged).toHaveBeenCalledOnce();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("answers HEAD for the video with its length and no body, and serves an empty video", async () => {
+    const session = newSession("head");
+    const port = await start(session);
+    const head = await send(port, "HEAD", "/video");
+    expect(head.status).toBe(200);
+    expect(head.headers["content-length"]).toBe("1000");
+    expect(head.body).toHaveLength(0);
+    writeFileSync(session.editedVideoPath, "");
+    const empty = await send(port, "GET", "/video");
+    expect(empty.status).toBe(200);
+    expect(empty.headers["content-length"]).toBe("0");
+    expect(empty.body).toHaveLength(0);
   });
 
   it("refuses a body too large to be from the page", async () => {

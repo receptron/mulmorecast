@@ -132,6 +132,11 @@ document.getElementById("add-telop").onclick = () => {
   render();
 };
 document.getElementById("save").onclick = async () => {
+  const button = document.getElementById("save");
+  if (button.disabled) {
+    return;
+  }
+  button.disabled = true;
   try {
     const response = await fetch("/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending) });
     const result = await response.json();
@@ -145,6 +150,8 @@ document.getElementById("save").onclick = async () => {
     status(result.message, false);
   } catch (error) {
     status("保存できませんでした: " + error, true);
+  } finally {
+    renderPending();
   }
 };
 

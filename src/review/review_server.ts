@@ -123,10 +123,8 @@ const isOwnHost = (request: IncomingMessage, server: Server): boolean => {
   return [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`].includes(request.headers.host ?? "");
 };
 
-const isOwnOrigin = (request: IncomingMessage): boolean => {
-  const origin = request.headers.origin;
-  return origin === undefined || origin === `http://${request.headers.host ?? ""}`;
-};
+// Browsers send Origin with every POST, so a save without one did not come from the page.
+const isOwnOrigin = (request: IncomingMessage): boolean => request.headers.origin === `http://${request.headers.host ?? ""}`;
 
 // Saves run one at a time: each reads the file the previous one wrote, so overlapping saves cannot drop each other's entries.
 interface SaveQueue {
@@ -168,8 +166,12 @@ export const createReviewServer = (session: ReviewSession): Server => {
       return;
     }
     route(session, queue, request, response).catch((error: unknown) => {
+      // What was sent or found is reported as is; anything else stays in the terminal, not on the page.
       const status = error instanceof RequestError ? error.status : HTTP_SERVER_ERROR;
-      const message = error instanceof Error ? error.message : String(error);
+      if (!(error instanceof RequestError)) {
+        console.error(error);
+      }
+      const message = error instanceof RequestError ? error.message : "internal error (see the terminal running review)";
       if (response.headersSent) {
         response.destroy();
         return;

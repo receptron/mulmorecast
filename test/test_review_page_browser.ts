@@ -17,7 +17,7 @@ afterAll(() => {
 
 describe.skipIf(!browserReady)("review page in a browser (needs Playwright's browser)", () => {
   it(
-    "marks a transcript line as a cut and a telop, then saves them to the edits file on the recording's clock",
+    "marks a transcript line as a cut and a telop, then saves them once, even on a double click, on the recording's clock",
     async () => {
       const editedVideoPath = path.join(workDir, "talk.edited.mp4");
       writeFileSync(editedVideoPath, "not a real video");
@@ -60,7 +60,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.fill("#telop-text", "本題");
         await page.click("#add-telop");
         await expect(page.locator(".pending li").count()).resolves.toBe(2);
-        await page.click("#save");
+        await page.click("#save", { clickCount: 2 });
         await page.waitForSelector("#status:not(:empty)");
         await expect(page.locator("#status").textContent()).resolves.toContain("1 cuts, 1 telops saved");
         await expect(page.locator(".pending li").count()).resolves.toBe(0);
