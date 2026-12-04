@@ -71,9 +71,8 @@ const lineCountFor = (length: number, maxLineChars: number): number => Math.ceil
 // When no allowed break leaves the fewest lines, the latest allowed break that keeps this line within the width is
 // taken (one line more); only text with no allowed break at all is cut at the width.
 const latestAllowedBreak = (characters: readonly string[], maxLineChars: number, boundaries: ReadonlySet<number>): number =>
-  Array.from({ length: maxLineChars - 1 }, (_unused, offset) => maxLineChars - offset).find((index) =>
-    Number.isFinite(breakCost(characters, index, boundaries)),
-  ) ?? maxLineChars;
+  Array.from({ length: maxLineChars }, (_unused, offset) => maxLineChars - offset).find((index) => Number.isFinite(breakCost(characters, index, boundaries))) ??
+  maxLineChars;
 
 const bestBreak = (characters: readonly string[], maxLineChars: number): number => {
   const lineCount = lineCountFor(characters.length, maxLineChars);

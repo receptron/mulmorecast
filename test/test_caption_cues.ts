@@ -92,6 +92,7 @@ describe("breakLines", () => {
     ["😀".repeat(17), 8, ["😀😀😀😀😀😀", "😀😀😀😀😀", "😀😀😀😀😀😀"]],
     ["12345678901234567890", 8, ["12345678", "90123456", "7890"]],
     ["その Windows Mobileが出た", 8, ["その", "Windows", "Mobileが", "出た"]],
+    ["あ12345", 4, ["あ", "1234", "5"]],
   ])("takes a later line rather than split a word, and cuts only what has no break: %j at %d", (text, maxLineChars, expected) => {
     const lines = breakLines(text, maxLineChars);
     expect(lines).toEqual(expected);
