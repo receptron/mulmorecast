@@ -7,10 +7,12 @@ import { buildExtractAudioArgs, buildWhisperArgs, DEFAULT_WHISPER_OPTIONS, type 
 
 const AUDIO_FILE_NAME = "audio.wav";
 
-const runWhisper = async (inputPath: string, workDir: string, options: WhisperOptions): Promise<Transcript> => {
+export type CommandRunner = (command: string, args: readonly string[]) => Promise<string>;
+
+const runWhisper = async (inputPath: string, workDir: string, options: WhisperOptions, run: CommandRunner): Promise<Transcript> => {
   const wavPath = path.join(workDir, AUDIO_FILE_NAME);
-  await runCommand("ffmpeg", buildExtractAudioArgs(inputPath, wavPath));
-  await runCommand("whisper", buildWhisperArgs(wavPath, workDir, options));
+  await run("ffmpeg", buildExtractAudioArgs(inputPath, wavPath));
+  await run("whisper", buildWhisperArgs(wavPath, workDir, options));
   const jsonPath = path.join(workDir, `${path.parse(AUDIO_FILE_NAME).name}.json`);
   try {
     return parseWhisperJson(await readFile(jsonPath, "utf8"));
@@ -19,10 +21,15 @@ const runWhisper = async (inputPath: string, workDir: string, options: WhisperOp
   }
 };
 
-export const transcribe = async (inputPath: string, outputPath: string, options: WhisperOptions = DEFAULT_WHISPER_OPTIONS): Promise<Transcript> => {
+export const transcribe = async (
+  inputPath: string,
+  outputPath: string,
+  options: WhisperOptions = DEFAULT_WHISPER_OPTIONS,
+  run: CommandRunner = runCommand,
+): Promise<Transcript> => {
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-whisper-"));
   try {
-    const transcript = await runWhisper(inputPath, workDir, options);
+    const transcript = await runWhisper(inputPath, workDir, options, run);
     await mkdir(path.dirname(outputPath), { recursive: true });
     await writeFile(outputPath, `${JSON.stringify(transcript, null, 2)}\n`);
     return transcript;

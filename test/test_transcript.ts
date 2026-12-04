@@ -53,6 +53,14 @@ describe("parseWhisperJson", () => {
     expect(parseWhisperJson('{"segments":[]}').language).toBe("");
   });
 
+  it.each([{}, "words", 3])("rejects words that are not a list: %j", (words) => {
+    expect(() => parseWhisperJson(whisperJson([segment({ words })]))).toThrow(/segment 0 has words that are not a list/);
+  });
+
+  it("treats null words as none", () => {
+    expect(parseWhisperJson(whisperJson([segment({ words: null })])).segments[0]?.words).toEqual([]);
+  });
+
   it("treats a missing probability as zero", () => {
     const parsed = parseWhisperJson(whisperJson([segment({ words: [{ word: "a", start: 0, end: 1 }] })]));
     expect(parsed.segments[0]?.words[0]?.probability).toBe(0);

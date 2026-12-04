@@ -43,9 +43,11 @@ const toSegment = (value: unknown, index: number): TranscriptSegment => {
   if (start_s === undefined || end_s === undefined || end_s < start_s) {
     throw new Error(`whisper segment ${String(index)} has no usable start/end time`);
   }
-  const words = (Array.isArray(value["words"]) ? value["words"] : [])
-    .map(toWord)
-    .filter((word): word is TranscriptWord => word !== undefined && word.text !== "");
+  const rawWords = value["words"] ?? [];
+  if (!Array.isArray(rawWords)) {
+    throw new Error(`whisper segment ${String(index)} has words that are not a list`);
+  }
+  const words = rawWords.map(toWord).filter((word): word is TranscriptWord => word !== undefined && word.text !== "");
   return { start_s, end_s, text: value["text"].trim(), words };
 };
 
