@@ -91,17 +91,23 @@ export const buildAudioJoinGraph = (ranges: readonly FrameRange[], frameSamples:
 // Aligned audio is cut into frames one video frame long (the last one padded), so audio frame n and video
 // frame n cover the same moment and taking the same numbers keeps them in sync at every cut.
 // loudnorm upsamples to 192 kHz internally, so the output is resampled back explicitly.
-export const buildFilterScript = (ranges: readonly FrameRange[], timeline: RenderTimeline, target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string => {
+const requireRanges = (ranges: readonly FrameRange[]): void => {
   if (ranges.length === 0) {
     throw new Error("nothing to keep: the filter would produce an empty video");
   }
-  const expression = buildSelectExpression(ranges);
+};
+
+export const buildVideoFilterScript = (ranges: readonly FrameRange[]): string => {
+  requireRanges(ranges);
+  return `[0:v:0]select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v]`;
+};
+
+// The audio is rendered in a pass of its own: in the video's graph, thousands of join filters stall a long render.
+export const buildAudioFilterScript = (ranges: readonly FrameRange[], timeline: RenderTimeline, target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string => {
+  requireRanges(ranges);
   const selectionRate_hz = selectionSampleRate(timeline.frameRate, OUTPUT_SAMPLE_RATE_HZ);
   const frameSamples = samplesPerFrame(selectionRate_hz, timeline.frameRate);
   const loudnorm = `loudnorm=I=${target.integratedLufs}:TP=${target.truePeakDb}:LRA=${target.loudnessRangeLu}`;
   const prepared = [...buildAlignedAudioFilters(selectionRate_hz, timeline), `asetnsamples=n=${frameSamples}:p=1`].join(",");
-  return [
-    `[0:v:0]select='${expression}',setpts=N/FRAME_RATE/TB[v];`,
-    `[0:a:0]${prepared},${buildAudioJoinGraph(ranges, frameSamples, selectionRate_hz).join("\n")},asetpts=N/SR/TB,${loudnorm},aresample=${String(OUTPUT_SAMPLE_RATE_HZ)}[a]`,
-  ].join("\n");
+  return `[0:a:0]${prepared},${buildAudioJoinGraph(ranges, frameSamples, selectionRate_hz).join("\n")},asetpts=N/SR/TB,${loudnorm},aresample=${String(OUTPUT_SAMPLE_RATE_HZ)}[a]`;
 };

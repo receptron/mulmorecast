@@ -2,14 +2,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runCommand } from "../run_command.js";
-import { buildLoudnessArgs, buildProbeArgs, buildRenderArgs } from "./ffmpeg_args.js";
+import { buildAudioRenderArgs, buildLoudnessArgs, buildProbeArgs, buildVideoRenderArgs } from "./ffmpeg_args.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { findFillerCuts } from "./filler_cuts.js";
-import { type FrameRange, type FrameRate, toFrameRanges } from "./frame_grid.js";
+import { type FrameRange, toFrameRanges } from "./frame_grid.js";
 import { type LoudnessWindow, parseLoudnessWindows } from "./loudness_windows.js";
 import { type CutOptions, type CutPlan, DEFAULT_CUT_OPTIONS, planCuts, type TimeRange } from "./plan_cuts.js";
 import { parseProbe, toRenderTimeline } from "./probe.js";
-import { buildFilterScript, type RenderTimeline } from "./render_filter.js";
+import { buildAudioFilterScript, buildVideoFilterScript, type RenderTimeline } from "./render_filter.js";
 import { subtractRanges } from "./time_ranges.js";
 
 interface Analysis {
@@ -34,13 +34,17 @@ const analyze = async (inputPath: string, options: CutOptions): Promise<Analysis
   return { plan: planCuts(windows, probe.videoDuration_s, options), windows, originalDuration_s: probe.videoDuration_s, timeline };
 };
 
-const render = async (inputPath: string, outputPath: string, filterScript: string, frameRate: FrameRate): Promise<void> => {
+const render = async (inputPath: string, outputPath: string, frameRanges: readonly FrameRange[], timeline: RenderTimeline): Promise<void> => {
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-"));
   try {
-    const filterScriptPath = path.join(workDir, "filter.txt");
-    await writeFile(filterScriptPath, filterScript);
+    const audioScriptPath = path.join(workDir, "audio-filter.txt");
+    const videoScriptPath = path.join(workDir, "video-filter.txt");
+    const audioPath = path.join(workDir, "audio.flac");
+    await writeFile(audioScriptPath, buildAudioFilterScript(frameRanges, timeline));
+    await writeFile(videoScriptPath, buildVideoFilterScript(frameRanges));
+    await runCommand("ffmpeg", buildAudioRenderArgs(inputPath, audioScriptPath, audioPath));
     await mkdir(path.dirname(outputPath), { recursive: true });
-    await runCommand("ffmpeg", buildRenderArgs(inputPath, filterScriptPath, outputPath, frameRate));
+    await runCommand("ffmpeg", buildVideoRenderArgs(inputPath, videoScriptPath, audioPath, outputPath, timeline.frameRate));
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
@@ -59,6 +63,6 @@ export const editVideo = async (
   if (frameRanges.length === 0) {
     throw new Error(`nothing audible in ${inputPath}: every part would be cut`);
   }
-  await render(inputPath, outputPath, buildFilterScript(frameRanges, analysis.timeline), analysis.timeline.frameRate);
+  await render(inputPath, outputPath, frameRanges, analysis.timeline);
   return { ...analysis, fillerCuts, frameRanges };
 };

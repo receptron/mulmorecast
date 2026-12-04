@@ -8,7 +8,7 @@ import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
 import { editVideo, type EditVideoResult } from "../src/video/edit_video.js";
 import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
 import { toFrameRanges } from "../src/video/frame_grid.js";
-import { buildFilterScript } from "../src/video/render_filter.js";
+import { buildAudioFilterScript } from "../src/video/render_filter.js";
 import { DEFAULT_CUT_OPTIONS, totalDuration_s } from "../src/video/plan_cuts.js";
 import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
@@ -260,8 +260,8 @@ describe.skipIf(!ffmpegReady)("joins in the rendered audio (needs ffmpeg 7+)", (
         { first: 37, last: 61 },
         { first: 90, last: 120 },
       ];
-      writeFileSync(scriptPath, buildFilterScript(ranges, timeline));
-      await ffmpeg(["-i", inputPath, "-/filter_complex", scriptPath, "-map", "[v]", "-f", "null", "-", "-map", "[a]", "-ac", "1", "-f", "s16le", pcmPath]);
+      writeFileSync(scriptPath, buildAudioFilterScript(ranges, timeline));
+      await ffmpeg(["-i", inputPath, "-/filter_complex", scriptPath, "-map", "[a]", "-ac", "1", "-f", "s16le", pcmPath]);
       const bytes = readFileSync(pcmPath);
       const samples = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
       expect(samples).toHaveLength(((31 + 25 + 31) * 48_000) / 25);
