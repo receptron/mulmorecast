@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
+import { buildCues, DEFAULT_CUE_OPTIONS, MIN_READABLE_S } from "../src/captions/cues.js";
 import { breakLines } from "../src/captions/line_breaks.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
@@ -108,3 +108,53 @@ describe("breakLines", () => {
     });
   });
 });
+
+describe("buildCues with Whisper's broken word times", () => {
+  const segmentsOf = (...segments: ReturnType<typeof word>[][]): Transcript => ({
+    language: "ja",
+    segments: segments.map((words) => ({ start_s: words[0]?.start_s ?? 0, end_s: words.at(-1)?.end_s ?? 0, text: "", words })),
+  });
+
+  it("leaves out a word stamped far ahead, so no caption ends before it starts", () => {
+    const cues = buildCues(segmentsOf([word("負けるのは", 1, 2), word("仕方ない。", 2, 3), word("うん。", 17, 17.3)], [word("莫大なお金が", 4, 5.5)]));
+    expect(cues.map((cue) => cue.text)).toEqual(["負けるのは仕方ない", "莫大なお金が"]);
+    expect(cues.every((cue) => cue.end_s > cue.start_s)).toBe(true);
+  });
+
+  it("gives words squeezed onto one instant time from the pause before them", () => {
+    const cues = buildCues(transcriptOf(word("ブラウザーに", 1, 2), word("やられてしまった", 8, 8), word("というのが。", 8, 8), word("次です。", 8, 9)));
+    expect(cues.map((cue) => [cue.text, cue.start_s, cue.end_s])).toEqual([
+      ["ブラウザーに", 1, 2],
+      ["やられてしまったというのが", 7, 8],
+      ["次です", 8, 9],
+    ]);
+  });
+
+  it("drops squeezed words with no pause before them to take time from", () => {
+    const cues = buildCues(transcriptOf(word("既存のビジネスを壊す。", 1, 3), word("ソフトも含めて。", 3, 3), word("全然違う。", 3, 4)));
+    expect(cues.map((cue) => cue.text)).toEqual(["既存のビジネスを壊す", "全然違う"]);
+  });
+
+  it("makes captions in order, apart and readable for any word times (generated)", () => {
+    const random = seededRandom(1205);
+    Array.from({ length: 1500 }).forEach(() => {
+      const words = Array.from({ length: 1 + Math.floor(random() * 25) }, (_unused, index) => {
+        const start_s = random() < 0.1 ? random() * 40 : index * 0.8 + random() * 0.3;
+        return word(random() < 0.3 ? "そうです。" : "話", start_s, random() < 0.3 ? start_s : start_s + random() * 0.5);
+      });
+      const cues = buildCues(transcriptOf(...words));
+      cues.forEach((cue, index) => {
+        expect(cue.end_s - cue.start_s).toBeGreaterThanOrEqual(MIN_READABLE_S);
+        expect(cue.start_s).toBeGreaterThanOrEqual(cues[index - 1]?.end_s ?? 0);
+      });
+    });
+  });
+});
+
+function seededRandom(seed: number): () => number {
+  const state = { value: seed };
+  return () => {
+    state.value = (state.value * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return state.value / 2_147_483_648;
+  };
+}
