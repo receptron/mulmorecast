@@ -52,3 +52,7 @@ export const selectionSampleRate = (frameRate: FrameRate, preferred_hz: number):
 };
 
 export const samplesPerFrame = (sampleRate_hz: number, frameRate: FrameRate): number => (sampleRate_hz * frameRate.denominator) / frameRate.numerator;
+
+export const framesDuration_s = (frameCount: number, frameRate: FrameRate): number => (frameCount * frameRate.denominator) / frameRate.numerator;
+
+export const countFrames = (ranges: readonly FrameRange[]): number => ranges.reduce((sum, range) => sum + range.last - range.first + 1, 0);

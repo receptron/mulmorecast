@@ -2,13 +2,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type CommandRunner, runCommand } from "../run_command.js";
-import { buildAudioRenderArgs, buildLoudnessArgs, buildProbeArgs, buildVideoRenderArgs } from "./ffmpeg_args.js";
+import { buildAudioRenderArgs, buildLoudnessArgs, buildProbeArgs, buildVideoPacketCountArgs, buildVideoRenderArgs } from "./ffmpeg_args.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { findFillerCuts } from "./filler_cuts.js";
 import { type FrameRange, toFrameRanges } from "./frame_grid.js";
 import { type LoudnessWindow, parseLoudnessWindows } from "./loudness_windows.js";
 import { type CutOptions, type CutPlan, DEFAULT_CUT_OPTIONS, planCuts, type TimeRange } from "./plan_cuts.js";
-import { parseProbe, toRenderTimeline } from "./probe.js";
+import { parsePacketCount, parseProbe, type ProbeResult, toRenderTimeline, withCountedVideoDuration } from "./probe.js";
 import { buildAudioFilterScript, buildVideoFilterScript, type RenderTimeline } from "./render_filter.js";
 import { subtractRanges } from "./time_ranges.js";
 
@@ -25,8 +25,16 @@ export interface EditPlan extends Omit<Analysis, "windows"> {
   frameRanges: FrameRange[];
 }
 
-const analyze = async (inputPath: string, options: CutOptions): Promise<Analysis> => {
+// The render ends where the plan does, so the plan has to know where the video itself ends.
+const probeVideo = async (inputPath: string): Promise<ProbeResult> => {
   const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(inputPath)));
+  return probe.videoDurationFromStream
+    ? probe
+    : withCountedVideoDuration(probe, parsePacketCount(await runCommand("ffprobe", buildVideoPacketCountArgs(inputPath))));
+};
+
+const analyze = async (inputPath: string, options: CutOptions): Promise<Analysis> => {
+  const probe = await probeVideo(inputPath);
   if (!probe.hasAudio) {
     throw new Error(`no audio track in ${inputPath}: silence detection needs one`);
   }
@@ -60,7 +68,7 @@ export const renderInPasses = async (
     const videoScriptPath = path.join(workDir, "video-filter.txt");
     const audioPath = path.join(workDir, "audio.wav");
     await writeFile(audioScriptPath, buildAudioFilterScript(frameRanges, timeline));
-    await writeFile(videoScriptPath, buildVideoFilterScript(frameRanges));
+    await writeFile(videoScriptPath, buildVideoFilterScript(frameRanges, timeline.frameRate));
     await inPass("audio", run("ffmpeg", buildAudioRenderArgs(inputPath, audioScriptPath, audioPath)));
     await mkdir(path.dirname(outputPath), { recursive: true });
     await inPass("video", run("ffmpeg", buildVideoRenderArgs(inputPath, videoScriptPath, audioPath, outputPath, timeline.frameRate)));

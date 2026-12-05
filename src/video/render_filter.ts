@@ -1,4 +1,4 @@
-import { type FrameRange, type FrameRate, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
+import { countFrames, type FrameRange, type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
 
 export interface LoudnessTarget {
   integratedLufs: number;
@@ -97,13 +97,12 @@ const requireRanges = (ranges: readonly FrameRange[]): void => {
   }
 };
 
-// The rendered audio (input 1) is padded with silence so the video always ends first and -shortest cuts there:
-// at 30000/1001 the kept samples end a fraction of a sample before the last frame, which would otherwise lose it.
-// The pad is finite, so a render without -shortest still ends.
-const AUDIO_TAIL_PAD_S = 1;
-export const buildVideoFilterScript = (ranges: readonly FrameRange[]): string => {
+// The rendered audio (input 1) is made exactly as long as the kept frames: at 30000/1001 the kept samples end a
+// fraction of a sample before the last frame, and a fixed end lets the render stop without -shortest's race.
+export const buildVideoFilterScript = (ranges: readonly FrameRange[], frameRate: FrameRate): string => {
   requireRanges(ranges);
-  return `[0:v:0]select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=pad_dur=${String(AUDIO_TAIL_PAD_S)}[a]`;
+  const duration_s = framesDuration_s(countFrames(ranges), frameRate);
+  return `[0:v:0]select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=whole_dur=${String(duration_s)},atrim=duration=${String(duration_s)}[a]`;
 };
 
 // The audio is rendered in a pass of its own: in the video's graph, thousands of join filters stall a long render.

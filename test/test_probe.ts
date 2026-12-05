@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseProbe } from "../src/video/probe.js";
+import { parsePacketCount, parseProbe, withCountedVideoDuration } from "../src/video/probe.js";
 
 const VIDEO = '{"codec_type":"video","r_frame_rate":"25/1","start_time":"0.000000"}';
 const AUDIO = '{"codec_type":"audio","r_frame_rate":"0/0"}';
@@ -9,6 +9,7 @@ describe("parseProbe", () => {
   it("reads the duration, the audio track and the frame rate", () => {
     expect(parseProbe(probeJson(`${AUDIO},${VIDEO}`))).toEqual({
       videoDuration_s: 6,
+      videoDurationFromStream: false,
       hasAudio: true,
       audioDuration_s: 6,
       frameRate: { numerator: 25, denominator: 1 },
@@ -34,6 +35,7 @@ describe("parseProbe", () => {
       '{"duration":"2.000000"}',
     );
     expect(parseProbe(json).videoDuration_s).toBe(1);
+    expect(parseProbe(json).videoDurationFromStream).toBe(true);
   });
 
   it("reads the audio track's own duration", () => {
@@ -53,6 +55,9 @@ describe("parseProbe", () => {
       2.021,
       9,
     );
+    expect(
+      parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"25/1","duration":${duration}}`, '{"duration":"2.021000"}')).videoDurationFromStream,
+    ).toBe(false);
   });
 
   it("reports a video without audio", () => {
@@ -85,5 +90,30 @@ describe("parseProbe", () => {
 
   it("rejects malformed JSON", () => {
     expect(() => parseProbe("{")).toThrow(SyntaxError);
+  });
+});
+
+describe("parsePacketCount", () => {
+  it.each([
+    ["150\n", 150],
+    [" 1 ", 1],
+  ])("reads %j", (text, count) => {
+    expect(parsePacketCount(text)).toBe(count);
+  });
+
+  it.each(["", "N/A", "0", "-3", "2.5", "12\n13"])("rejects %j", (text) => {
+    expect(() => parsePacketCount(text)).toThrow(/counted no video packets/);
+  });
+});
+
+describe("withCountedVideoDuration", () => {
+  it("measures the video by its frames and keeps the rest of the probe", () => {
+    const probe = parseProbe(
+      probeJson('{"codec_type":"video","r_frame_rate":"30000/1001","start_time":"0.5"},{"codec_type":"audio"}', '{"duration":"2.000000"}'),
+    );
+    const counted = withCountedVideoDuration(probe, 30);
+    expect(counted.videoDuration_s).toBeCloseTo(1.001, 12);
+    expect(counted.videoDurationFromStream).toBe(true);
+    expect({ ...counted, videoDuration_s: 0, videoDurationFromStream: false }).toEqual({ ...probe, videoDuration_s: 0 });
   });
 });

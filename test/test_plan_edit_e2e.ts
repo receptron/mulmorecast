@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { runCommand } from "../src/run_command.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 import { editVideo, planEdit, renderPlan } from "../src/video/edit_video.js";
+import { countFrames } from "../src/video/frame_grid.js";
 import type { TimeRange } from "../src/video/plan_cuts.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
 
@@ -29,7 +30,6 @@ const filler: Transcript = {
   language: "ja",
   segments: [{ start_s: 0, end_s: 1, text: "えー", words: [{ text: "えー", start_s: 0.2, end_s: 0.9, probability: 1 }] }],
 };
-const keptFrames = (ranges: readonly { first: number; last: number }[]): number => ranges.reduce((sum, range) => sum + range.last - range.first + 1, 0);
 
 const countVideoFrames = async (videoPath: string): Promise<number> =>
   Number(
@@ -39,6 +39,9 @@ const countVideoFrames = async (videoPath: string): Promise<number> =>
       ])
     ).trim(),
   );
+
+// Enough renders at once to load every core, which is when the end of the output used to vary.
+const PARALLEL_RENDERS = 8;
 
 const HAND_CUTS: readonly (readonly TimeRange[])[] = [[], [{ start_s: 0.5, end_s: 1.5 }]];
 
@@ -64,6 +67,22 @@ describe.skipIf(!ffmpegReady)("planEdit", () => {
   );
 
   it(
+    "renders one plan to the same bytes every time, even several at once",
+    async () => {
+      const videoPath = path.join(workDir, "talk4.mp4");
+      await makeVideo(videoPath);
+      const planned = await planEdit(videoPath);
+      const outputs = Array.from({ length: PARALLEL_RENDERS }, (_, index) => path.join(workDir, `parallel-${String(index)}.mp4`));
+      await Promise.all(outputs.map((outputPath) => renderPlan(videoPath, outputPath, planned)));
+      const [first, ...rest] = outputs.map((outputPath) => readFileSync(outputPath));
+      rest.forEach((bytes) => {
+        expect(first?.equals(bytes)).toBe(true);
+      });
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
     "renders the plan it is handed, not one decided again",
     async () => {
       const videoPath = path.join(workDir, "talk3.mp4");
@@ -73,8 +92,8 @@ describe.skipIf(!ffmpegReady)("planEdit", () => {
       const narrowed = { ...planned, frameRanges: planned.frameRanges.slice(0, -1) };
       const outputPath = path.join(workDir, "narrowed.mp4");
       await renderPlan(videoPath, outputPath, narrowed);
-      expect(await countVideoFrames(outputPath)).toBe(keptFrames(narrowed.frameRanges));
-      expect(keptFrames(narrowed.frameRanges)).toBeLessThan(keptFrames(planned.frameRanges));
+      expect(await countVideoFrames(outputPath)).toBe(countFrames(narrowed.frameRanges));
+      expect(countFrames(narrowed.frameRanges)).toBeLessThan(countFrames(planned.frameRanges));
     },
     E2E_TIMEOUT_MS,
   );
@@ -86,7 +105,7 @@ describe.skipIf(!ffmpegReady)("planEdit", () => {
       await makeVideo(videoPath);
       const whole = await planEdit(videoPath);
       const cut = await planEdit(videoPath, undefined, undefined, [{ start_s: 0.5, end_s: 1.5 }]);
-      expect(keptFrames(cut.frameRanges)).toBeLessThan(keptFrames(whole.frameRanges));
+      expect(countFrames(cut.frameRanges)).toBeLessThan(countFrames(whole.frameRanges));
       await expect(planEdit(videoPath, undefined, undefined, [{ start_s: 0, end_s: 99 }])).rejects.toThrow("every part would be cut");
     },
     E2E_TIMEOUT_MS,
