@@ -14,7 +14,8 @@ import { IDLE_STATUS } from "./render_status.js";
 export interface ReviewSession {
   // Read on every page load, so the page shows the edits file as it is now.
   loadData: () => Promise<ReviewData>;
-  map: EditMap;
+  // Undefined when a render failed after removing the map, so nothing can be placed by it.
+  map: EditMap | undefined;
   editedVideoPath: string;
   editsPath: string;
   // What to run after saving, shown on the page.
@@ -99,8 +100,12 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   if (isRendering(session)) {
     throw new RequestError(HTTP_CONFLICT, "a render is running: save again when it is done");
   }
+  const map = session.map;
+  if (map === undefined) {
+    throw new RequestError(HTTP_CONFLICT, "there is no edit map: the last render failed before writing it, so render again");
+  }
   const body = await readBody(request);
-  const additions = failingWith(HTTP_BAD_REQUEST, () => parseReviewRequest(body, session.map));
+  const additions = failingWith(HTTP_BAD_REQUEST, () => parseReviewRequest(body, map));
   const existing = await readExisting(session.editsPath);
   const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(removeCutsFromEditsJson(existing, additions.removals), additions, REVIEW_NOTE));
   await writeFileAtomic(session.editsPath, merged);

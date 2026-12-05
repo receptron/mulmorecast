@@ -153,7 +153,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
   );
 
   it(
-    "says so when the render request cannot be sent, and reloads after a failed render to show what is on disk",
+    "says so when the render request cannot be sent, keeps watching after a missed answer, and reloads after a failed render to show what is on disk",
     async () => {
       const gate = { fail: (): void => undefined };
       const held = new Promise<void>((_resolve, reject) => {
@@ -174,9 +174,13 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.unroute("**/render");
         await page.click("#render");
         await page.waitForSelector("#render-status:has-text('書き出し中: video')");
+        await page.route("**/render", async (route) => route.abort());
+        await page.waitForSelector("#status:has-text('書き出しの様子を読めませんでした')");
+        await page.unroute("**/render");
         gate.fail();
-        await page.waitForSelector("#status:has-text('書き出せませんでした。今の動画と一覧を読み込み直しました')");
+        await page.waitForSelector("#status:has-text('no render-fail.edited.map.json')");
         await expect(page.locator("#render-status").textContent()).resolves.toContain("video failed (exit code 1)");
+        await expect(page.locator(".segment").count()).resolves.toBe(0);
       });
     },
     BROWSER_TIMEOUT_MS,
@@ -189,14 +193,13 @@ const withRenderPage = async (name: string, job: RenderJob, use: (page: Page, di
   writeFileSync(editedVideoPath, "not a real video");
   const editsPath = path.join(workDir, `${name}.edits.json`);
   const session: ReviewSession = {
-    loadData: () =>
-      Promise.resolve({
-        title: `${name}.edited.mp4`,
-        lines: [{ start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] }],
-        handCuts: [],
-        telops: [],
-        editsPath,
-      }),
+    // After a failed render the page gets what the session gives when the render left no edit map.
+    loadData: () => {
+      const failed = job.status().state === "failed";
+      const line = { start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] };
+      const problem = failed ? `no ${name}.edited.map.json: the last render failed before writing it; render again` : undefined;
+      return Promise.resolve({ title: `${name}.edited.mp4`, lines: failed ? [] : [line], handCuts: [], telops: [], editsPath, problem });
+    },
     map: { frameRate: { numerator: 25, denominator: 1 }, frameRanges: [{ first: 50, last: 99 }] },
     render: job,
     editedVideoPath,

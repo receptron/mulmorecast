@@ -11,6 +11,8 @@ export interface ReviewData {
   handCuts: readonly TimeRange[];
   telops: readonly Telop[];
   editsPath: string;
+  // Why there is nothing to review, such as a render that failed before writing the edit map.
+  problem?: string | undefined;
 }
 
 // JSON inside a <script> element ends at "</script>", so "<" is written as its escape.
@@ -227,6 +229,10 @@ const pollRender = async () => {
     }
   } catch (error) {
     status("書き出しの様子を読めませんでした: " + error, true);
+    // One missed answer must not leave a watched render without its reload.
+    if (sawRendering) {
+      setTimeout(pollRender, RENDER_POLL_MS);
+    }
   }
 };
 
@@ -257,6 +263,9 @@ const saved = sessionStorage.getItem("review-status");
 if (saved !== null) {
   sessionStorage.removeItem("review-status");
   status(saved, false);
+}
+if (data.problem) {
+  status(data.problem, true);
 }
 render();
 pollRender();

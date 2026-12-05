@@ -419,6 +419,50 @@ describe("loadReviewSession", () => {
     expect(session.map).toStrictEqual(newMap);
   });
 
+  it("uses the map the video step wrote when captions fails afterwards", async () => {
+    const dir = prepare("captionsfail", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
+    const newMap = { frameRate: MAP.frameRate, frameRanges: [{ first: 0, last: 24 }] };
+    const session = await loadReviewSession("talk.mp4", dir, async (args) => {
+      await Promise.resolve();
+      if (args.at(0) === "video") {
+        writeFileSync(path.join(dir, "talk.edited.map.json"), serializeEditMap(newMap));
+        return;
+      }
+      throw new Error("captions failed (exit code 1)");
+    });
+    session.render?.start();
+    await vi.waitFor(() => {
+      expect(session.render?.status().state).toBe("failed");
+    });
+    expect(session.map).toStrictEqual(newMap);
+  });
+
+  it("drops the old map when a failed video step left none, so the page says so and saves are refused", async () => {
+    const transcript = { language: "ja", segments: [{ start_s: 2.5, end_s: 3, text: "はい", words: [] }] };
+    const mapPath = path.join(workDir, "videofail", "talk.edited.map.json");
+    const dir = prepare("videofail", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.transcript.json": JSON.stringify(transcript),
+    });
+    const session = await loadReviewSession("talk.mp4", dir, async () => {
+      await Promise.resolve();
+      rmSync(mapPath);
+      throw new Error("video failed (exit code 1)");
+    });
+    session.render?.start();
+    await vi.waitFor(() => {
+      expect(session.render?.status()).toMatchObject({ state: "failed", error: "video failed (exit code 1)" });
+    });
+    expect(session.map).toBeUndefined();
+    const data = await session.loadData();
+    expect(data.lines).toEqual([]);
+    expect(data.problem).toBe(`no ${mapPath}: the last render failed before writing it; render again`);
+    const save = await postEdits(await start(session), { telops: [{ at_s: 1, text: "x" }] });
+    expect(save.status).toBe(409);
+    expect(JSON.parse(save.body.toString("utf8"))).toStrictEqual({ error: "there is no edit map: the last render failed before writing it, so render again" });
+  });
+
   it("has no render without a step runner", async () => {
     const dir = prepare("norender", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
     expect((await loadReviewSession("talk.mp4", dir)).render).toBeUndefined();
