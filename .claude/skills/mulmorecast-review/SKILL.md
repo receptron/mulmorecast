@@ -13,7 +13,7 @@ description: Fix the edit by hand with mulmorecast's local review page — mark 
 ## Steps
 
 1. `node lib/cli.js review talk.mp4 out` — prints `review … at http://127.0.0.1:4321/ (Ctrl-C to stop)` and `saves add to out/talk.edits.json`. Run it in the background and give the user the URL. The page answers on this machine only.
-2. Tell them how to use the page: the edited video plays beside the recording's whole transcript, with what the edit removes struck through (red: their hand cuts, grey: automatic cuts of fillers and silence). ✂ cuts one line, they can cut from one point to another, add a telop at the playhead, or press 戻す on a red line to undo that hand cut; saving writes to `talk.edits.json` (new entries carry `"note": "review"`, existing ones are kept as written, undone cuts are removed). If a cut being undone is no longer at that place in the file with the same times (the file was edited there since the page was opened), the save is refused: reload the page.
+2. Tell them how to use the page: the edited video plays beside the recording's whole transcript, with what the edit removes struck through (red: their hand cuts, grey: automatic cuts of fillers and silence). ✂ cuts one line, they can cut from one point to another, add a telop at the playhead, press 戻す on a red line to undo that hand cut, or fix a mistranscribed word: select it in the transcript (it fills 誤 and shows in how many places it appears), type the right text in 正 (empty deletes it) and press 置き換えを追加; 消す removes an existing correction. Saving writes to `talk.edits.json` (new entries carry `"note": "review"`, existing ones are kept as written, undone cuts and removed corrections are taken out). The transcript on the page shows the saved corrections. If a cut being undone or a correction being removed is no longer at that place in the file unchanged (the file was edited there since the page was opened), the save is refused: reload the page.
 3. When they are done, stop the server, then run `node lib/cli.js video talk.mp4 out` and `node lib/cli.js captions out/talk.edited.mp4 out` again. Re-run any other outputs they want refreshed (thumbnail, podcast, blog, shorts), since the edited video changed.
 
 The file can also be edited by hand. Times are on the **original recording's** clock (`m:ss`, `h:mm:ss`, or seconds):
@@ -28,7 +28,7 @@ The file can also be edited by hand. Times are on the **original recording's** c
 
 Any other key is an error. A telop whose moment was cut is reported and left out.
 
-`corrections` fix words the transcriber got wrong (a misheard name, a wrong kanji). Each replaces every occurrence in the transcript that `captions`, `thumbnail`, `podcast`, `blog` and `shorts` read; the transcript files themselves stay as they are. After adding one, run `captions` first, then any other output they want (`shorts` takes its caption text from what `captions` wrote); `video` does not need to run again.
+`corrections` fix words the transcriber got wrong (a misheard name, a wrong kanji); the review page adds and removes them, or they can be written by hand. Each replaces every occurrence in the transcript that `captions`, `thumbnail`, `podcast`, `blog` and `shorts` read; the transcript files themselves stay as they are. After adding one, run `captions` first, then any other output they want (`shorts` takes its caption text from what `captions` wrote); `video` does not need to run again.
 
 ## Explaining the result
 

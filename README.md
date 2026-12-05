@@ -108,7 +108,7 @@ Hand edits use the **original** recording's clock, so they stay put when the aut
 node lib/cli.js review <input-video> [output-dir] [--port <port>]
 ```
 
-Give it the same input as `video`. It serves a page on this machine only (default port 4321) that plays the edited video beside the recording's whole transcript, with what the edit removes struck through (red for your hand cuts, grey for the automatic ones). Cut a line with ✂, cut from one point to another, add a telop at the playhead, or undo a hand cut with 戻す; saving writes them to `<name>.edits.json`. Run `video` and `captions` again to apply them.
+Give it the same input as `video`. It serves a page on this machine only (default port 4321) that plays the edited video beside the recording's whole transcript, with what the edit removes struck through (red for your hand cuts, grey for the automatic ones). Cut a line with ✂, cut from one point to another, add a telop at the playhead, undo a hand cut with 戻す, or fix a mistranscribed word (select it in the transcript, type the right text, 置き換えを追加; existing corrections can be removed with 消す); saving writes them to `<name>.edits.json`. The transcript on the page shows the corrections already saved. Run `video` and `captions` again to apply cuts and telops; corrections alone need only `captions` and the other outputs again.
 
 ### captions
 
