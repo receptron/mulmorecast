@@ -31,6 +31,12 @@ describe("candidateTimes", () => {
     expect(candidateTimes(600, [], TOPIC_CANDIDATE_OPTIONS)).toEqual([]);
   });
 
+  it("takes nothing from a video too short to look around in when it keeps to moments and has none", () => {
+    expect(candidateTimes(0.8, [], TOPIC_CANDIDATE_OPTIONS)).toEqual([]);
+    expect(candidateTimes(0.8, [5], TOPIC_CANDIDATE_OPTIONS)).toEqual([]);
+    expect(candidateTimes(0.8, [0.2], TOPIC_CANDIDATE_OPTIONS)).toEqual([0.4]);
+  });
+
   it("takes the middle of a video too short to look around in, and nothing from an empty one", () => {
     expect(candidateTimes(0.8, [], options)).toEqual([0.4]);
     expect(candidateTimes(0, [], options)).toEqual([]);

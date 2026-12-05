@@ -26,11 +26,12 @@ const spread = (from_s: number, to_s: number, count: number): number[] => {
 export const candidateTimes = (duration_s: number, moments_s: readonly number[], options: CandidateOptions = DEFAULT_CANDIDATE_OPTIONS): number[] => {
   const first_s = END_MARGIN_S;
   const last_s = duration_s - END_MARGIN_S;
+  const usable = moments_s.filter((moment_s) => Number.isFinite(moment_s) && moment_s >= 0 && moment_s <= duration_s);
   if (last_s <= first_s) {
-    return duration_s > 0 ? [duration_s / 2] : [];
+    const hasSource = usable.length > 0 || options.evenCount > 0;
+    return duration_s > 0 && hasSource ? [duration_s / 2] : [];
   }
   const clamp = (time_s: number): number => Math.min(last_s, Math.max(first_s, time_s));
-  const usable = moments_s.filter((moment_s) => Number.isFinite(moment_s) && moment_s >= 0 && moment_s <= duration_s);
   const aroundMoments = usable.flatMap((moment_s) => spread(clamp(moment_s - options.window_s), clamp(moment_s + options.window_s), options.perMoment));
   const overWhole = spread(clamp(duration_s * options.edgeFraction), clamp(duration_s * (1 - options.edgeFraction)), options.evenCount);
   const times = [...aroundMoments, ...overWhole];
