@@ -31,6 +31,8 @@ Caption example (pixels of a 1920x1080 frame, scaled to the video):
 
 `safeArea_pct` (default 5) keeps text in the 16:9 video that far in from each edge; a full caption line is sized to fit inside it at the default size, so a larger `size`, a wider safe area without a smaller `caption.size`, or a long hand telop can reach past it. In shorts, a caption line holding emphasised words is broken shorter so it still fits.
 
+When the video shows slides or other text, captions over it are hard to read: give the caption a translucent box with `"caption": { "boxOpacity": 0.75 }` (`boxColor` defaults to black; any text style takes both). The box needs libass 0.17+.
+
 The topic label at the top left takes `topic` (a text style like `telop`); `"showTopics": false` leaves the labels out.
 
 `"telopRenderer": "html"` needs `npx playwright-core install chromium-headless-shell` once.
