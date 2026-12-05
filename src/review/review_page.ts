@@ -58,6 +58,7 @@ const data = JSON.parse(document.getElementById("review-data").textContent);
 const video = document.getElementById("video");
 const pending = { cuts: [], telops: [], removeCuts: [] };
 let cutStart = undefined;
+let renderBusy = false;
 
 const pad = (value) => String(value).padStart(2, "0");
 const format = (time) => {
@@ -75,18 +76,32 @@ const status = (text, isError) => {
   node.className = isError ? "status error" : "status";
 };
 
+// A render reloads the page when it ends, so a change made while it runs would be lost unsaved.
+const canEdit = () => {
+  if (renderBusy) {
+    status("書き出し中は変更できません。終わってから指定してください", true);
+  }
+  return !renderBusy;
+};
+
 const isPendingCut = (line) => line.edited !== undefined && pending.cuts.some((cut) => line.edited.start_s < cut.end_s && line.edited.end_s > cut.start_s);
 const isRemoving = (index) => pending.removeCuts.some((removal) => removal.index === index);
 const runClass = (run) => (run.cut === undefined ? "run" : "run cut-" + run.cut);
 
 const cutButton = (line) => element("button", { title: "この行をカット", textContent: "✂", onclick: (event) => {
   event.stopPropagation();
+  if (!canEdit()) {
+    return;
+  }
   pending.cuts.push({ start_s: line.edited.start_s, end_s: line.edited.end_s });
   render();
 } });
 
 const undoButton = (line) => element("button", { title: "この行にかかる手でのカットを戻す", textContent: "戻す", onclick: (event) => {
   event.stopPropagation();
+  if (!canEdit()) {
+    return;
+  }
   line.handCuts.filter((index) => !isRemoving(index)).forEach((index) => {
     pending.removeCuts.push({ index, start_s: data.handCuts[index].start_s, end_s: data.handCuts[index].end_s });
   });
@@ -146,6 +161,9 @@ document.getElementById("cut-start").onclick = () => {
   render();
 };
 document.getElementById("cut-end").onclick = () => {
+  if (!canEdit()) {
+    return;
+  }
   if (cutStart === undefined || video.currentTime <= cutStart) {
     status("先に「カット開始」を押して、それより後で「カット終了」を押してください", true);
     return;
@@ -156,6 +174,9 @@ document.getElementById("cut-end").onclick = () => {
 };
 document.getElementById("add-telop").onclick = () => {
   const input = document.getElementById("telop-text");
+  if (!canEdit()) {
+    return;
+  }
   if (input.value.trim() === "") {
     status("テロップの文字を入れてください", true);
     return;
@@ -208,7 +229,8 @@ const showRender = (state) => {
   node.textContent = labels[state.state] || "";
   node.className = state.state === "failed" ? "status error" : "status";
   document.getElementById("render-log").textContent = state.log.join("\\n");
-  document.getElementById("render").disabled = state.state === "running";
+  renderBusy = state.state === "running";
+  document.getElementById("render").disabled = renderBusy;
 };
 
 // Only a render this page watched reloads it, so opening the page after one finished does not reload in a loop.
@@ -244,10 +266,12 @@ document.getElementById("render").onclick = async () => {
   if (!confirm("edits.json のとおりに動画と字幕を書き出します。長い動画では数十分かかります。始めますか？")) {
     return;
   }
+  renderBusy = true;
   try {
     const response = await fetch("/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const result = await response.json();
     if (!response.ok) {
+      renderBusy = false;
       status(result.error || "書き出しを始められませんでした", true);
       return;
     }
@@ -255,6 +279,7 @@ document.getElementById("render").onclick = async () => {
     showRender(result);
     setTimeout(pollRender, RENDER_POLL_MS);
   } catch (error) {
+    renderBusy = false;
     status("書き出しを始められませんでした: " + error, true);
   }
 };

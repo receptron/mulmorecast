@@ -119,7 +119,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
   );
 
   it(
-    "renders from the page after asking, shows the step and its log, refuses with unsaved changes, and reloads when done",
+    "renders from the page after asking, shows the step and its log, refuses with unsaved changes or edits while it runs, and reloads when done",
     async () => {
       const gate = { open: (): void => undefined };
       const held = new Promise<void>((resolve) => {
@@ -144,6 +144,11 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         expect(dialogs).toHaveLength(1);
         await expect(page.locator("#render-log").textContent()).resolves.toContain("speech level -17 dB");
         await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
+        await page.locator(".segment button", { hasText: "✂" }).click();
+        await page.fill("#telop-text", "late");
+        await page.click("#add-telop");
+        await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
+        await expect(page.locator(".pending button").count()).resolves.toBe(0);
         gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");
         await expect(page.locator("#render").isDisabled()).resolves.toBe(false);
@@ -153,7 +158,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
   );
 
   it(
-    "says so when the render request cannot be sent, keeps watching after a missed answer, and reloads after a failed render to show what is on disk",
+    "blocks edits while a render is requested, says so when the request cannot be sent, keeps watching after a missed answer, and reloads after a failed render to show what is on disk",
     async () => {
       const gate = { fail: (): void => undefined };
       const held = new Promise<void>((_resolve, reject) => {
@@ -167,11 +172,28 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         () => Promise.resolve(),
       );
       await withRenderPage("render-fail", job, async (page) => {
-        await page.route("**/render", async (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+        const held: { abort: () => Promise<void> } = { abort: async () => Promise.resolve() };
+        const requested = new Promise<void>((resolve) => {
+          void page.route("**/render", async (route) => {
+            if (route.request().method() !== "POST") {
+              await route.continue();
+              return;
+            }
+            held.abort = async () => route.abort();
+            resolve();
+          });
+        });
         await page.click("#render");
+        await requested;
+        await page.locator(".segment button", { hasText: "✂" }).click();
+        await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
+        await held.abort();
         await page.waitForSelector("#status:has-text('書き出しを始められませんでした')");
         expect(job.status().state).toBe("idle");
         await page.unroute("**/render");
+        await page.locator(".segment button", { hasText: "✂" }).click();
+        await expect(page.locator(".pending button").count()).resolves.toBe(1);
+        await page.locator(".pending button").click();
         await page.click("#render");
         await page.waitForSelector("#render-status:has-text('書き出し中: video')");
         await page.route("**/render", async (route) => route.abort());
