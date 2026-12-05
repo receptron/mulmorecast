@@ -61,7 +61,7 @@ const MATROSKA_PROBE_JSON = JSON.stringify({ streams: [{ codec_type: "video", r_
 describe("transcribe", () => {
   it("works on the video's length, not a longer audio track's, when the stream reports none", async () => {
     const fake = fakeRunner(WHISPER_JSON, undefined, MATROSKA_PROBE_JSON, "25");
-    await transcribe("talk.mkv", path.join(testDir, "mkv.transcript.json"), builtinToolkit(fake.run));
+    await transcribe("talk.mkv", path.join(testDir, "mkv.transcript.json"), builtinToolkit(fake.run, {}, WHISPER_CLI));
     expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
     expect(fake.calls[2]?.args.join(" ")).toContain("apad=whole_dur=1,");
     expect(fake.calls[3]?.args.join(" ")).toContain("atrim=duration=1,");
