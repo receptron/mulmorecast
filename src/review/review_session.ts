@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseTelopsFile } from "../captions/hand_telops.js";
 import { buildOutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
+import { applyCorrections } from "../transcript/corrections.js";
 import { parseTranscriptJson } from "../transcript/transcript.js";
 import { parseHandEdits } from "../video/hand_edits.js";
 import { parseEditMap } from "./edit_map.js";
@@ -33,10 +34,12 @@ export const loadReviewSession = async (inputPath: string, outputDir: string): P
   }
   const loadData = async (): Promise<ReviewData> => {
     const transcript = await readIfPresent(outputPaths.transcript, parseTranscriptJson, "read");
-    const handCuts = (await readIfPresent(outputPaths.edits, parseHandEdits))?.cuts ?? [];
+    const edits = await readIfPresent(outputPaths.edits, parseHandEdits);
+    const handCuts = edits?.cuts ?? [];
+    const corrections = edits?.corrections ?? [];
     const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
-    const lines = transcript === undefined ? [] : buildRecordingLines(transcript, map, handCuts);
-    return { title: path.basename(outputPaths.video), lines, handCuts, telops, editsPath: outputPaths.edits };
+    const lines = transcript === undefined ? [] : buildRecordingLines(applyCorrections(transcript, corrections), map, handCuts);
+    return { title: path.basename(outputPaths.video), lines, handCuts, corrections, telops, editsPath: outputPaths.edits };
   };
   return {
     loadData,

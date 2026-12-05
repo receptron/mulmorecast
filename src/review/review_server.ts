@@ -3,11 +3,11 @@ import { readFile, stat } from "node:fs/promises";
 import { writeFileAtomic } from "../atomic_write.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { appendToEditsJson, removeCutsFromEditsJson } from "./append_edits.js";
+import { appendToEditsJson, removeFromEditsJson } from "./append_edits.js";
 import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
 import { buildReviewPage, type ReviewData } from "./review_page.js";
-import { parseReviewRequest } from "./review_request.js";
+import { parseReviewRequest, type ReviewRequest } from "./review_request.js";
 
 export interface ReviewSession {
   // Read on every page load, so the page shows the edits file as it is now.
@@ -80,6 +80,18 @@ const failingWith = <Result>(status: number, work: () => Result): Result => {
   }
 };
 
+const countIfAny = (count: number, what: string): string[] => (count === 0 ? [] : [`${String(count)} ${what}`]);
+
+// Cuts and telops are always counted; the rest only when the save had some.
+const describeSave = (request: ReviewRequest): string =>
+  [
+    `${String(request.cuts.length)} cuts`,
+    `${String(request.telops.length)} telops`,
+    ...countIfAny(request.corrections.length, "corrections"),
+    ...countIfAny(request.removals.cuts.length, "cuts removed"),
+    ...countIfAny(request.removals.corrections.length, "corrections removed"),
+  ].join(", ");
+
 const saveEdits = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
     throw new RequestError(HTTP_BAD_REQUEST, "expected application/json");
@@ -87,11 +99,9 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   const body = await readBody(request);
   const additions = failingWith(HTTP_BAD_REQUEST, () => parseReviewRequest(body, session.map));
   const existing = await readExisting(session.editsPath);
-  const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(removeCutsFromEditsJson(existing, additions.removals), additions, REVIEW_NOTE));
+  const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(removeFromEditsJson(existing, additions.removals), additions, REVIEW_NOTE));
   await writeFileAtomic(session.editsPath, merged);
-  const removed = additions.removals.length === 0 ? "" : `, ${String(additions.removals.length)} cuts removed`;
-  const counts = `${String(additions.cuts.length)} cuts, ${String(additions.telops.length)} telops${removed}`;
-  sendJson(response, HTTP_OK, { message: `${counts} saved to ${session.editsPath}. ${session.nextSteps}` });
+  sendJson(response, HTTP_OK, { message: `${describeSave(additions)} saved to ${session.editsPath}. ${session.nextSteps}` });
 };
 
 const serveVideo = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {

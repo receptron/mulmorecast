@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toEditedTime, toSourceSpan, toSourceTime } from "../src/transcript/remap.js";
-import { appendToEditsJson, formatEditTime, removeCutsFromEditsJson } from "../src/review/append_edits.js";
+import { appendToEditsJson, formatEditTime, removeFromEditsJson } from "../src/review/append_edits.js";
 import { parseByteRange } from "../src/review/byte_range.js";
 import { parseEditMap, serializeEditMap } from "../src/review/edit_map.js";
 import { parseHandEdits } from "../src/video/hand_edits.js";
@@ -122,7 +122,7 @@ describe("formatEditTime", () => {
 });
 
 describe("appendToEditsJson", () => {
-  const additions = { cuts: [{ start_s: 600, end_s: 605.5 }], telops: [{ at_s: 310, text: "本題" }] };
+  const additions = { cuts: [{ start_s: 600, end_s: 605.5 }], telops: [{ at_s: 310, text: "本題" }], corrections: [] };
 
   it("starts a new edits file", () => {
     const text = appendToEditsJson(undefined, additions, "review");
@@ -150,7 +150,22 @@ describe("appendToEditsJson", () => {
   });
 
   it("refuses an addition the edits file could not hold", () => {
-    expect(() => appendToEditsJson(undefined, { cuts: [], telops: [{ at_s: 1, text: " " }] }, "review")).toThrow("telops[0].text");
+    expect(() => appendToEditsJson(undefined, { cuts: [], telops: [{ at_s: 1, text: " " }], corrections: [] }, "review")).toThrow("telops[0].text");
+    expect(() => appendToEditsJson(undefined, { cuts: [], telops: [], corrections: [{ from: " ", to: "x" }] }, "review")).toThrow("corrections[0].from");
+  });
+
+  it("adds corrections after the ones there, and leaves a file without corrections without the key when none are added", () => {
+    const existing = '{"corrections": [{"from": "反省", "to": "半生"}]}';
+    const added = appendToEditsJson(existing, { cuts: [], telops: [], corrections: [{ from: "えー", to: "" }] }, "review");
+    expect(JSON.parse(added)).toStrictEqual({
+      cuts: [],
+      telops: [],
+      corrections: [
+        { from: "反省", to: "半生" },
+        { from: "えー", to: "", note: "review" },
+      ],
+    });
+    expect(JSON.parse(appendToEditsJson(undefined, additions, "review"))).not.toHaveProperty("corrections");
   });
 });
 
@@ -178,31 +193,52 @@ describe("parseByteRange", () => {
   });
 });
 
-describe("removeCutsFromEditsJson", () => {
+describe("removeFromEditsJson", () => {
   const EDITS = JSON.stringify({
     cuts: [
       { start: "0:01", end: "0:02", note: "a" },
       { start: "0:03", end: "0:04" },
       { start: "1:00.25", end: "1:01", note: "c" },
     ],
+    corrections: [
+      { from: "反省", to: "半生", note: "kanji" },
+      { from: "えー", to: "" },
+    ],
   });
+  const cuts = (...list: { index: number; start_s: number; end_s: number }[]) => ({ cuts: list, corrections: [] });
+  const corrections = (...list: { index: number; from: string; to: string }[]) => ({ cuts: [], corrections: list });
 
   it("leaves the file as it is when nothing is removed, including no file at all", () => {
-    expect(removeCutsFromEditsJson(EDITS, [])).toBe(EDITS);
-    expect(removeCutsFromEditsJson(undefined, [])).toBeUndefined();
+    expect(removeFromEditsJson(EDITS, cuts())).toBe(EDITS);
+    expect(removeFromEditsJson(undefined, cuts())).toBeUndefined();
   });
 
   it("removes several cuts at once, keeping the others in order and as written", () => {
-    const text = removeCutsFromEditsJson(EDITS, [
-      { index: 2, start_s: 60.25, end_s: 61 },
-      { index: 0, start_s: 1, end_s: 2 },
-    ]);
-    expect(JSON.parse(text ?? "")).toStrictEqual({ cuts: [{ start: "0:03", end: "0:04" }] });
+    const text = removeFromEditsJson(EDITS, cuts({ index: 2, start_s: 60.25, end_s: 61 }, { index: 0, start_s: 1, end_s: 2 }));
+    expect(JSON.parse(text ?? "")).toMatchObject({ cuts: [{ start: "0:03", end: "0:04" }], corrections: [{ from: "反省" }, { from: "えー" }] });
   });
 
   it("refuses a cut whose place or times do not match, or a file that is not there", () => {
-    expect(() => removeCutsFromEditsJson(EDITS, [{ index: 1, start_s: 3, end_s: 4.5 }])).toThrow("cut 2 is not what the page showed");
-    expect(() => removeCutsFromEditsJson(EDITS, [{ index: 3, start_s: 1, end_s: 2 }])).toThrow("cut 4 is not what the page showed");
-    expect(() => removeCutsFromEditsJson(undefined, [{ index: 0, start_s: 1, end_s: 2 }])).toThrow("cut 1 is not what the page showed");
+    expect(() => removeFromEditsJson(EDITS, cuts({ index: 1, start_s: 3, end_s: 4.5 }))).toThrow("cut 2 is not what the page showed");
+    expect(() => removeFromEditsJson(EDITS, cuts({ index: 3, start_s: 1, end_s: 2 }))).toThrow("cut 4 is not what the page showed");
+    expect(() => removeFromEditsJson(undefined, cuts({ index: 0, start_s: 1, end_s: 2 }))).toThrow("cut 1 is not what the page showed");
+  });
+
+  it("removes a correction the page named, keeping the cuts and the other corrections as written", () => {
+    const text = removeFromEditsJson(EDITS, corrections({ index: 1, from: "えー", to: "" }));
+    expect(JSON.parse(text ?? "")).toStrictEqual({ ...JSON.parse(EDITS), corrections: [{ from: "反省", to: "半生", note: "kanji" }] });
+  });
+
+  it("refuses a correction whose place, from or to do not match", () => {
+    expect(() => removeFromEditsJson(EDITS, corrections({ index: 0, from: "反省", to: "反生" }))).toThrow("correction 1 is not what the page showed");
+    expect(() => removeFromEditsJson(EDITS, corrections({ index: 1, from: "反省", to: "半生" }))).toThrow("correction 2 is not what the page showed");
+    expect(() => removeFromEditsJson(EDITS, corrections({ index: 2, from: "x", to: "y" }))).toThrow("correction 3 is not what the page showed");
+  });
+
+  it("removes cuts and corrections together, or neither when one of them is stale", () => {
+    const both = { cuts: [{ index: 1, start_s: 3, end_s: 4 }], corrections: [{ index: 0, from: "反省", to: "半生" }] };
+    const text = removeFromEditsJson(EDITS, both);
+    expect(JSON.parse(text ?? "")).toMatchObject({ cuts: [{ start: "0:01" }, { start: "1:00.25" }], corrections: [{ from: "えー", to: "" }] });
+    expect(() => removeFromEditsJson(EDITS, { ...both, corrections: [{ index: 0, from: "x", to: "y" }] })).toThrow("correction 1");
   });
 });

@@ -1,11 +1,13 @@
 import { isRecord } from "../is_record.js";
 import { formatTimestamp } from "../transcript/timestamps.js";
+import type { Correction } from "../transcript/corrections.js";
 import { type HandTelop, parseHandEdits } from "../video/hand_edits.js";
 import type { TimeRange } from "../video/plan_cuts.js";
 
 export interface ReviewAdditions {
   cuts: readonly TimeRange[];
   telops: readonly HandTelop[];
+  corrections: readonly Correction[];
 }
 
 const CENTISECONDS_PER_SECOND = 100;
@@ -41,7 +43,13 @@ export const appendToEditsJson = (existingText: string | undefined, additions: R
       ["note", note],
     ]),
   );
-  const merged = { ...edits, cuts: [...listOf(edits["cuts"]), ...cuts], telops: [...listOf(edits["telops"]), ...telops] };
+  const corrections = additions.corrections.map((correction) => ({ from: correction.from, to: correction.to, note }));
+  const merged = {
+    ...edits,
+    cuts: [...listOf(edits["cuts"]), ...cuts],
+    telops: [...listOf(edits["telops"]), ...telops],
+    ...(corrections.length === 0 ? {} : { corrections: [...listOf(edits["corrections"]), ...corrections] }),
+  };
   const text = `${JSON.stringify(merged, null, 2)}\n`;
   parseHandEdits(text);
   return text;
@@ -54,25 +62,50 @@ export interface CutRemoval {
   end_s: number;
 }
 
+// A correction to take out, named by its place in the corrections list and the text the page showed for it.
+export interface CorrectionRemoval extends Correction {
+  index: number;
+}
+
+export interface ReviewRemovals {
+  cuts: readonly CutRemoval[];
+  corrections: readonly CorrectionRemoval[];
+}
+
 // The page shows times parsed from this same file, so a match is exact up to float noise.
 const SAME_TIME_S = 1e-6;
 
 const isSameCut = (cut: TimeRange | undefined, removal: CutRemoval): boolean =>
   cut !== undefined && Math.abs(cut.start_s - removal.start_s) < SAME_TIME_S && Math.abs(cut.end_s - removal.end_s) < SAME_TIME_S;
 
-// An entry is removed only while it is still the one the page showed; if the file changed since, nothing is.
-export const removeCutsFromEditsJson = (existingText: string | undefined, removals: readonly CutRemoval[]): string | undefined => {
-  if (removals.length === 0) {
+const isSameCorrection = (correction: Correction | undefined, removal: CorrectionRemoval): boolean =>
+  correction?.from === removal.from && correction.to === removal.to;
+
+const staleError = (kind: string, index: number): Error =>
+  new Error(`the edits file changed since the page was loaded (${kind} ${String(index + 1)} is not what the page showed): reload the page`);
+
+const withoutIndexes = (list: unknown, removals: readonly { index: number }[]): unknown[] => {
+  const dropped = new Set(removals.map((removal) => removal.index));
+  return listOf(list).filter((_entry, index) => !dropped.has(index));
+};
+
+// An entry is removed only while it is still the one the page showed; if the file changed there since, nothing is.
+export const removeFromEditsJson = (existingText: string | undefined, removals: ReviewRemovals): string | undefined => {
+  if (removals.cuts.length === 0 && removals.corrections.length === 0) {
     return existingText;
   }
-  const cuts = existingText === undefined ? [] : parseHandEdits(existingText).cuts;
-  const stale = removals.find((removal) => !isSameCut(cuts.at(removal.index), removal));
-  if (stale !== undefined) {
-    throw new Error(`the edits file changed since the page was loaded (cut ${String(stale.index + 1)} is not what the page showed): reload the page`);
+  const current = existingText === undefined ? { cuts: [], corrections: [] } : parseHandEdits(existingText);
+  const staleCut = removals.cuts.find((removal) => !isSameCut(current.cuts.at(removal.index), removal));
+  if (staleCut !== undefined) {
+    throw staleError("cut", staleCut.index);
+  }
+  const staleCorrection = removals.corrections.find((removal) => !isSameCorrection(current.corrections.at(removal.index), removal));
+  if (staleCorrection !== undefined) {
+    throw staleError("correction", staleCorrection.index);
   }
   const edits = readEditsObject(existingText);
-  const dropped = new Set(removals.map((removal) => removal.index));
-  const text = `${JSON.stringify({ ...edits, cuts: listOf(edits["cuts"]).filter((_cut, index) => !dropped.has(index)) }, null, 2)}\n`;
+  const kept = { ...edits, cuts: withoutIndexes(edits["cuts"], removals.cuts) };
+  const text = `${JSON.stringify(removals.corrections.length === 0 ? kept : { ...kept, corrections: withoutIndexes(edits["corrections"], removals.corrections) }, null, 2)}\n`;
   parseHandEdits(text);
   return text;
 };
