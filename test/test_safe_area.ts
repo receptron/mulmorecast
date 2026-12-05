@@ -98,6 +98,14 @@ describe("shorts clear of the buttons on the right", () => {
     });
   });
 
+  it("breaks a telop in a short at the title's line length, as its size is the title's", () => {
+    const text = "見出しの長さを確かめるための十八文字";
+    const ass = buildShortAss(clip, { cues: [], telops: [{ start_s: 0, text }], topics: [] }, DEFAULT_CAPTION_STYLE);
+    const telopLine = ass.split("\n").find((line) => line.includes(",ShortTelop,")) ?? "";
+    expect(telopLine.endsWith(breakLines(text, DEFAULT_SHORT_LAYOUT.titleLineChars).join("\\N"))).toBe(true);
+    expect(breakLines(text, DEFAULT_SHORT_LAYOUT.titleLineChars).length).toBeGreaterThan(1);
+  });
+
   it("sizes a full short line to fill its room as a full wide line fills the wide safe area", () => {
     const sideMargins = [0, 96, 140, 200, 400];
     const widePercents = [0, 5, 10];

@@ -14,6 +14,7 @@ export interface ShortLayout {
   captionMargin: number;
   titleMargin: number;
   captionLineChars: number;
+  // Telops in a short take the title's size, so its line length too.
   titleLineChars: number;
   hookLineChars: number;
 }
@@ -91,7 +92,9 @@ export const buildShortAss = (clip: ShortClip, captions: CaptionsData, style: Ca
     events: [
       dialogue("Title", 0, clip.end_s - clip.start_s, breakLines(clip.title, layout.titleLineChars)),
       ...(clip.hook === "" ? [] : [popIn("Hook", 0, hookEnd_s(clip, style), breakLines(clip.hook, layout.hookLineChars))]),
-      ...telopsInClip(captions.telops, clip, style).map((telop) => popIn("ShortTelop", telop.start_s, telop.end_s, [telop.text])),
+      ...telopsInClip(captions.telops, clip, style).map((telop) =>
+        popIn("ShortTelop", telop.start_s, telop.end_s, breakLines(telop.text, layout.titleLineChars)),
+      ),
       ...cuesInClip(captions.cues, clip).map((cue) => captionLine(cue, clip.keywords, style, layout)),
     ],
   });

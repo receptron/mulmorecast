@@ -11,6 +11,7 @@ import { buildAss, CAPTION_WIDTH, wideSafeArea } from "../src/captions/subtitle_
 import { DEFAULT_TOPIC_LIMITS, TOPIC_LABEL_OVERRUN } from "../src/captions/topic_labels.js";
 import { runCommand } from "../src/run_command.js";
 import { SHORT_HEIGHT, SHORT_WIDTH } from "../src/shorts/short_frame.js";
+import { DEFAULT_SHORT_LIMITS } from "../src/shorts/shorts_prompt.js";
 import { buildShortAss, DEFAULT_SHORT_LAYOUT } from "../src/shorts/short_subtitles.js";
 import { libassReady } from "./ffmpeg_ready.js";
 
@@ -144,6 +145,20 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
       const clip = { start_s: 0, end_s: 1, title: "", reason: "", hook: "", keywords: ["ソフトウェア", "小さかった"], topic: undefined };
       const ass = buildShortAss(clip, { cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE);
       expectInside(await inkBox(ass, SHORT_WIDTH, SHORT_HEIGHT), SHORT_WIDTH, SHORT_HEIGHT, SHORT_AREA);
+    },
+    RENDER_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["the longest title", { title: fullJapaneseLine(DEFAULT_SHORT_LIMITS.maxTitleChars) }, []],
+    ["the longest hook", { hook: fullJapaneseLine(DEFAULT_SHORT_LIMITS.maxHookChars) }, []],
+    ["the longest telop", {}, [{ start_s: 0, text: fullJapaneseLine(DEFAULT_CAPTION_REPLY_LIMITS.maxTelopChars) }]],
+  ])(
+    "keeps %s of a short inside the side margins",
+    async (_name, clipText, telops) => {
+      const clip = { start_s: 0, end_s: 1, title: "", reason: "", hook: "", keywords: [], topic: undefined, ...clipText };
+      const ass = buildShortAss(clip, { cues: [], telops, topics: [] }, DEFAULT_CAPTION_STYLE);
+      expectInside(await inkBox(ass, SHORT_WIDTH, SHORT_HEIGHT, LABEL_SHOWN_AT_S), SHORT_WIDTH, SHORT_HEIGHT, SHORT_AREA);
     },
     RENDER_TIMEOUT_MS,
   );

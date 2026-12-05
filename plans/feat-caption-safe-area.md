@@ -22,6 +22,7 @@ Feedback: captions would be easier to use if they stayed inside the screen's saf
   - `shortCaptionSize` scales between the room inside the two safe areas, so a full short line fills its room as a full wide line fills its own.
 - The HTML telop banner box is measured with its padding and border (`box-sizing:border-box`), and kept in by the reach of its slant (for two lines, the longest telop the text model writes) and of its corner label.
 - In shorts a caption line holding emphasised words, drawn at `shorts.emphasisScale_pct`, is broken shorter until it fits the line length (`shortCaptionLines`).
+- A telop in a short is broken at the title's line length (it takes the title's size); before, an 18-character telop ran past both edges of the 1080-wide frame.
 - What is guaranteed: text up to the lengths the tool writes, at the default sizes. A larger size or a long hand telop can still reach past the safe area; nothing measures glyphs before drawing.
 - `SHORT_WIDTH` / `SHORT_HEIGHT` move to `src/shorts/short_frame.ts` so the style parser can check `shorts.sideMargin` against the frame without an import cycle.
 - Docs: configuration, how-it-works (English and Japanese), README, SPEC.ja.md, the style skill.
