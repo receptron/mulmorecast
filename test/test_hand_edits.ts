@@ -28,7 +28,7 @@ describe("parseHandEdits", () => {
   });
 
   it("treats an empty object as no cuts and no telops", () => {
-    expect(parseHandEdits("{}")).toStrictEqual({ cuts: [], telops: [] });
+    expect(parseHandEdits("{}")).toStrictEqual({ cuts: [], telops: [], corrections: [] });
   });
 
   it("reads telops on the original clock, trimmed, with an optional note", () => {
@@ -39,12 +39,13 @@ describe("parseHandEdits", () => {
         { at_s: 310, text: "中島さん登場" },
         { at_s: 12.5, text: "本題" },
       ],
+      corrections: [],
     });
   });
 
   it("reads cuts and telops side by side", () => {
     const edits = parseHandEdits('{"cuts": [{"start": "0:00", "end": "2:02"}], "telops": [{"at": "3:00", "text": "本題"}]}');
-    expect(edits).toStrictEqual({ cuts: [{ start_s: 0, end_s: 122 }], telops: [{ at_s: 180, text: "本題" }] });
+    expect(edits).toStrictEqual({ cuts: [{ start_s: 0, end_s: 122 }], telops: [{ at_s: 180, text: "本題" }], corrections: [] });
   });
 
   it.each([

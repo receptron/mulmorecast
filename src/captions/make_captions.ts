@@ -4,7 +4,7 @@ import path from "node:path";
 import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
-import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
+import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
 import { serializeCaptions } from "./captions_file.js";
@@ -46,7 +46,7 @@ export const DEFAULT_CAPTION_OPTIONS: CaptionOptions = {
 };
 
 const readSpeechTranscript = async (transcriptPath: string): Promise<Transcript> => {
-  const transcript = await readTranscript(transcriptPath);
+  const transcript = await readCorrectedTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${transcriptPath} has no speech to caption`);
   }
