@@ -46,3 +46,33 @@ export const appendToEditsJson = (existingText: string | undefined, additions: R
   parseHandEdits(text);
   return text;
 };
+
+// A hand cut to take out, named by its place in the edits file's cuts list and the times the page showed for it.
+export interface CutRemoval {
+  index: number;
+  start_s: number;
+  end_s: number;
+}
+
+// The page shows times parsed from this same file, so a match is exact up to float noise.
+const SAME_TIME_S = 1e-6;
+
+const isSameCut = (cut: TimeRange | undefined, removal: CutRemoval): boolean =>
+  cut !== undefined && Math.abs(cut.start_s - removal.start_s) < SAME_TIME_S && Math.abs(cut.end_s - removal.end_s) < SAME_TIME_S;
+
+// An entry is removed only while it is still the one the page showed; if the file changed since, nothing is.
+export const removeCutsFromEditsJson = (existingText: string | undefined, removals: readonly CutRemoval[]): string | undefined => {
+  if (removals.length === 0) {
+    return existingText;
+  }
+  const cuts = existingText === undefined ? [] : parseHandEdits(existingText).cuts;
+  const stale = removals.find((removal) => !isSameCut(cuts.at(removal.index), removal));
+  if (stale !== undefined) {
+    throw new Error(`the edits file changed since the page was loaded (cut ${String(stale.index + 1)} is not what the page showed): reload the page`);
+  }
+  const edits = readEditsObject(existingText);
+  const dropped = new Set(removals.map((removal) => removal.index));
+  const text = `${JSON.stringify({ ...edits, cuts: listOf(edits["cuts"]).filter((_cut, index) => !dropped.has(index)) }, null, 2)}\n`;
+  parseHandEdits(text);
+  return text;
+};

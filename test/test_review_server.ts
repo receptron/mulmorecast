@@ -37,7 +37,14 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
     writeFileSync(editsPath, existingEdits);
   }
   return {
-    data: { title: "talk.edited.mp4", segments: [{ start_s: 0, end_s: 1.5, text: "</script><b>こんにちは</b>" }], telops: [], editsPath },
+    loadData: () =>
+      Promise.resolve({
+        title: "talk.edited.mp4",
+        lines: [{ start_s: 0, edited: { start_s: 0, end_s: 1.5 }, runs: [{ text: "</script><b>こんにちは</b>", cut: undefined }], handCuts: [] }],
+        handCuts: [],
+        telops: [],
+        editsPath,
+      }),
     map: MAP,
     editedVideoPath,
     editsPath,
@@ -231,6 +238,63 @@ describe("review server", () => {
   });
 });
 
+describe("review server removing hand cuts", () => {
+  const TWO_CUTS = JSON.stringify({
+    cuts: [
+      { start: "0:01", end: "0:02", note: "first" },
+      { start: "0:05.50", end: "0:06", note: "second" },
+    ],
+    telops: [
+      Object.fromEntries([
+        ["at", "0:03"],
+        ["text", "残す"],
+      ]),
+    ],
+  });
+
+  it("takes out the cut the page named, keeping the rest as written, and appends what was added", async () => {
+    const session = newSession("remove", TWO_CUTS);
+    const port = await start(session);
+    const reply = await postEdits(port, { cuts: [{ start_s: 0, end_s: 1 }], removeCuts: [{ index: 0, start_s: 1, end_s: 2 }] });
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.body.toString("utf8"))).toStrictEqual({ message: `1 cuts, 0 telops, 1 cuts removed saved to ${session.editsPath}. Run video.` });
+    expect(JSON.parse(readFileSync(session.editsPath, "utf8"))).toStrictEqual({
+      cuts: [
+        { start: "0:05.50", end: "0:06", note: "second" },
+        { start: "0:02.00", end: "0:03.00", note: "review" },
+      ],
+      telops: [
+        Object.fromEntries([
+          ["at", "0:03"],
+          ["text", "残す"],
+        ]),
+      ],
+    });
+  });
+
+  it("refuses, changing nothing, when the cut at that place is not the one the page showed", async () => {
+    const session = newSession("stale", TWO_CUTS);
+    const port = await start(session);
+    const moved = await postEdits(port, { removeCuts: [{ index: 0, start_s: 5.5, end_s: 6 }] });
+    expect(moved.status).toBe(409);
+    expect(JSON.parse(moved.body.toString("utf8"))).toStrictEqual({
+      error: "the edits file changed since the page was loaded (cut 1 is not what the page showed): reload the page",
+    });
+    const gone = await postEdits(port, { removeCuts: [{ index: 2, start_s: 1, end_s: 2 }] });
+    expect(gone.status).toBe(409);
+    expect(readFileSync(session.editsPath, "utf8")).toBe(TWO_CUTS);
+  });
+
+  it("rejects a removal that is not an index with times", async () => {
+    const session = newSession("badremove", TWO_CUTS);
+    const port = await start(session);
+    const reply = await postEdits(port, { removeCuts: [{ index: -1, start_s: 1, end_s: 2 }] });
+    expect(reply.status).toBe(400);
+    expect(JSON.parse(reply.body.toString("utf8"))).toStrictEqual({ error: 'removeCuts[0] must be {"index": n, "start_s": seconds, "end_s": seconds}' });
+    expect(readFileSync(session.editsPath, "utf8")).toBe(TWO_CUTS);
+  });
+});
+
 describe("loadReviewSession", () => {
   const prepare = (name: string, files: Record<string, string>): string => {
     const dir = path.join(workDir, name);
@@ -241,24 +305,30 @@ describe("loadReviewSession", () => {
     return dir;
   };
 
-  it("reads the edited video's map, transcript and telops", async () => {
-    const transcript = { language: "ja", segments: [{ start_s: 0, end_s: 1, text: "はい", words: [] }] };
+  it("lists the recording's transcript against the map and the hand cuts, and reads them again on every load", async () => {
+    const transcript = { language: "ja", segments: [{ start_s: 2.5, end_s: 3, text: "はい", words: [] }] };
     const dir = prepare("load", {
       "talk.edited.mp4": "x",
       "talk.edited.map.json": serializeEditMap(MAP),
-      "talk.edited.transcript.json": JSON.stringify(transcript),
+      "talk.transcript.json": JSON.stringify(transcript),
       "talk.edited.telops.json": '[{"start_s": 1, "text": "本題"}]',
     });
     const session = await loadReviewSession("talk.mp4", dir);
     expect(session.map).toStrictEqual(MAP);
-    expect(session.data.segments).toEqual([{ start_s: 0, end_s: 1, text: "はい" }]);
-    expect(session.data.telops).toEqual([{ start_s: 1, text: "本題" }]);
+    const data = await session.loadData();
+    expect(data.lines).toEqual([{ start_s: 2.5, edited: { start_s: 0.5, end_s: 1 }, runs: [{ text: "はい", cut: undefined }], handCuts: [] }]);
+    expect(data.telops).toEqual([{ start_s: 1, text: "本題" }]);
     expect(session.editsPath).toBe(path.join(dir, "talk.edits.json"));
+    writeFileSync(path.join(dir, "talk.edits.json"), '{"cuts": [{"start": "0:02", "end": "0:04"}]}');
+    const reloaded = await session.loadData();
+    expect(reloaded.handCuts).toEqual([{ start_s: 2, end_s: 4 }]);
+    expect(reloaded.lines.at(0)?.runs).toEqual([{ text: "はい", cut: "hand" }]);
+    expect(reloaded.lines.at(0)?.handCuts).toEqual([0]);
   });
 
   it("works without a transcript or telops", async () => {
     const dir = prepare("bare", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
-    expect((await loadReviewSession("talk.mp4", dir)).data.segments).toEqual([]);
+    expect((await (await loadReviewSession("talk.mp4", dir)).loadData()).lines).toEqual([]);
   });
 
   it("asks for video first when the edited video or its map is missing", async () => {

@@ -1,15 +1,14 @@
 import type { Telop } from "../captions/subtitle_files.js";
+import type { TimeRange } from "../video/plan_cuts.js";
+import type { RecordingLine } from "./recording_lines.js";
 
-interface ReviewSegment {
-  start_s: number;
-  end_s: number;
-  text: string;
-}
-
-// Everything on the edited video's clock; the server moves what is saved back to the recording's clock.
+// The lines and hand cuts are on the recording's clock, with each line's place in the edited video; telops and
+// what the page saves are on the edited video's clock, moved back to the recording's by the server.
 export interface ReviewData {
   title: string;
-  segments: readonly ReviewSegment[];
+  lines: readonly RecordingLine[];
+  // The edits file's cuts, in its order.
+  handCuts: readonly TimeRange[];
   telops: readonly Telop[];
   editsPath: string;
 }
@@ -34,10 +33,16 @@ ul { list-style: none; margin: 0; padding: 0; }
 .pending li, .existing li { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
 .pending .kind { color: #e8175d; font-weight: bold; }
 .existing { color: #999; }
-.segment { display: grid; grid-template-columns: 64px 1fr 32px; gap: 6px; padding: 6px 10px; border-bottom: 1px solid #222; cursor: pointer; }
+.segment { display: grid; grid-template-columns: 64px 1fr auto; gap: 6px; padding: 6px 10px; border-bottom: 1px solid #222; cursor: pointer; }
 .segment:hover { background: #1c1c1c; }
+.segment.gone { cursor: default; }
 .segment.current { background: #2b2410; }
 .segment.cut .text { text-decoration: line-through; color: #777; }
+.run.cut-auto { text-decoration: line-through; color: #666; }
+.run.cut-hand { text-decoration: line-through; color: #d77; }
+.segment.undone .run.cut-hand { text-decoration: none; color: #8fd8ff; }
+.legend { padding: 8px 10px; border-bottom: 1px solid #333; color: #999; font-size: 13px; }
+.legend .run { margin-right: 12px; }
 .segment .time { color: #8fd8ff; font-variant-numeric: tabular-nums; }
 .segment button { padding: 0 6px; }
 .status { color: #b9f5a0; min-height: 1.4em; }
@@ -47,7 +52,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 const SCRIPT = `
 const data = JSON.parse(document.getElementById("review-data").textContent);
 const video = document.getElementById("video");
-const pending = { cuts: [], telops: [] };
+const pending = { cuts: [], telops: [], removeCuts: [] };
 let cutStart = undefined;
 
 const pad = (value) => String(value).padStart(2, "0");
@@ -66,19 +71,42 @@ const status = (text, isError) => {
   node.className = isError ? "status error" : "status";
 };
 
-const isCut = (segment) => pending.cuts.some((cut) => segment.start_s < cut.end_s && segment.end_s > cut.start_s);
+const isPendingCut = (line) => line.edited !== undefined && pending.cuts.some((cut) => line.edited.start_s < cut.end_s && line.edited.end_s > cut.start_s);
+const isRemoving = (index) => pending.removeCuts.some((removal) => removal.index === index);
+const runClass = (run) => (run.cut === undefined ? "run" : "run cut-" + run.cut);
+
+const cutButton = (line) => element("button", { title: "この行をカット", textContent: "✂", onclick: (event) => {
+  event.stopPropagation();
+  pending.cuts.push({ start_s: line.edited.start_s, end_s: line.edited.end_s });
+  render();
+} });
+
+const undoButton = (line) => element("button", { title: "この行にかかる手でのカットを戻す", textContent: "戻す", onclick: (event) => {
+  event.stopPropagation();
+  line.handCuts.filter((index) => !isRemoving(index)).forEach((index) => {
+    pending.removeCuts.push({ index, start_s: data.handCuts[index].start_s, end_s: data.handCuts[index].end_s });
+  });
+  render();
+} });
+
+const lineButtons = (line) => [
+  ...(line.edited === undefined ? [] : [cutButton(line)]),
+  ...(line.handCuts.some((index) => !isRemoving(index)) ? [undoButton(line)] : []),
+];
+
+const lineClass = (line) => "segment" + (isPendingCut(line) ? " cut" : "") + (line.edited === undefined ? " gone" : "") + (line.handCuts.some(isRemoving) ? " undone" : "");
 
 const renderSegments = () => {
   const list = document.getElementById("segments");
-  list.replaceChildren(...data.segments.map((segment, index) => {
-    const row = element("li", { className: "segment" + (isCut(segment) ? " cut" : ""), onclick: () => { video.currentTime = segment.start_s; } }, [
-      element("span", { className: "time", textContent: format(segment.start_s) }),
-      element("span", { className: "text", textContent: segment.text }),
-      element("button", { title: "この行をカット", textContent: "✂", onclick: (event) => {
-        event.stopPropagation();
-        pending.cuts.push({ start_s: segment.start_s, end_s: segment.end_s });
-        render();
-      } }),
+  list.replaceChildren(...data.lines.map((line, index) => {
+    const row = element("li", { className: lineClass(line), title: "録画 " + format(line.start_s), onclick: () => {
+      if (line.edited !== undefined) {
+        video.currentTime = line.edited.start_s;
+      }
+    } }, [
+      element("span", { className: "time", textContent: line.edited === undefined ? "" : format(line.edited.start_s) }),
+      element("span", { className: "text" }, line.runs.map((run) => element("span", { className: runClass(run), textContent: run.text }))),
+      element("span", {}, lineButtons(line)),
     ]);
     row.dataset.index = String(index);
     return row;
@@ -90,12 +118,13 @@ const renderPending = () => {
     ...pending.cuts.map((cut, index) => ({ kind: "カット", text: format(cut.start_s) + " – " + format(cut.end_s), at: cut.start_s, remove: () => pending.cuts.splice(index, 1) })),
     ...pending.telops.map((telop, index) => ({ kind: "テロップ", text: format(telop.at_s) + " " + telop.text, at: telop.at_s, remove: () => pending.telops.splice(index, 1) })),
   ].sort((left, right) => left.at - right.at);
-  document.getElementById("pending").replaceChildren(...items.map((item) => element("li", {}, [
+  const removals = pending.removeCuts.map((removal, index) => ({ kind: "カットを戻す", text: "録画 " + format(removal.start_s) + " – " + format(removal.end_s), remove: () => pending.removeCuts.splice(index, 1) }));
+  document.getElementById("pending").replaceChildren(...[...items, ...removals].map((item) => element("li", {}, [
     element("span", { className: "kind", textContent: item.kind }),
-    element("span", { textContent: item.text, onclick: () => { video.currentTime = item.at; } }),
+    element("span", { textContent: item.text, onclick: () => { if (item.at !== undefined) { video.currentTime = item.at; } } }),
     element("button", { textContent: "取り消し", onclick: () => { item.remove(); render(); } }),
   ])));
-  document.getElementById("save").disabled = items.length === 0;
+  document.getElementById("save").disabled = items.length + removals.length === 0;
   document.getElementById("cut-start-label").textContent = cutStart === undefined ? "" : "開始 " + format(cutStart);
 };
 
@@ -144,10 +173,8 @@ document.getElementById("save").onclick = async () => {
       status(result.error || "保存できませんでした", true);
       return;
     }
-    pending.cuts.length = 0;
-    pending.telops.length = 0;
-    render();
-    status(result.message, false);
+    sessionStorage.setItem("review-status", result.message);
+    location.reload();
   } catch (error) {
     status("保存できませんでした: " + error, true);
   } finally {
@@ -157,7 +184,7 @@ document.getElementById("save").onclick = async () => {
 
 video.addEventListener("timeupdate", () => {
   document.getElementById("now").textContent = format(video.currentTime);
-  const index = data.segments.findIndex((segment) => video.currentTime >= segment.start_s && video.currentTime < segment.end_s);
+  const index = data.lines.findIndex((line) => line.edited !== undefined && video.currentTime >= line.edited.start_s && video.currentTime < line.edited.end_s);
   document.querySelectorAll(".segment.current").forEach((row) => row.classList.remove("current"));
   const row = document.querySelector('.segment[data-index="' + index + '"]');
   if (row) {
@@ -165,6 +192,11 @@ video.addEventListener("timeupdate", () => {
   }
 });
 
+const saved = sessionStorage.getItem("review-status");
+if (saved !== null) {
+  sessionStorage.removeItem("review-status");
+  status(saved, false);
+}
 render();
 `;
 
@@ -191,7 +223,10 @@ const BODY = `
   <h1>いまのテロップ（手動）</h1>
   <ul class="existing" id="existing"></ul>
 </main>
-<aside><ul id="segments"></ul></aside>
+<aside>
+  <div class="legend"><span class="run cut-hand">手でカット</span><span class="run cut-auto">自動でカット</span>（取り消し線は書き出しで消える部分）</div>
+  <ul id="segments"></ul>
+</aside>
 `;
 
 export const buildReviewPage = (data: ReviewData): string =>

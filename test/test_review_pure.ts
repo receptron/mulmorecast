@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toEditedTime, toSourceSpan, toSourceTime } from "../src/transcript/remap.js";
-import { appendToEditsJson, formatEditTime } from "../src/review/append_edits.js";
+import { appendToEditsJson, formatEditTime, removeCutsFromEditsJson } from "../src/review/append_edits.js";
 import { parseByteRange } from "../src/review/byte_range.js";
 import { parseEditMap, serializeEditMap } from "../src/review/edit_map.js";
 import { parseHandEdits } from "../src/video/hand_edits.js";
@@ -175,5 +175,34 @@ describe("parseByteRange", () => {
   it("cannot serve any range of an empty file", () => {
     expect(parseByteRange("bytes=0-", 0)).toBe("unsatisfiable");
     expect(parseByteRange("bytes=-10", 0)).toBe("unsatisfiable");
+  });
+});
+
+describe("removeCutsFromEditsJson", () => {
+  const EDITS = JSON.stringify({
+    cuts: [
+      { start: "0:01", end: "0:02", note: "a" },
+      { start: "0:03", end: "0:04" },
+      { start: "1:00.25", end: "1:01", note: "c" },
+    ],
+  });
+
+  it("leaves the file as it is when nothing is removed, including no file at all", () => {
+    expect(removeCutsFromEditsJson(EDITS, [])).toBe(EDITS);
+    expect(removeCutsFromEditsJson(undefined, [])).toBeUndefined();
+  });
+
+  it("removes several cuts at once, keeping the others in order and as written", () => {
+    const text = removeCutsFromEditsJson(EDITS, [
+      { index: 2, start_s: 60.25, end_s: 61 },
+      { index: 0, start_s: 1, end_s: 2 },
+    ]);
+    expect(JSON.parse(text ?? "")).toStrictEqual({ cuts: [{ start: "0:03", end: "0:04" }] });
+  });
+
+  it("refuses a cut whose place or times do not match, or a file that is not there", () => {
+    expect(() => removeCutsFromEditsJson(EDITS, [{ index: 1, start_s: 3, end_s: 4.5 }])).toThrow("cut 2 is not what the page showed");
+    expect(() => removeCutsFromEditsJson(EDITS, [{ index: 3, start_s: 1, end_s: 2 }])).toThrow("cut 4 is not what the page showed");
+    expect(() => removeCutsFromEditsJson(undefined, [{ index: 0, start_s: 1, end_s: 2 }])).toThrow("cut 1 is not what the page showed");
   });
 });

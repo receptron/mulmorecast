@@ -6,7 +6,7 @@ All settings are JSON files. Every field is optional unless marked otherwise; a 
 
 ## Hand edits: `<name>.edits.json`
 
-Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the recording's name. Written by you, or appended to by `review`.
+Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the recording's name. Written by you, or by `review` (which appends, and removes a hand cut you undo there).
 
 ```json
 {
@@ -32,7 +32,7 @@ Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the rec
 - Every list is optional. Any other key, at the top level or in an entry, is an error.
 - **Corrections** fix what the transcriber got wrong. They are applied whenever `captions`, `thumbnail`, `podcast`, `blog` or `shorts` read the transcript (the recording's or the edited one, from `<name>.edits.json` in the same folder), in the order listed, each replacing every occurrence once. A match that spans several of the transcriber's words becomes one word over their time. The transcript files on disk are not changed, and changing a correction needs no new `video` render: run the output commands again. `transcribe` and `check` read the transcript as it is.
 - A telop whose moment was cut is reported and left out.
-- `review` appends new entries after the existing ones with `"note": "review"`, keeping what was there as written.
+- `review` appends new entries after the existing ones with `"note": "review"`, keeping what was there as written; a cut undone with 戻す on the page is removed.
 
 After editing cuts or telops, run `video` and then `captions` again; after editing only corrections, run `captions` (and any other output) again.
 

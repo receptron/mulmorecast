@@ -52,7 +52,7 @@ node lib/cli.js blog output/talk.edited.mp4         # output/talk.edited.blog.md
 
 Run `transcribe` and `video` on the recording, then give the **edited** video to the other commands so their times match it.
 
-To fix the edit by hand, open the review page, mark cuts and telops while watching, then render again:
+To fix the edit by hand, open the review page, mark cuts and telops (or undo a hand cut) while watching, then render again:
 
 ```bash
 node lib/cli.js review talk.mp4                     # http://127.0.0.1:4321/, saves into output/talk.edits.json
@@ -108,7 +108,7 @@ Hand edits use the **original** recording's clock, so they stay put when the aut
 node lib/cli.js review <input-video> [output-dir] [--port <port>]
 ```
 
-Give it the same input as `video`. It serves a page on this machine only (default port 4321) that plays the edited video beside its transcript. Cut a line with ✂, cut from one point to another, or add a telop at the playhead; saving appends them to `<name>.edits.json`. Run `video` and `captions` again to apply them.
+Give it the same input as `video`. It serves a page on this machine only (default port 4321) that plays the edited video beside the recording's whole transcript, with what the edit removes struck through (red for your hand cuts, grey for the automatic ones). Cut a line with ✂, cut from one point to another, add a telop at the playhead, or undo a hand cut with 戻す; saving writes them to `<name>.edits.json`. Run `video` and `captions` again to apply them.
 
 ### captions
 
