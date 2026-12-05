@@ -116,7 +116,7 @@ node lib/cli.js review <input-video> [output-dir] [--port <port>]
 node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>] [--caption-rules youtube|film|compact] [--translate <言語>]
 ```
 
-`<name>.srt`、`<name>.captioned.mp4`、`<name>.captions.json`（整えた字幕。`shorts` が使い回します）を書きます。文章モデルが字幕を整え、誰が話しているかを判定し（字幕は話し手ごとに色が変わります）、テロップを選び、話のまとまりごとに話題を名付けます。話題は左上に常に出すので、途中から見た人にも何の話かわかります。手で書いたテロップも加わります。文字はどれも画面の端から 5% の安全域（`safeArea_pct`）の内側に置きます。`--style` でフォント、文字の大きさ、色、テロップの見た目を変えられます。テレビ番組風の HTML の帯（`"telopRenderer": "html"`）も選べます。[字幕の見た目](docs/ja/configuration.md#字幕の見た目-captions---style)を参照してください。`--caption-rules` で字幕の決まりを選べます。`youtube`（既定。1 行 16 文字・2 行）、`film`（1 行 13 文字・2 行。1 秒 4 文字で読めるよう字幕ごとに要約）、`compact`（1 行 20 文字・2 行。文字は小さめ）です。[字幕の決まり](docs/ja/configuration.md#字幕の決まり-captions---caption-rules)を参照してください。
+`<name>.srt`、`<name>.captioned.mp4`、`<name>.captions.json`（整えた字幕。`shorts` が使い回します）を書きます。文章モデルが字幕を整え、誰が話しているかを判定し（字幕は話し手ごとに色が変わります）、テロップを選び、話のまとまりごとに話題を名付けます。話題は左上に常に出すので、途中から見た人にも何の話かわかります。手で書いたテロップも加わります。既定の大きさなら、文字は画面の端から 5% の安全域（`safeArea_pct`）の内側に収まります。`--style` でフォント、文字の大きさ、色、テロップの見た目を変えられます。テレビ番組風の HTML の帯（`"telopRenderer": "html"`）も選べます。[字幕の見た目](docs/ja/configuration.md#字幕の見た目-captions---style)を参照してください。`--caption-rules` で字幕の決まりを選べます。`youtube`（既定。1 行 16 文字・2 行）、`film`（1 行 13 文字・2 行。1 秒 4 文字で読めるよう字幕ごとに要約）、`compact`（1 行 20 文字・2 行。文字は小さめ）です。[字幕の決まり](docs/ja/configuration.md#字幕の決まり-captions---caption-rules)を参照してください。
 
 **ほかの言語。** 普通に一度実行した後、`captions <edited-video> --translate en` で、その整えた字幕、テロップ、話題ラベルを翻訳します（言語は `en`、`zh-TW`、`zh-Hant-TW` などの言語タグ。`EN` は `en` のように標準の書き方に直してファイル名に使います）。`<name>.en.srt`（YouTube に別の字幕として登録します）、`<name>.en.captions.json`、`<name>.en.captioned.mp4` を書き、日本語の字幕を作ったときと同じ決まりで折り返します。日本語のファイルはそのまま残します。
 

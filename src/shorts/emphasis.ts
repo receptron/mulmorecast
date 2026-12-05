@@ -28,3 +28,21 @@ export const emphasise = (text: string, keywords: readonly string[], tags: Empha
   const rest = text.slice(match.index + match.keyword.length);
   return [escapeAss(text.slice(0, match.index)), tags.open, escapeAss(match.keyword), tags.close, emphasise(rest, usable, tags)].join("");
 };
+
+// How many characters of the text the keywords cover, matched as emphasise matches them.
+export const emphasisedChars = (text: string, keywords: readonly string[]): number => {
+  const match = firstMatch(
+    text,
+    keywords.filter((keyword) => keyword !== ""),
+  );
+  if (match === undefined) {
+    return 0;
+  }
+  return match.keyword.length + emphasisedChars(text.slice(match.index + match.keyword.length), keywords);
+};
+
+const PERCENT = 100;
+
+// The line's width in characters, an emphasised character counting as scale_pct of one.
+export const emphasisedWidth = (line: string, keywords: readonly string[], scale_pct: number): number =>
+  line.length + (emphasisedChars(line, keywords) * (scale_pct - PERCENT)) / PERCENT;

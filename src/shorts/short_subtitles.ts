@@ -6,7 +6,7 @@ import type { CaptionStyle } from "../captions/style.js";
 import { roomBetweenSides } from "../captions/safe_area.js";
 import { CAPTION_WIDTH, captionAssStyles, speakerStyleName, type Telop, wideSafeArea } from "../captions/subtitle_files.js";
 import type { ShortClip } from "./clip_plan.js";
-import { type EmphasisTags, emphasise } from "./emphasis.js";
+import { type EmphasisTags, emphasise, emphasisedWidth } from "./emphasis.js";
 import { SHORT_HEIGHT, SHORT_WIDTH } from "./short_frame.js";
 
 export interface ShortLayout {
@@ -37,8 +37,16 @@ const emphasisTags = (style: CaptionStyle): EmphasisTags => {
   return { open: `{\\1c${assColor(style.shorts.emphasisColor)}&\\fscx${scale}\\fscy${scale}}`, close: "{\\r}" };
 };
 
+// The lines of a caption, broken shorter where emphasised words, drawn larger, would push a line past the line length.
+export const shortCaptionLines = (text: string, keywords: readonly string[], scale_pct: number, lineChars: number): string[] => {
+  const fits = (lines: readonly string[]): boolean => lines.every((line) => emphasisedWidth(line, keywords, scale_pct) <= lineChars);
+  const shorter = Array.from({ length: lineChars }, (_unused, index) => breakLines(text, lineChars - index));
+  return shorter.find(fits) ?? shorter.at(-1) ?? [text];
+};
+
 const captionLine = (cue: Cue, keywords: readonly string[], style: CaptionStyle, layout: ShortLayout): string => {
-  const text = breakLines(cue.text, layout.captionLineChars).map((line) => emphasise(line, keywords, emphasisTags(style)));
+  const lines = shortCaptionLines(cue.text, keywords, style.shorts.emphasisScale_pct, layout.captionLineChars);
+  const text = lines.map((line) => emphasise(line, keywords, emphasisTags(style)));
   return rawDialogue(speakerStyleName(cue.speaker), cue.start_s, cue.end_s, text.join(ASS_LINE_BREAK));
 };
 

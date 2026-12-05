@@ -20,10 +20,15 @@ Feedback: captions would be easier to use if they stayed inside the screen's saf
 - Line lengths stay the same; the text is smaller so a full line fits:
   - `caption.size` default goes down so a full 16-character line fits inside the 16:9 safe area.
   - `shortCaptionSize` scales between the room inside the two safe areas, so a full short line fills its room as a full wide line fills its own.
+- The HTML telop banner box is measured with its padding and border (`box-sizing:border-box`), and kept in by the reach of its slant (for two lines, the longest telop the text model writes) and of its corner label.
+- In shorts a caption line holding emphasised words, drawn at `shorts.emphasisScale_pct`, is broken shorter until it fits the line length (`shortCaptionLines`).
+- What is guaranteed: text up to the lengths the tool writes, at the default sizes. A larger size or a long hand telop can still reach past the safe area; nothing measures glyphs before drawing.
 - `SHORT_WIDTH` / `SHORT_HEIGHT` move to `src/shorts/short_frame.ts` so the style parser can check `shorts.sideMargin` against the frame without an import cycle.
 - Docs: configuration, how-it-works (English and Japanese), README, SPEC.ja.md, the style skill.
 
 ## Checked
 
 - `test/test_caption_width.ts` renders through libass (macOS) and asserts every kind of text stays inside its safe area, and still fills most of the room.
-- Pure tests for the safe-area numbers, the margin raise, and the style parser's limits.
+- `test/test_caption_width.ts` also renders a short caption line with emphasised keywords.
+- `test/test_render_pages.ts` measures the drawn HTML banner and its label in the browser for the longest telop the model writes.
+- Pure tests for the safe-area numbers, the margin raise, emphasised line breaks, and the style parser's limits.

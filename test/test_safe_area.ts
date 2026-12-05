@@ -5,7 +5,9 @@ import { type CaptionStyle, DEFAULT_CAPTION_STYLE, parseCaptionStyle, type TextS
 import { buildAss, CAPTION_WIDTH, wideSafeArea } from "../src/captions/subtitle_files.js";
 import { buildTelopPage } from "../src/captions/telop_html.js";
 import { SHORT_WIDTH } from "../src/shorts/short_frame.js";
-import { buildShortAss, DEFAULT_SHORT_LAYOUT, shortCaptionSize } from "../src/shorts/short_subtitles.js";
+import { emphasisedChars, emphasisedWidth } from "../src/shorts/emphasis.js";
+import { buildShortAss, DEFAULT_SHORT_LAYOUT, shortCaptionLines, shortCaptionSize } from "../src/shorts/short_subtitles.js";
+import { breakLines } from "../src/captions/line_breaks.js";
 
 // The narrowest clearance published for the like / comment / share column on the right of a 1080-wide short.
 const SHORTS_BUTTON_COLUMN_PX = 96;
@@ -78,8 +80,8 @@ describe("16:9 captions inside the safe area", () => {
 
   it("keeps the HTML telop banner inside the safe area", () => {
     const page = buildTelopPage("text", styleAtEdges, { width: 1920, height: 1080 });
-    expect(page).toContain(".wrap{position:absolute;top:54px;");
-    expect(page).toContain("max-width:1728px;");
+    expect(page).toContain(".wrap{position:absolute;top:54px;left:96px;right:96px;");
+    expect(page).toContain("box-sizing:border-box;max-width:100%;");
     expect(buildTelopPage("text", DEFAULT_CAPTION_STYLE, { width: 1920, height: 1080 })).toContain(`top:${String(DEFAULT_CAPTION_STYLE.telop.margin)}px;`);
   });
 });
@@ -108,6 +110,40 @@ describe("shorts clear of the buttons on the right", () => {
         expect(Math.abs(shortFill / wideFill - 1)).toBeLessThan(FILL_ROUNDING);
       });
     });
+  });
+});
+
+describe("short caption lines with emphasised words", () => {
+  const text = "字幕の位置を確かめるための長い文です字幕の位置を";
+
+  it("counts the characters the keywords cover, without overlaps, as emphasise matches them", () => {
+    expect(emphasisedChars(text, [])).toBe(0);
+    expect(emphasisedChars(text, ["字幕"])).toBe(4);
+    expect(emphasisedChars(text, ["字幕の", "字幕の位置"])).toBe(10);
+    expect(emphasisedChars(text, ["", "長い"])).toBe(2);
+    expect(emphasisedWidth("字幕の位置", ["字幕"], 150)).toBe(6);
+    expect(emphasisedWidth("字幕の位置", ["字幕"], 100)).toBe(5);
+  });
+
+  it("breaks as before when nothing is emphasised or the emphasis is not larger", () => {
+    expect(shortCaptionLines(text, [], 120, 12)).toEqual(breakLines(text, 12));
+    expect(shortCaptionLines(text, ["字幕", "長い文"], 100, 12)).toEqual(breakLines(text, 12));
+  });
+
+  it("breaks shorter so no line, emphasised words counted larger, is wider than the line length", () => {
+    const keywordSets = [["確かめる"], ["字幕", "長い文"], ["字幕の位置を確かめる"]];
+    const scales = [110, 120, 150, 200];
+    const cases = keywordSets.flatMap((keywords) => scales.map((scale_pct) => ({ keywords, scale_pct })));
+    cases.forEach(({ keywords, scale_pct }) => {
+      const lines = shortCaptionLines(text, keywords, scale_pct, 12);
+      expect(lines.join("")).toBe(text);
+      const widest = Math.max(...lines.map((line) => emphasisedWidth(line, keywords, scale_pct)));
+      expect(widest).toBeLessThanOrEqual(12);
+    });
+  });
+
+  it("gives back the shortest break when even one character per line is too wide", () => {
+    expect(shortCaptionLines("字幕", ["字幕"], 300, 2)).toEqual(breakLines("字幕", 1));
   });
 });
 

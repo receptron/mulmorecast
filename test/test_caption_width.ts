@@ -138,6 +138,17 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
     RENDER_TIMEOUT_MS,
   );
   it(
+    "keeps a short caption line with emphasised keywords, drawn larger, inside the side margins",
+    async () => {
+      const text = fullJapaneseLine(2 * DEFAULT_SHORT_LAYOUT.captionLineChars);
+      const clip = { start_s: 0, end_s: 1, title: "", reason: "", hook: "", keywords: ["ソフトウェア", "小さかった"], topic: undefined };
+      const ass = buildShortAss(clip, { cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE);
+      expectInside(await inkBox(ass, SHORT_WIDTH, SHORT_HEIGHT), SHORT_WIDTH, SHORT_HEIGHT, SHORT_AREA);
+    },
+    RENDER_TIMEOUT_MS,
+  );
+
+  it(
     "keeps the longest telop clear of the longest topic label at the top",
     async () => {
       const longest = Math.round(DEFAULT_TOPIC_LIMITS.maxLabelChars * TOPIC_LABEL_OVERRUN);
