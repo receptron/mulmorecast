@@ -6,7 +6,7 @@ All settings are JSON files. Every field is optional unless marked otherwise; a 
 
 ## Hand edits: `<name>.edits.json`
 
-Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the recording's name. Written by you, or by `review` (which appends, and removes a hand cut you undo there).
+Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the recording's name. Written by you, or by `review` (which appends, and removes a hand cut you undo or a correction you remove there).
 
 ```json
 {
@@ -32,7 +32,7 @@ Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the rec
 - Every list is optional. Any other key, at the top level or in an entry, is an error.
 - **Corrections** fix what the transcriber got wrong. They are applied whenever `captions`, `thumbnail`, `podcast`, `blog` or `shorts` read the transcript (the recording's or the edited one), in the order listed, each replacing every occurrence once. The edits file is looked for in the transcript's folder: `<name>.edits.json` beside `<name>.transcript.json` first, then, for `<name>.edited.transcript.json`, the recording's `<name>.edits.json`. Matches are found in the transcriber's words, joined the way captions join them; a match that spans several words becomes one word over their time, and a segment with a match takes its text from its words. The transcript files on disk are not changed, and changing a correction needs no new `video` render: run the output commands again. `transcribe` and `check` read the transcript as it is.
 - A telop whose moment was cut is reported and left out.
-- `review` appends new entries after the existing ones with `"note": "review"`, keeping what was there as written; a cut undone with 戻す on the page is removed.
+- `review` appends new entries after the existing ones with `"note": "review"`, keeping what was there as written; a cut undone with 戻す and a correction removed with 消す on the page are taken out.
 
 After editing cuts or telops, run `video` and then `captions` again; after editing only corrections, run `captions` first and then any other output again (`shorts` takes its caption text from the `<name>.captions.json` that `captions` writes).
 
