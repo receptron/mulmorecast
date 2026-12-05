@@ -53,7 +53,9 @@ const DTW_TICKS_PER_S = 100;
 
 interface Token {
   text: string;
-  start_s: number;
+  end_s: number;
+  // Newer whisper.cpp writes the DTW start too (t_dtw_start); 1.9.6 writes only the end.
+  dtwStart_s?: number;
   length_s: number;
   probability: number;
 }
@@ -67,15 +69,26 @@ const readOffsets = (record: Record<string, unknown>): { from_s: number; to_s: n
   return from === undefined || to === undefined || to < from ? undefined : { from_s: from / MS_PER_S, to_s: to / MS_PER_S };
 };
 
-// Special tokens ([_BEG_], [_TT_150]) carry no speech. A token DTW could not place keeps its own timestamp.
+const readDtw_s = (value: unknown): number | undefined => {
+  const ticks = readNumber(value);
+  return ticks === undefined || ticks < 0 ? undefined : ticks / DTW_TICKS_PER_S;
+};
+
+// t_dtw is when the token ENDS in the audio. Special tokens ([_BEG_], [_TT_150]) carry no speech;
+// a token DTW could not place keeps its own timestamp.
 const toToken = (value: unknown): Token | undefined => {
   const offsets = isRecord(value) ? readOffsets(value) : undefined;
   if (!isRecord(value) || typeof value["text"] !== "string" || value["text"].startsWith("[_") || offsets === undefined) {
     return undefined;
   }
-  const dtw = readNumber(value["t_dtw"]);
-  const start_s = dtw === undefined || dtw < 0 ? offsets.from_s : dtw / DTW_TICKS_PER_S;
-  return { text: value["text"], start_s, length_s: offsets.to_s - offsets.from_s, probability: readNumber(value["p"]) ?? 0 };
+  const dtwStart_s = readDtw_s(value["t_dtw_start"]);
+  return {
+    text: value["text"],
+    end_s: readDtw_s(value["t_dtw"]) ?? offsets.to_s,
+    ...(dtwStart_s === undefined ? {} : { dtwStart_s }),
+    length_s: offsets.to_s - offsets.from_s,
+    probability: readNumber(value["p"]) ?? 0,
+  };
 };
 
 const PUNCTUATION_ONLY = /^\p{P}+$/u;
@@ -90,12 +103,13 @@ const joinPunctuation = (tokens: readonly Token[]): Token[] =>
     return [...words.slice(0, -1), { ...previous, text: `${previous.text}${token.text.trim()}` }];
   }, []);
 
-// A word ends when the next one starts, or after its own length when a pause follows it.
-const toWords = (tokens: readonly Token[], segmentEnd_s: number): TranscriptWord[] =>
+// Without a DTW start, a word starts where the one before it ended, unless a pause came between them:
+// then its own length back from its end, so the pause is not counted as the word.
+const toWords = (tokens: readonly Token[], segmentStart_s: number): TranscriptWord[] =>
   tokens.map((token, index) => {
-    const limit_s = tokens[index + 1]?.start_s ?? Math.max(segmentEnd_s, token.start_s);
-    const end_s = Math.max(token.start_s, Math.min(limit_s, token.start_s + token.length_s));
-    return { start_s: token.start_s, end_s, text: token.text.trim(), probability: token.probability };
+    const previousEnd_s = tokens[index - 1]?.end_s ?? segmentStart_s;
+    const start_s = Math.min(token.end_s, token.dtwStart_s ?? Math.max(previousEnd_s, token.end_s - token.length_s));
+    return { start_s, end_s: token.end_s, text: token.text.trim(), probability: token.probability };
   });
 
 const toSegment = (value: unknown, index: number): TranscriptSegment => {
@@ -105,7 +119,7 @@ const toSegment = (value: unknown, index: number): TranscriptSegment => {
   }
   const rawTokens = Array.isArray(value["tokens"]) ? value["tokens"] : [];
   const tokens = joinPunctuation(rawTokens.map(toToken).filter((token): token is Token => token !== undefined && token.text.trim() !== ""));
-  return { start_s: offsets.from_s, end_s: offsets.to_s, text: value["text"].trim(), words: toWords(tokens, offsets.to_s) };
+  return { start_s: offsets.from_s, end_s: offsets.to_s, text: value["text"].trim(), words: toWords(tokens, offsets.from_s) };
 };
 
 // Reads the JSON of whisper-cli -ojf (--output-json-full), which carries the tokens and their DTW times.

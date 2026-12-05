@@ -21,13 +21,14 @@ const token = (text: string, from_ms: number, to_ms: number, dtw: number, probab
   t_dtw: dtw,
 });
 
-// The shape whisper-cli -ojf writes, cut down: special tokens, punctuation as its own token, DTW ticks of 10 ms.
+// The shape whisper-cli 1.9.6 -ojf writes, cut down: special tokens, punctuation as its own token, and t_dtw, the
+// moment each token ENDS, in ticks of 10 ms. The times are those of a real run, where openai-whisper put 中 at 7.28-7.64.
 const CPP_JSON = JSON.stringify({
   result: { language: "ja" },
   transcription: [
     {
       offsets: { from: 0, to: 10000 },
-      text: "中島さん、えー、はい",
+      text: "中島さん、えー、はいです",
       tokens: [
         token("[_BEG_]", 0, 0, -1),
         token("中", 40, 390, 764),
@@ -37,6 +38,7 @@ const CPP_JSON = JSON.stringify({
         token("えー", 2660, 2900, 850),
         token("、", 2900, 3000, 870),
         token("はい", 9000, 9400, -1),
+        { ...token("です", 9400, 9900, 980), t_dtw_start: 960 },
         token("[_TT_500]", 10000, 10000, -1),
       ],
     },
@@ -50,23 +52,35 @@ describe("parseWhisperCppJson", () => {
   it("takes the language and the segment's span and text", () => {
     expect(transcript.language).toBe("ja");
     expect(transcript.segments).toHaveLength(1);
-    expect(transcript.segments[0]).toMatchObject({ start_s: 0, end_s: 10, text: "中島さん、えー、はい" });
+    expect(transcript.segments[0]).toMatchObject({ start_s: 0, end_s: 10, text: "中島さん、えー、はいです" });
   });
 
   it("drops special tokens and puts punctuation on the word before it", () => {
-    expect(words.map((word) => word.text)).toEqual(["中", "島", "さん、", "えー、", "はい"]);
+    expect(words.map((word) => word.text)).toEqual(["中", "島", "さん、", "えー、", "はい", "です"]);
   });
 
-  it("starts a word at its DTW time, and at its own timestamp when DTW could not place it", () => {
-    expect(words.map((word) => word.start_s)).toEqual([7.64, 7.8, 7.94, 8.5, 9]);
+  it("ends a word at its DTW time, and at its own timestamp when DTW could not place it", () => {
+    expect(words.map((word) => word.end_s)).toEqual([7.64, 7.8, 7.94, 8.5, 9.4, 9.8]);
   });
 
-  it("ends a word at the next word's start or after its own length, whichever comes first, never before it starts", () => {
-    expect(words.slice(0, 3).map((word) => word.end_s)).toEqual([7.8, 7.94, 8.5]);
-    expect(words[3]?.end_s).toBeCloseTo(8.74);
-    expect(words[4]?.end_s).toBeCloseTo(9.4);
-    words.forEach((word) => {
-      expect(word.end_s).toBeGreaterThanOrEqual(word.start_s);
+  it("starts a word where the one before ended, or its own length back from its end after a pause", () => {
+    const starts = words.map((word) => word.start_s);
+    expect(starts[0]).toBeCloseTo(7.64 - 0.35);
+    expect(starts.slice(1, 3)).toEqual([7.64, 7.8]);
+    expect(starts[3]).toBeCloseTo(8.5 - 0.24);
+    expect(starts[4]).toBeCloseTo(9);
+  });
+
+  it("starts a word at t_dtw_start when whisper.cpp writes one", () => {
+    expect(words[5]?.start_s).toBeCloseTo(9.6);
+  });
+
+  it("never starts a word after it ends", () => {
+    const json = JSON.stringify({
+      transcription: [{ text: "ab", offsets: { from: 0, to: 2000 }, tokens: [token("a", 0, 100, 150), token("b", 100, 900, 120)] }],
+    });
+    parseWhisperCppJson(json).segments[0]?.words.forEach((word) => {
+      expect(word.start_s).toBeLessThanOrEqual(word.end_s);
     });
   });
 
@@ -162,7 +176,7 @@ describe("the whisper-cpp transcriber", () => {
     expect(tools.transcriber.name).toBe(WHISPER_CPP);
     const transcript = await tools.transcriber.transcribe(audio("talk"));
     expect(calls.map((call) => call.command)).toEqual(["whisper-cli"]);
-    expect(transcript.segments[0]?.words).toHaveLength(5);
+    expect(transcript.segments[0]?.words).toHaveLength(6);
   });
 
   it("stops before running anything when the model is missing, with the command that downloads it", async () => {

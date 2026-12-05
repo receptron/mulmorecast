@@ -28,7 +28,7 @@ Rules while guiding a user:
 
 - Node.js 24+ and yarn
 - ffmpeg / ffprobe 7.0 or later on `PATH`, built with libass (`captions`, `thumbnail` and `shorts` use its `ass` filter)
-- the `whisper` command of openai-whisper on `PATH` (the built-in transcriber, named `whisper-cli` in the config); the model (default `turbo`) is downloaded on first use
+- whisper.cpp's `whisper-cli` on `PATH` (the built-in transcriber, named `whisper-cpp` in the config; `brew install whisper-cpp`) and its model, by default `~/mulmoclaude/models/ggml-large-v3-turbo.bin` (`transcribe` names the download command when it is missing). openai-whisper's `whisper` is the `whisper-cli` provider, chosen in `mulmorecast.config.json`
 - Claude Code (`claude` on `PATH`, logged in): the built-in text model, run as `claude -p`
 - only for `"telopRenderer": "html"`: `npx playwright-core install chromium-headless-shell`
 
