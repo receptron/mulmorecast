@@ -96,5 +96,10 @@ export const loadToolkit = async (request: ToolkitRequest = {}): Promise<Toolkit
 };
 
 // The built-in providers on a given runner, as every command uses without a config; tests pass a fake runner.
-export const builtinToolkit = (run: CommandRunner = runCommand, transcriberOptions: ProviderOptions = {}): Toolkit =>
-  buildToolkit(buildRegistry(BUILTIN_PROVIDERS), DEFAULT_CONFIG, run, transcriberOptions);
+// transcriberProvider picks another built-in transcriber (whisper-cli for openai-whisper) without a config file.
+export const builtinToolkit = (
+  run: CommandRunner = runCommand,
+  transcriberOptions: ProviderOptions = {},
+  transcriberProvider: string = DEFAULT_CONFIG.transcriber.provider,
+): Toolkit =>
+  buildToolkit(buildRegistry(BUILTIN_PROVIDERS), { ...DEFAULT_CONFIG, transcriber: { provider: transcriberProvider, options: {} } }, run, transcriberOptions);

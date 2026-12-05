@@ -1,6 +1,6 @@
 {
   "name": "mulmorecast",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Upload one video, get an edited video, a podcast, a thumbnail and a blog post",
   "type": "module",
   "main": "lib/index.js",

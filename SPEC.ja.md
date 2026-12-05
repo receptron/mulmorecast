@@ -18,7 +18,7 @@
 
 ## 文字起こし
 
-- 手元の Whisper（openai-whisper の `whisper`）で、単語ごとの時刻つきで書き起こします（`transcribe`）。モデルは `--model`（標準 `turbo`）、話す言語は `--language`（標準 `ja`）。
+- 手元の Whisper（whisper.cpp の `whisper-cli`）で、単語ごとの時刻つきで書き起こします（`transcribe`）。単語の時刻は whisper.cpp の DTW 位置合わせ（`--dtw`）で出します。モデルは `--model`（標準 `turbo`、つまり `large-v3-turbo`。`~/mulmoclaude/models` から探します）、話す言語は `--language`（標準 `ja`）。
 - 日本語では言いよどみを残すように書き起こすので、`video` がそれを見つけて切れます。`--initial-prompt ""` でこれを止められます。
 - Whisper が飛ばした話し声を音量から見つけ、その部分だけ書き起こし直して埋めます。
 - `check` で抜けを確かめられます。抜けが残っている間は終了コード 1 を返し、`check --fill` で埋めます。
@@ -89,7 +89,7 @@
 
 ## 設定・拡張
 
-- 文章のモデルと文字起こしの仕組みは `mulmorecast.config.json`（または `--config <file>`）で差し替えられます。標準は Claude Code（`claude -p`）と手元の Whisper（openai-whisper の `whisper` コマンド。設定での名前は `whisper-cli`）。
+- 文章のモデルと文字起こしの仕組みは `mulmorecast.config.json`（または `--config <file>`）で差し替えられます。標準は Claude Code（`claude -p`）と手元の Whisper（whisper.cpp の `whisper-cli`。設定での名前は `whisper-cpp`）。openai-whisper の `whisper` コマンドも、設定で `whisper-cli` を選べば使えます。
 - プラグインで別の提供元を足せます。`examples/plugins/openai_compatible.ts` は OpenAI 互換の対話型 API につなぐ例です。
 - 設定の JSON はどれも、書かなかった項目は標準のままで、知らない項目は誤りになります。
 - ほかのプログラムから部品として呼べます。各コマンドは結果を値で返す関数になっていて、編集を書き出さずに決めるだけの `planEdit` もあります（[README.ja.md](README.ja.md#ライブラリとして使う)）。顔の検出と HTML テロップに使うパッケージは任意の依存で、npm から入れたときは別に足します。

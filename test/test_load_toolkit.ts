@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CLAUDE_CODE, WHISPER_CLI } from "../src/providers/builtin.js";
+import { CLAUDE_CODE, WHISPER_CPP } from "../src/providers/builtin.js";
 import { CONFIG_FILE_NAME, loadToolkit } from "../src/providers/load_toolkit.js";
 import type { CommandRunner } from "../src/run_command.js";
 
@@ -38,7 +38,7 @@ describe("loadToolkit", () => {
   it("uses the built-in providers when there is no config file", async () => {
     const tools = await loadToolkit({ cwd: makeDir({}), run: failingRunner });
     expect(tools.text.name).toBe(CLAUDE_CODE);
-    expect(tools.transcriber.name).toBe(WHISPER_CLI);
+    expect(tools.transcriber.name).toBe(WHISPER_CPP);
   });
 
   it("reports a config file that was named and is missing", async () => {
@@ -55,7 +55,7 @@ describe("loadToolkit", () => {
     const dir = makeDir({ "conf/my.json": JSON.stringify(config), "conf/plugins/echo.mjs": ECHO_PLUGIN });
     const tools = await loadToolkit({ cwd: dir, configPath: "conf/my.json", run: failingRunner });
     await expect(tools.text.ask("hi")).resolves.toBe(JSON.stringify({ prompt: "hi", options: { temperature: 0 } }));
-    expect(tools.transcriber.name).toBe(WHISPER_CLI);
+    expect(tools.transcriber.name).toBe(WHISPER_CPP);
   });
 
   it("lets the command-line transcriber options win over the config's", async () => {

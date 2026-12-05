@@ -15,9 +15,11 @@ recording ──transcribe──▶ transcript ──┐
 
 ## transcribe
 
-Whisper runs locally (`whisper` of openai-whisper) and returns segments and words with start and end times in seconds.
+Whisper runs locally (whisper.cpp's `whisper-cli`; openai-whisper's `whisper` when configured) and returns segments and words with start and end times in seconds.
 
-- **Fillers are kept on purpose.** Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript where `video` can find and cut them. The prompt is given to every 30-second window (`--carry_initial_prompt`): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file.
+- **Word times come from DTW.** whisper.cpp's own token timestamps are coarse (on one recording the first word came out at 0.04 s while speech started at 7.6 s). With `--dtw <preset>` it aligns each token to the audio as openai-whisper does, and that alignment needs flash attention off (`-nfa`). A token's DTW time (`t_dtw`) is when it ends. It starts where the token before it ended, or, after a pause, its own length back from its end, so the pause is not counted as the word; a whisper.cpp that also writes `t_dtw_start` is taken at its word. Punctuation tokens are joined to the word before them, as openai-whisper writes them, and so are the pieces of one word (` photos` + `ynthesis`) in a language written with spaces: a token without a leading space carries on the word before it. In Japanese, Chinese, Thai, Lao, Burmese and Cantonese every token is a word, as in openai-whisper.
+
+- **Fillers are kept on purpose.** Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript where `video` can find and cut them. The prompt is given to every 30-second window (`--carry-initial-prompt`; `--carry_initial_prompt` for openai-whisper): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file.
 - **Skipped speech is refilled.** Whisper sometimes skips whole windows. After transcribing, the audio level is measured as `video` does it, and every stretch between words that holds enough speech-level audio is cut out and transcribed again on its own; the words it returns replace whatever was there (stray words left between skipped windows are usually a line from elsewhere said again). This repeats a limited number of times; anything still missing is printed with its times. `check` runs the same detection on an existing transcript, and `check --fill` the same repair.
 
 ## video
