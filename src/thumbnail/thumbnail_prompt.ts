@@ -3,7 +3,7 @@ import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTranscriptLines, parseTimestamp } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
 
-export const MAX_CATCH_CHARS = 16;
+export const MAX_CATCH_CHARS = 20;
 const MAX_MOMENTS = 3;
 
 export interface ThumbnailPlan {

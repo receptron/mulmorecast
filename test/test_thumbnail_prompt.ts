@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildThumbnailPrompt, parseThumbnailReply } from "../src/thumbnail/thumbnail_prompt.js";
+import { buildThumbnailPrompt, MAX_CATCH_CHARS, parseThumbnailReply } from "../src/thumbnail/thumbnail_prompt.js";
+
+// The limit written in docs/how-it-works.md; the other tests derive theirs from the constant.
+const DOCUMENTED_CATCH_CHARS = 20;
 
 describe("buildThumbnailPrompt", () => {
   it("asks for JSON and includes the timed transcript", () => {
@@ -26,11 +29,20 @@ describe("parseThumbnailReply", () => {
     });
   });
 
+  it("accepts a catch line of exactly the longest length", () => {
+    const longest = "あ".repeat(MAX_CATCH_CHARS);
+    expect(parseThumbnailReply(JSON.stringify({ catch: longest })).catchLine).toBe(longest);
+  });
+
+  it("keeps the documented limit of twenty characters", () => {
+    expect(MAX_CATCH_CHARS).toBe(DOCUMENTED_CATCH_CHARS);
+  });
+
   it("allows a reply without moments", () => {
     expect(parseThumbnailReply('{"catch": "一言"}').moments_s).toEqual([]);
   });
 
-  it.each(["", "ごめんなさい", '{"catch": ""}', '{"catch": "   "}', `{"catch": "${"あ".repeat(17)}"}`, '{"catch": 3}'])(
+  it.each(["", "ごめんなさい", '{"catch": ""}', '{"catch": "   "}', `{"catch": "${"あ".repeat(MAX_CATCH_CHARS + 1)}"}`, '{"catch": 3}'])(
     "rejects an unusable reply: %j",
     (reply) => {
       expect(() => parseThumbnailReply(reply)).toThrow(/no catch line/);

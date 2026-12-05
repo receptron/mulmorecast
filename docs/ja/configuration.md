@@ -174,7 +174,7 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
     "boxColor": "#000000",
     "boxOpacity": 0
   },
-  "maxLineChars": 9,
+  "maxLineChars": 10,
   "bandOpacity": 0.45,
   "bandHeight": 300,
   "maxZoom": 1.3
@@ -184,7 +184,7 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 | 項目           | 既定値 | 意味                                                      |
 | -------------- | ------ | --------------------------------------------------------- |
 | `text`         | 上記   | キャッチコピーの文字の見た目。項目は上の `caption` と同じ |
-| `maxLineChars` | `9`    | キャッチコピーを改行するまでの文字数。1 以上の整数        |
+| `maxLineChars` | `10`   | キャッチコピーを改行するまでの文字数。1 以上の整数        |
 | `bandOpacity`  | `0.45` | 文字の後ろの帯の暗さ。0（なし）から 1（黒）まで           |
 | `bandHeight`   | `300`  | その帯の高さ                                              |
 | `maxZoom`      | `1.3`  | 顔に向けて拡大してよい倍率。`1` なら画面全体を残します    |
