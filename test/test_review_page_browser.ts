@@ -17,21 +17,33 @@ afterAll(() => {
 
 describe.skipIf(!browserReady)("review page in a browser (needs Playwright's browser)", () => {
   it(
-    "marks a transcript line as a cut and a telop, then saves them once, even on a double click, on the recording's clock",
+    "lists the recording with cut words struck through, cuts a line, undoes a hand cut and adds a telop, then saves once, even on a double click",
     async () => {
       const editedVideoPath = path.join(workDir, "talk.edited.mp4");
       writeFileSync(editedVideoPath, "not a real video");
       const editsPath = path.join(workDir, "talk.edits.json");
+      writeFileSync(editsPath, JSON.stringify({ cuts: [{ start: "0:06", end: "0:07", note: "mine" }] }));
       const session: ReviewSession = {
-        data: {
-          title: "talk.edited.mp4",
-          segments: [
-            { start_s: 0, end_s: 1, text: "はじめに" },
-            { start_s: 3, end_s: 5, text: "<b>ここは要らない</b>" },
-          ],
-          telops: [{ start_s: 1, text: "既存のテロップ" }],
-          editsPath,
-        },
+        loadData: () =>
+          Promise.resolve({
+            title: "talk.edited.mp4",
+            lines: [
+              { start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] },
+              {
+                start_s: 11,
+                edited: { start_s: 3, end_s: 5 },
+                runs: [
+                  { text: "<b>ここは要らない</b>", cut: undefined },
+                  { text: "えー", cut: "auto" },
+                ],
+                handCuts: [],
+              },
+              { start_s: 6, edited: undefined, runs: [{ text: "ここは切った", cut: "hand" }], handCuts: [0] },
+            ],
+            handCuts: [{ start_s: 6, end_s: 7 }],
+            telops: [{ start_s: 1, text: "既存のテロップ" }],
+            editsPath,
+          }),
         // Keep 2-4 s and 10-20 s at 25 fps.
         map: {
           frameRate: { numerator: 25, denominator: 1 },
@@ -53,16 +65,25 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         const pageErrors: string[] = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
         await page.goto(`http://127.0.0.1:${String(port)}/`);
-        await expect(page.locator(".segment .text").nth(1).textContent()).resolves.toBe("<b>ここは要らない</b>");
+        const rows = page.locator(".segment");
+        await expect(rows.nth(1).locator(".text").textContent()).resolves.toBe("<b>ここは要らない</b>えー");
+        await expect(rows.nth(1).locator(".run.cut-auto").textContent()).resolves.toBe("えー");
+        await expect(rows.nth(2).locator(".run.cut-hand").textContent()).resolves.toBe("ここは切った");
+        await expect(rows.nth(2).getAttribute("class")).resolves.toContain("gone");
+        await expect(rows.nth(2).locator("button", { hasText: "✂" }).count()).resolves.toBe(0);
         await expect(page.locator(".existing li").textContent()).resolves.toContain("既存のテロップ");
-        await page.locator(".segment button").nth(1).click();
-        await expect(page.locator(".segment").nth(1).getAttribute("class")).resolves.toContain("cut");
+        await rows.nth(1).locator("button", { hasText: "✂" }).click();
+        await expect(rows.nth(1).getAttribute("class")).resolves.toContain("cut");
+        await rows.nth(2).locator("button", { hasText: "戻す" }).click();
+        await expect(rows.nth(2).getAttribute("class")).resolves.toContain("undone");
+        await expect(rows.nth(2).locator("button", { hasText: "戻す" }).count()).resolves.toBe(0);
         await page.fill("#telop-text", "本題");
         await page.click("#add-telop");
-        await expect(page.locator(".pending li").count()).resolves.toBe(2);
+        await expect(page.locator(".pending li").count()).resolves.toBe(3);
+        await expect(page.locator(".pending li").nth(2).textContent()).resolves.toContain("カットを戻す録画 0:06.00 – 0:07.00");
         await page.click("#save", { clickCount: 2 });
         await page.waitForSelector("#status:not(:empty)");
-        await expect(page.locator("#status").textContent()).resolves.toContain("1 cuts, 1 telops saved");
+        await expect(page.locator("#status").textContent()).resolves.toContain("1 cuts, 1 telops, 1 cuts removed saved");
         await expect(page.locator(".pending li").count()).resolves.toBe(0);
         expect(pageErrors).toEqual([]);
       } finally {

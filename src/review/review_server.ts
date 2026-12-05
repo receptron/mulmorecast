@@ -3,14 +3,15 @@ import { readFile, stat } from "node:fs/promises";
 import { writeFileAtomic } from "../atomic_write.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { appendToEditsJson } from "./append_edits.js";
+import { appendToEditsJson, removeCutsFromEditsJson } from "./append_edits.js";
 import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
 import { buildReviewPage, type ReviewData } from "./review_page.js";
 import { parseReviewRequest } from "./review_request.js";
 
 export interface ReviewSession {
-  data: ReviewData;
+  // Read on every page load, so the page shows the edits file as it is now.
+  loadData: () => Promise<ReviewData>;
   map: EditMap;
   editedVideoPath: string;
   editsPath: string;
@@ -86,9 +87,10 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   const body = await readBody(request);
   const additions = failingWith(HTTP_BAD_REQUEST, () => parseReviewRequest(body, session.map));
   const existing = await readExisting(session.editsPath);
-  const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(existing, additions, REVIEW_NOTE));
+  const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(removeCutsFromEditsJson(existing, additions.removals), additions, REVIEW_NOTE));
   await writeFileAtomic(session.editsPath, merged);
-  const counts = `${String(additions.cuts.length)} cuts, ${String(additions.telops.length)} telops`;
+  const removed = additions.removals.length === 0 ? "" : `, ${String(additions.removals.length)} cuts removed`;
+  const counts = `${String(additions.cuts.length)} cuts, ${String(additions.telops.length)} telops${removed}`;
   sendJson(response, HTTP_OK, { message: `${counts} saved to ${session.editsPath}. ${session.nextSteps}` });
 };
 
@@ -141,7 +143,7 @@ const route = async (session: ReviewSession, queue: SaveQueue, request: Incoming
   const path = new URL(request.url ?? "/", "http://localhost").pathname;
   if ((request.method === "GET" || request.method === "HEAD") && path === "/") {
     response.writeHead(HTTP_OK, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    response.end(request.method === "HEAD" ? undefined : buildReviewPage(session.data));
+    response.end(request.method === "HEAD" ? undefined : buildReviewPage(await session.loadData()));
     return;
   }
   if ((request.method === "GET" || request.method === "HEAD") && path === "/video") {

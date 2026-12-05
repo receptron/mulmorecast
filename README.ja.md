@@ -52,7 +52,7 @@ node lib/cli.js blog output/talk.edited.mp4         # output/talk.edited.blog.md
 
 `transcribe` と `video` は元の収録に対して実行し、ほかのコマンドには**編集後の**動画を渡してください。そうすると時刻が編集後の動画と合います。
 
-編集を手で直すときは、確認ページを開いて、見ながらカットとテロップを指定し、もう一度書き出します。
+編集を手で直すときは、確認ページを開いて、見ながらカットとテロップを指定し（手で切ったものを戻すこともできます）、もう一度書き出します。
 
 ```bash
 node lib/cli.js review talk.mp4                     # http://127.0.0.1:4321/ 保存先は output/talk.edits.json
@@ -108,7 +108,7 @@ node lib/cli.js video <input-video> [output-dir] [--margin-db <dB>] [--min-cut <
 node lib/cli.js review <input-video> [output-dir] [--port <port>]
 ```
 
-`video` と同じ入力を渡します。このマシンからだけ開けるページ（既定のポートは 4321）で、編集後の動画を文字起こしと並べて再生します。✂ でその行を切る、ある位置から別の位置までを切る、再生位置にテロップを足す、ができます。保存すると `<name>.edits.json` に追記されます。反映するには `video` と `captions` をもう一度実行します。
+`video` と同じ入力を渡します。このマシンからだけ開けるページ（既定のポートは 4321）で、編集後の動画を、収録の文字起こし全体と並べて再生します。編集で消える部分は取り消し線で示し、手で切ったものは赤、自動で切ったものは灰色です。✂ でその行を切る、ある位置から別の位置までを切る、再生位置にテロップを足す、「戻す」で手で切ったものを元に戻す、ができます。保存すると `<name>.edits.json` に書き込みます。反映するには `video` と `captions` をもう一度実行します。
 
 ### captions
 

@@ -6,7 +6,7 @@ All settings are JSON files. Every field is optional unless marked otherwise; a 
 
 ## Hand edits: `<name>.edits.json`
 
-Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the recording's name. Written by you, or appended to by `review`.
+Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the recording's name. Written by you, or by `review` (which appends, and removes a hand cut you undo there).
 
 ```json
 {
@@ -27,7 +27,7 @@ Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the rec
 - **Times are on the original recording's clock**, so they stay put when the automatic cuts change. A time is `m:ss`, `h:mm:ss` (either with a `.fraction`) or a number of seconds.
 - Both lists are optional. Any other key, at the top level or in an entry, is an error.
 - A telop whose moment was cut is reported and left out.
-- `review` appends new entries after the existing ones with `"note": "review"`, keeping what was there as written.
+- `review` appends new entries after the existing ones with `"note": "review"`, keeping what was there as written; a cut undone with 戻す on the page is removed.
 
 After editing, run `video` and then `captions` again.
 
