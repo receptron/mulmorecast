@@ -1,7 +1,10 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { chromium } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
+import { DEFAULT_CAPTION_REPLY_LIMITS } from "../src/captions/caption_prompt.js";
+import { percentSafeArea } from "../src/captions/safe_area.js";
 import { renderPagesInBrowser } from "../src/captions/render_pages.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildBlankPage, buildTelopPage } from "../src/captions/telop_html.js";
@@ -23,6 +26,55 @@ const pngHeader = (imagePath: string) => {
   const bytes = readFileSync(imagePath);
   return { width: bytes.readUInt32BE(PNG_WIDTH_OFFSET), height: bytes.readUInt32BE(PNG_HEIGHT_OFFSET), colourType: bytes.readUInt8(PNG_COLOUR_TYPE_OFFSET) };
 };
+
+interface Edges {
+  left: number;
+  right: number;
+  top: number;
+}
+
+// Left, right and top edge of the banner and of its corner label, as drawn (slant included), in page pixels.
+const drawnEdges = async (page: string, size: { width: number; height: number }): Promise<Edges[]> => {
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage({ viewport: size });
+    await tab.setContent(page);
+    return await tab.evaluate(() =>
+      [".band", ".label"].map((selector) => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        return { left: box?.left ?? Number.NaN, right: box?.right ?? Number.NaN, top: box?.top ?? Number.NaN };
+      }),
+    );
+  } finally {
+    await browser.close();
+  }
+};
+
+describe.skipIf(!browserReady)("HTML telop inside the safe area (needs Playwright's browser)", () => {
+  const longest = "見出しの長さを確かめるための十八文字の見出し".slice(0, DEFAULT_CAPTION_REPLY_LIMITS.maxTelopChars);
+  const style = { ...DEFAULT_CAPTION_STYLE, htmlTelop: { ...DEFAULT_CAPTION_STYLE.htmlTelop, label: "POINT" } };
+
+  it.each([
+    [{ width: 1920, height: 1080 }, DEFAULT_CAPTION_STYLE.telop.margin],
+    [{ width: 1280, height: 720 }, DEFAULT_CAPTION_STYLE.telop.margin],
+    [{ width: 1920, height: 1080 }, 0],
+  ])(
+    "keeps the longest telop the model writes, with its label, inside the safe area at %j with telop.margin %d",
+    async (size, margin) => {
+      const area = percentSafeArea(1920, 1080, style.safeArea_pct);
+      const scale = size.width / 1920;
+      const page = buildTelopPage(longest, { ...style, telop: { ...style.telop, margin } }, size);
+      const edges = await drawnEdges(page, size);
+      expect(edges).toHaveLength(2);
+      edges.forEach((edge) => {
+        expect(edge.left).toBeGreaterThanOrEqual(area.side * scale);
+        expect(edge.right).toBeLessThanOrEqual(size.width - area.side * scale);
+        expect(edge.top).toBeGreaterThanOrEqual(area.vertical * scale);
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+});
 
 describe.skipIf(!browserReady)("renderPagesInBrowser (needs Playwright's browser)", () => {
   it.each([[{ width: 1920, height: 1080 }], [{ width: 1280, height: 720 }], [{ width: 1080, height: 1920 }]])(

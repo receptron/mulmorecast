@@ -27,7 +27,9 @@ Caption example (pixels of a 1920x1080 frame, scaled to the video):
 }
 ```
 
-`shorts` only changes shorts: the opening hook line (`hook`, `hookDuration_s`) and the emphasised keywords in the captions (`emphasisColor`, `emphasisScale_pct`).
+`shorts` only changes shorts: the opening hook line (`hook`, `hookDuration_s`), the emphasised keywords in the captions (`emphasisColor`, `emphasisScale_pct`), and the left and right margin that keeps text clear of the players' buttons on the right (`sideMargin`, default 140 px of the 1080-wide frame).
+
+`safeArea_pct` (default 5) keeps text in the 16:9 video that far in from each edge; a full caption line is sized to fit inside it at the default size, so a larger `size` (or a long hand telop) can reach past it. In shorts, a caption line holding emphasised words is broken shorter so it still fits.
 
 The topic label at the top left takes `topic` (a text style like `telop`); `"showTopics": false` leaves the labels out.
 

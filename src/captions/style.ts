@@ -1,4 +1,6 @@
 import { isRecord } from "../is_record.js";
+import { SHORT_WIDTH } from "../shorts/short_frame.js";
+import { SAFE_AREA_PCT_LIMIT } from "./safe_area.js";
 import type { Speaker } from "./speaker.js";
 
 export interface TextStyle {
@@ -34,6 +36,8 @@ export interface ShortsStyle {
   hookDuration_s: number;
   emphasisColor: string;
   emphasisScale_pct: number;
+  // Left and right margin of all text in a short, in pixels of the 1080-wide frame: clear of the buttons players draw on the right.
+  sideMargin: number;
 }
 
 export interface CaptionStyle {
@@ -50,12 +54,14 @@ export interface CaptionStyle {
   topic: TextStyle;
   // false leaves the labels out and skips asking the model for them.
   showTopics: boolean;
+  // How far in from each edge of the 16:9 frame all text stays, in percent of the frame.
+  safeArea_pct: number;
 }
 
-// At caption.size 160 a full caption line (16 Japanese characters) spans about nine tenths of the 1920-wide frame,
+// At caption.size 148 a full caption line (16 Japanese characters) just fits inside the 5% safe area of the 1920-wide frame,
 // so captions stay readable on a phone.
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
-  caption: { font: "Hiragino Sans", size: 160, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50 },
+  caption: { font: "Hiragino Sans", size: 148, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50 },
   speakerColors: { host: "#8FD8FF", other: "#B9F5A0" },
   telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 200 },
   telopDuration_s: 4,
@@ -66,9 +72,11 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
     hookDuration_s: 2.5,
     emphasisColor: "#FFE600",
     emphasisScale_pct: 120,
+    sideMargin: 140,
   },
   topic: { font: "Hiragino Sans", size: 144, color: "#FFFFFF", outlineColor: "#000000", outline: 7, bold: true, margin: 36 },
   showTopics: true,
+  safeArea_pct: 5,
 };
 
 const HEX_COLOR = /^#[\dA-Fa-f]{6}$/u;
@@ -108,6 +116,14 @@ export const readNumber = (value: unknown, fallback: number, name: string): numb
     throw new Error(`style: ${name} must be a number of 0 or more`);
   }
   return value;
+};
+
+const readBelow = (value: unknown, fallback: number, name: string, limit: number): number => {
+  const number = readNumber(value, fallback, name);
+  if (number >= limit) {
+    throw new Error(`style: ${name} must be below ${String(limit)}, got ${String(number)}`);
+  }
+  return number;
 };
 
 const readBoolean = (value: unknown, fallback: boolean, name: string): boolean => {
@@ -211,7 +227,7 @@ const readHtmlTelopStyle = (value: unknown, fallback: HtmlTelopStyle): HtmlTelop
   };
 };
 
-const SHORTS_KEYS: readonly string[] = ["hook", "hookDuration_s", "emphasisColor", "emphasisScale_pct"];
+const SHORTS_KEYS: readonly string[] = ["hook", "hookDuration_s", "emphasisColor", "emphasisScale_pct", "sideMargin"];
 
 const readShortsStyle = (value: unknown, fallback: ShortsStyle): ShortsStyle => {
   if (value === undefined) {
@@ -229,6 +245,7 @@ const readShortsStyle = (value: unknown, fallback: ShortsStyle): ShortsStyle => 
     hookDuration_s: readNumber(value["hookDuration_s"], fallback.hookDuration_s, "shorts.hookDuration_s"),
     emphasisColor: readColor(value["emphasisColor"], fallback.emphasisColor, "shorts.emphasisColor"),
     emphasisScale_pct: readNumber(value["emphasisScale_pct"], fallback.emphasisScale_pct, "shorts.emphasisScale_pct"),
+    sideMargin: readBelow(value["sideMargin"], fallback.sideMargin, "shorts.sideMargin", SHORT_WIDTH / 2),
   };
 };
 
@@ -248,5 +265,6 @@ export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
     shorts: readShortsStyle(json["shorts"], DEFAULT_CAPTION_STYLE.shorts),
     topic: readTextStyle(json["topic"], DEFAULT_CAPTION_STYLE.topic, "topic"),
     showTopics: readBoolean(json["showTopics"], DEFAULT_CAPTION_STYLE.showTopics, "showTopics"),
+    safeArea_pct: readBelow(json["safeArea_pct"], DEFAULT_CAPTION_STYLE.safeArea_pct, "safeArea_pct", SAFE_AREA_PCT_LIMIT),
   };
 };

@@ -2,15 +2,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ASS_SIDE_MARGIN } from "../src/captions/ass.js";
 import { DEFAULT_CAPTION_REPLY_LIMITS } from "../src/captions/caption_prompt.js";
 import { CAPTION_RULES, DEFAULT_CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
-import { buildAss, CAPTION_WIDTH } from "../src/captions/subtitle_files.js";
+import { roomBetweenSides, type SafeArea } from "../src/captions/safe_area.js";
+import { buildAss, CAPTION_WIDTH, wideSafeArea } from "../src/captions/subtitle_files.js";
 import { DEFAULT_TOPIC_LIMITS, TOPIC_LABEL_OVERRUN } from "../src/captions/topic_labels.js";
 import { runCommand } from "../src/run_command.js";
-import { buildShortAss, DEFAULT_SHORT_LAYOUT, SHORT_HEIGHT, SHORT_WIDTH } from "../src/shorts/short_subtitles.js";
+import { SHORT_HEIGHT, SHORT_WIDTH } from "../src/shorts/short_frame.js";
+import { DEFAULT_SHORT_LIMITS } from "../src/shorts/shorts_prompt.js";
+import { buildShortAss, DEFAULT_SHORT_LAYOUT } from "../src/shorts/short_subtitles.js";
 import { libassReady } from "./ffmpeg_ready.js";
 
 const CAPTION_HEIGHT = 1080;
@@ -65,16 +67,24 @@ const inkBox = async (ass: string, width: number, height: number, at_s = 0): Pro
   return { left: columns.at(0) ?? 0, right: columns.at(-1) ?? -1, top: rows.at(0) ?? 0, bottom: rows.at(-1) ?? -1 };
 };
 
-// The width, in pixels, of everything drawn on one black frame through the ASS file.
-const inkWidth = async (ass: string, width: number, height: number): Promise<number> => {
-  const box = await inkBox(ass, width, height);
-  return box.right - box.left + 1;
-};
-
 const overlaps = (first: InkBox, second: InkBox): boolean =>
   first.left <= second.right && second.left <= first.right && first.top <= second.bottom && second.top <= first.bottom;
 
-const room = (frameWidth: number): number => frameWidth - 2 * ASS_SIDE_MARGIN;
+const WIDE_AREA = wideSafeArea(DEFAULT_CAPTION_STYLE);
+// Shorts keep only their sides clear; their top and bottom margins are the layout's.
+const SHORT_AREA: SafeArea = { side: DEFAULT_CAPTION_STYLE.shorts.sideMargin, vertical: 0 };
+
+const expectInside = (box: InkBox, width: number, height: number, area: SafeArea): void => {
+  expect(box.right).toBeGreaterThan(box.left);
+  expect(box.left).toBeGreaterThanOrEqual(area.side);
+  expect(box.right).toBeLessThan(width - area.side);
+  expect(box.top).toBeGreaterThanOrEqual(area.vertical);
+  expect(box.bottom).toBeLessThan(height - area.vertical);
+};
+
+const expectFills = (box: InkBox, width: number, area: SafeArea): void => {
+  expect(box.right - box.left + 1).toBeGreaterThanOrEqual(MIN_FILL * roomBetweenSides(width, area.side));
+};
 const fullJapaneseLine = (length: number): string => Array.from("日本のソフトウェア市場は小さかったんです".repeat(2)).slice(0, length).join("");
 
 // Hiragino Sans is the default font; elsewhere libass substitutes one with other widths, so only macOS measures it.
@@ -84,9 +94,9 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
     async () => {
       const text = fullJapaneseLine(DEFAULT_CUE_OPTIONS.maxLineChars);
       const ass = buildAss({ cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES);
-      const width = await inkWidth(ass, CAPTION_WIDTH, CAPTION_HEIGHT);
-      expect(width).toBeLessThanOrEqual(room(CAPTION_WIDTH));
-      expect(width).toBeGreaterThanOrEqual(MIN_FILL * room(CAPTION_WIDTH));
+      const box = await inkBox(ass, CAPTION_WIDTH, CAPTION_HEIGHT);
+      expectInside(box, CAPTION_WIDTH, CAPTION_HEIGHT, WIDE_AREA);
+      expectFills(box, CAPTION_WIDTH, WIDE_AREA);
     },
     RENDER_TIMEOUT_MS,
   );
@@ -96,9 +106,9 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
     async () => {
       const text = fullJapaneseLine(CAPTION_RULES.compact.maxLineChars);
       const ass = buildAss({ cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, CAPTION_RULES.compact);
-      const width = await inkWidth(ass, CAPTION_WIDTH, CAPTION_HEIGHT);
-      expect(width).toBeLessThanOrEqual(room(CAPTION_WIDTH));
-      expect(width).toBeGreaterThanOrEqual(MIN_FILL * room(CAPTION_WIDTH));
+      const box = await inkBox(ass, CAPTION_WIDTH, CAPTION_HEIGHT);
+      expectInside(box, CAPTION_WIDTH, CAPTION_HEIGHT, WIDE_AREA);
+      expectFills(box, CAPTION_WIDTH, WIDE_AREA);
     },
     RENDER_TIMEOUT_MS,
   );
@@ -111,7 +121,7 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
         DEFAULT_CAPTION_STYLE,
         DEFAULT_CAPTION_RULES,
       );
-      expect(await inkWidth(ass, CAPTION_WIDTH, CAPTION_HEIGHT)).toBeLessThanOrEqual(room(CAPTION_WIDTH));
+      expectInside(await inkBox(ass, CAPTION_WIDTH, CAPTION_HEIGHT), CAPTION_WIDTH, CAPTION_HEIGHT, WIDE_AREA);
     },
     RENDER_TIMEOUT_MS,
   );
@@ -122,12 +132,37 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
       const clip = { start_s: 0, end_s: 1, title: "", reason: "", hook: "", keywords: [], topic: undefined };
       const text = fullJapaneseLine(DEFAULT_SHORT_LAYOUT.captionLineChars);
       const ass = buildShortAss(clip, { cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE);
-      const width = await inkWidth(ass, SHORT_WIDTH, SHORT_HEIGHT);
-      expect(width).toBeLessThanOrEqual(room(SHORT_WIDTH));
-      expect(width).toBeGreaterThanOrEqual(MIN_FILL * room(SHORT_WIDTH));
+      const box = await inkBox(ass, SHORT_WIDTH, SHORT_HEIGHT);
+      expectInside(box, SHORT_WIDTH, SHORT_HEIGHT, SHORT_AREA);
+      expectFills(box, SHORT_WIDTH, SHORT_AREA);
     },
     RENDER_TIMEOUT_MS,
   );
+  it(
+    "keeps a short caption line with emphasised keywords, drawn larger, inside the side margins",
+    async () => {
+      const text = fullJapaneseLine(2 * DEFAULT_SHORT_LAYOUT.captionLineChars);
+      const clip = { start_s: 0, end_s: 1, title: "", reason: "", hook: "", keywords: ["ソフトウェア", "小さかった"], topic: undefined };
+      const ass = buildShortAss(clip, { cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE);
+      expectInside(await inkBox(ass, SHORT_WIDTH, SHORT_HEIGHT), SHORT_WIDTH, SHORT_HEIGHT, SHORT_AREA);
+    },
+    RENDER_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["the longest title", { title: fullJapaneseLine(DEFAULT_SHORT_LIMITS.maxTitleChars) }, []],
+    ["the longest hook", { hook: fullJapaneseLine(DEFAULT_SHORT_LIMITS.maxHookChars) }, []],
+    ["the longest telop", {}, [{ start_s: 0, text: fullJapaneseLine(DEFAULT_CAPTION_REPLY_LIMITS.maxTelopChars) }]],
+  ])(
+    "keeps %s of a short inside the side margins",
+    async (_name, clipText, telops) => {
+      const clip = { start_s: 0, end_s: 1, title: "", reason: "", hook: "", keywords: [], topic: undefined, ...clipText };
+      const ass = buildShortAss(clip, { cues: [], telops, topics: [] }, DEFAULT_CAPTION_STYLE);
+      expectInside(await inkBox(ass, SHORT_WIDTH, SHORT_HEIGHT, LABEL_SHOWN_AT_S), SHORT_WIDTH, SHORT_HEIGHT, SHORT_AREA);
+    },
+    RENDER_TIMEOUT_MS,
+  );
+
   it(
     "keeps the longest telop clear of the longest topic label at the top",
     async () => {
@@ -142,8 +177,8 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
       // Past the label's fade-in, so it is drawn in full.
       const labelAss = buildAss({ cues: [{ start_s: 0, end_s: 2, text: "" }], telops: [], topics: [topic] }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES);
       const labelBox = await inkBox(labelAss, CAPTION_WIDTH, CAPTION_HEIGHT, LABEL_SHOWN_AT_S);
-      expect(labelBox.right).toBeGreaterThan(labelBox.left);
-      expect(labelBox.right).toBeLessThanOrEqual(CAPTION_WIDTH - ASS_SIDE_MARGIN);
+      expectInside(labelBox, CAPTION_WIDTH, CAPTION_HEIGHT, WIDE_AREA);
+      expectInside(telopBox, CAPTION_WIDTH, CAPTION_HEIGHT, WIDE_AREA);
       expect(overlaps(telopBox, labelBox)).toBe(false);
     },
     RENDER_TIMEOUT_MS,

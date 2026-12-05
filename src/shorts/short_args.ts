@@ -1,6 +1,6 @@
 import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn_args.js";
 import type { ShortClip } from "./clip_plan.js";
-import { SHORT_HEIGHT, SHORT_WIDTH } from "./short_subtitles.js";
+import { SHORT_HEIGHT, SHORT_WIDTH } from "./short_frame.js";
 import type { CropBox } from "./vertical_crop.js";
 
 // A cut through audio clicks unless it fades; this is too short to hear as a fade.
