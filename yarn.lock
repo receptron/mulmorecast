@@ -33,19 +33,19 @@
     hashery "^1.5.1"
     keyv "^5.6.0"
 
-"@chaffjs/lang-en@0.51.0":
-  version "0.51.0"
-  resolved "https://registry.yarnpkg.com/@chaffjs/lang-en/-/lang-en-0.51.0.tgz#c2622a7d23309840f4cff0af3df72bd41325f11f"
-  integrity sha512-nNp/3yDQUOA9hGd/gvnu4RwVSX8wFeDQUnSSupVmjrTthFTxTOriMzQGI7yr56eyzG8J9QNHyWIcNH8nSOotgQ==
+"@chaffjs/lang-en@0.52.0":
+  version "0.52.0"
+  resolved "https://registry.yarnpkg.com/@chaffjs/lang-en/-/lang-en-0.52.0.tgz#c4360c6ab32e4b41c3b808ac796bf32b1e4e0d7d"
+  integrity sha512-yGV389ofzqQo8rjAk01ol+XUL98awDadrEqgohP/Z3tvsyizxQ1s9J8y4v9xI73t2KED5kIcccRLh9V18rqYDw==
   dependencies:
     sentence-splitter "^5.0.1"
     wink-pos-tagger "^2.2.2"
     yaml "^2.9.0"
 
-"@chaffjs/lang-ja@0.53.0":
-  version "0.53.0"
-  resolved "https://registry.yarnpkg.com/@chaffjs/lang-ja/-/lang-ja-0.53.0.tgz#758298c8efd6bf42129fc44c46f8ac02194d8c00"
-  integrity sha512-CdyDzbBkGTO9EOlgvCxe19Xd5dcRhuME/RQZLkHnLtadFH3WkIWyKF1TLoMxGlfKLBlQU3ZMJMA6BbdMK8GNMA==
+"@chaffjs/lang-ja@0.54.0":
+  version "0.54.0"
+  resolved "https://registry.yarnpkg.com/@chaffjs/lang-ja/-/lang-ja-0.54.0.tgz#e0c5f91336245f2d95349360bc505fb679f07268"
+  integrity sha512-xO2cQ3jXU4WreMjqdLI8OtaN1DlSG5VGO9E9utO31wFxM8maTpprVYIe2TVLfGi6vNIj5T5Vintk1jwSSw8AhQ==
   dependencies:
     "@sglkc/kuromoji" "^1.1.0"
     sentence-splitter "^5.0.1"
@@ -973,14 +973,14 @@ call-bound@^1.0.2:
     call-bind-apply-helpers "^1.0.2"
     get-intrinsic "^1.3.0"
 
-chaffjs@^0.54.0:
-  version "0.54.0"
-  resolved "https://registry.yarnpkg.com/chaffjs/-/chaffjs-0.54.0.tgz#338c2464cae1ebbaab1b64ca55711641672fed62"
-  integrity sha512-KLAM2sS6RjQv5BO1+mu5jQzyFJ2gQ7FscxfNLBXXjrGDri032E2dDIwwlssrnJ3mu6gt7/E3JaHnvaj8lCn0cA==
+chaffjs@^0.55.0:
+  version "0.55.0"
+  resolved "https://registry.yarnpkg.com/chaffjs/-/chaffjs-0.55.0.tgz#8a5180ace70363a302c7598041100d3f8252ce7f"
+  integrity sha512-zhb6wXVxmJouQaLf6mAaBfKcSzK1zxN/P1ER7XG1ZWu9hGjnOkgyvgp2IvLLYRr4kHg9Qa+XYFHJQdpnLpbL+g==
   dependencies:
     "@anthropic-ai/sdk" "^0.125.0"
-    "@chaffjs/lang-en" "0.51.0"
-    "@chaffjs/lang-ja" "0.53.0"
+    "@chaffjs/lang-en" "0.52.0"
+    "@chaffjs/lang-ja" "0.54.0"
     character-entities "^2.0.2"
     ignore "^7.0.5"
     mdast-util-from-markdown "^2.0.3"
