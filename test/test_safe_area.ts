@@ -98,6 +98,8 @@ describe("16:9 captions inside the safe area", () => {
     expect(page).toContain(".wrap{position:absolute;top:54px;left:96px;right:96px;");
     expect(page).toContain("box-sizing:border-box;max-width:100%;");
     expect(buildTelopPage("text", DEFAULT_CAPTION_STYLE, { width: 1920, height: 1080 })).toContain(`top:${String(DEFAULT_CAPTION_STYLE.telop.margin)}px;`);
+    const labelled = { ...styleAtEdges, htmlTelop: { ...styleAtEdges.htmlTelop, label: "POINT" } };
+    expect(buildTelopPage("text", labelled, { width: 1920, height: 1080 })).toContain(".wrap{position:absolute;top:77px;");
   });
 });
 
