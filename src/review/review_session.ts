@@ -5,7 +5,10 @@ import { parseTelopsFile } from "../captions/hand_telops.js";
 import { buildOutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
 import { parseTranscriptJson } from "../transcript/transcript.js";
+import { parseHandEdits } from "../video/hand_edits.js";
 import { parseEditMap } from "./edit_map.js";
+import type { ReviewData } from "./review_page.js";
+import { buildRecordingLines } from "./recording_lines.js";
 import { createReviewServer, type ReviewSession } from "./review_server.js";
 
 const REVIEW_HOST = "127.0.0.1";
@@ -28,11 +31,15 @@ export const loadReviewSession = async (inputPath: string, outputDir: string): P
   if (map === undefined) {
     throw new Error(`no ${editedPaths.editMap}: ${runVideoFirst} (this version writes it)`);
   }
-  const transcript = await readIfPresent(editedPaths.transcript, parseTranscriptJson, "read");
-  const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
-  const segments = (transcript?.segments ?? []).map(({ start_s, end_s, text }) => ({ start_s, end_s, text }));
+  const loadData = async (): Promise<ReviewData> => {
+    const transcript = await readIfPresent(outputPaths.transcript, parseTranscriptJson, "read");
+    const handCuts = (await readIfPresent(outputPaths.edits, parseHandEdits))?.cuts ?? [];
+    const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
+    const lines = transcript === undefined ? [] : buildRecordingLines(transcript, map, handCuts);
+    return { title: path.basename(outputPaths.video), lines, handCuts, telops, editsPath: outputPaths.edits };
+  };
   return {
-    data: { title: path.basename(outputPaths.video), segments, telops, editsPath: outputPaths.edits },
+    loadData,
     map,
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,

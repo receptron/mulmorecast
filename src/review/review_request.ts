@@ -1,6 +1,6 @@
 import { isRecord } from "../is_record.js";
 import { toSourceSpan, toSourceTime } from "../transcript/remap.js";
-import type { ReviewAdditions } from "./append_edits.js";
+import type { CutRemoval, ReviewAdditions } from "./append_edits.js";
 import type { EditMap } from "./edit_map.js";
 
 const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -37,14 +37,30 @@ const toSourceTelop = (value: unknown, index: number, map: EditMap) => {
   return { at_s, text: value["text"].trim() };
 };
 
-// What the review page sends, on the edited video's clock, moved onto the recording's clock the edits file uses.
-export const parseReviewRequest = (jsonText: string, map: EditMap): ReviewAdditions => {
+const isIndex = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+// Already on the recording's clock: the page sends back the times it was given for the hand cut.
+const toRemoval = (value: unknown, index: number): CutRemoval => {
+  if (!isRecord(value) || !isIndex(value["index"]) || !isTime(value["start_s"]) || !isTime(value["end_s"])) {
+    throw new Error(`removeCuts[${String(index)}] must be {"index": n, "start_s": seconds, "end_s": seconds}`);
+  }
+  return { index: value["index"], start_s: value["start_s"], end_s: value["end_s"] };
+};
+
+export interface ReviewRequest extends ReviewAdditions {
+  removals: CutRemoval[];
+}
+
+// What the review page sends: new cuts and telops on the edited video's clock, moved onto the recording's clock the
+// edits file uses, and hand cuts to take out of it.
+export const parseReviewRequest = (jsonText: string, map: EditMap): ReviewRequest => {
   const json: unknown = JSON.parse(jsonText);
   if (!isRecord(json)) {
-    throw new Error('expected {"cuts": [...], "telops": [...]}');
+    throw new Error('expected {"cuts": [...], "telops": [...], "removeCuts": [...]}');
   }
   return {
     cuts: readList(json["cuts"], "cuts").map((cut, index) => toSourceCut(cut, index, map)),
     telops: readList(json["telops"], "telops").map((telop, index) => toSourceTelop(telop, index, map)),
+    removals: readList(json["removeCuts"], "removeCuts").map(toRemoval),
   };
 };

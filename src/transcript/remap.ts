@@ -104,3 +104,13 @@ export const remapTranscript = (transcript: Transcript, ranges: readonly FrameRa
   const pieces = toPieces(ranges, frameRate);
   return { ...transcript, segments: transcript.segments.map((segment) => remapSegment(segment, pieces)).filter((segment) => segment !== undefined) };
 };
+
+// A segment without words is decided as one word spanning it, the same as remapSegment does.
+export const segmentWords = (segment: TranscriptSegment): readonly TranscriptWord[] =>
+  segment.words.length > 0 ? segment.words : [{ start_s: segment.start_s, end_s: segment.end_s, text: segment.text, probability: 1 }];
+
+// Each word of a source segment on the edited video's clock, or undefined where it was cut, by remapTranscript's rule.
+export const remapSegmentWords = (segment: TranscriptSegment, ranges: readonly FrameRange[], frameRate: FrameRate): (TranscriptWord | undefined)[] => {
+  const pieces = toPieces(ranges, frameRate);
+  return segmentWords(segment).map((word) => remapWord(word, pieces));
+};
