@@ -344,11 +344,15 @@ describe("review server rendering", () => {
     expect((await postEdits(port, { telops: [{ at_s: 1, text: "x" }] })).status).toBe(200);
   });
 
-  it("refuses a render from another origin, without JSON, or where the page cannot render", async () => {
+  it("refuses a render from another origin, without a JSON object, or where the page cannot render", async () => {
     const { session } = heldSession("render-guard");
     const port = await start(session);
     expect((await postRender(port, { origin: "http://evil.example" })).status).toBe(403);
     expect((await send(port, "POST", "/render", { origin: `http://127.0.0.1:${String(port)}` }, "{}")).status).toBe(400);
+    const jsonHeaders = { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}` };
+    expect((await send(port, "POST", "/render", jsonHeaders, "")).status).toBe(400);
+    expect((await send(port, "POST", "/render", jsonHeaders, "not json")).status).toBe(400);
+    expect((await send(port, "POST", "/render", jsonHeaders, "[]")).status).toBe(400);
     expect(session.render?.status().state).toBe("idle");
     const plainPort = await start(newSession("no-render"));
     const reply = await postRender(plainPort);

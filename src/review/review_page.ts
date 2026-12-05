@@ -219,8 +219,10 @@ const pollRender = async () => {
       setTimeout(pollRender, RENDER_POLL_MS);
       return;
     }
-    if (sawRendering && state.state === "done") {
-      sessionStorage.setItem("review-status", "書き出しが終わりました。新しい動画と一覧を読み込みました。");
+    // A failed render may still have replaced the video and its map, so the page reloads after either end.
+    if (sawRendering) {
+      const message = state.state === "done" ? "書き出しが終わりました。新しい動画と一覧を読み込みました。" : "書き出せませんでした。今の動画と一覧を読み込み直しました。";
+      sessionStorage.setItem("review-status", message);
       location.reload();
     }
   } catch (error) {
@@ -236,15 +238,19 @@ document.getElementById("render").onclick = async () => {
   if (!confirm("edits.json のとおりに動画と字幕を書き出します。長い動画では数十分かかります。始めますか？")) {
     return;
   }
-  const response = await fetch("/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-  const result = await response.json();
-  if (!response.ok) {
-    status(result.error || "書き出しを始められませんでした", true);
-    return;
+  try {
+    const response = await fetch("/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const result = await response.json();
+    if (!response.ok) {
+      status(result.error || "書き出しを始められませんでした", true);
+      return;
+    }
+    sawRendering = true;
+    showRender(result);
+    setTimeout(pollRender, RENDER_POLL_MS);
+  } catch (error) {
+    status("書き出しを始められませんでした: " + error, true);
   }
-  sawRendering = true;
-  showRender(result);
-  setTimeout(pollRender, RENDER_POLL_MS);
 };
 
 const saved = sessionStorage.getItem("review-status");

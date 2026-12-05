@@ -7,7 +7,7 @@ import { appendToEditsJson, removeCutsFromEditsJson } from "./append_edits.js";
 import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
 import { buildReviewPage, type ReviewData } from "./review_page.js";
-import { parseReviewRequest } from "./review_request.js";
+import { parseRenderRequest, parseReviewRequest } from "./review_request.js";
 import type { RenderJob } from "./render_job.js";
 import { IDLE_STATUS } from "./render_status.js";
 
@@ -111,7 +111,10 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
 
 const startRender = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   requireJson(request);
-  await readBody(request);
+  const body = await readBody(request);
+  failingWith(HTTP_BAD_REQUEST, () => {
+    parseRenderRequest(body);
+  });
   if (session.render === undefined) {
     throw new RequestError(HTTP_NOT_FOUND, "this page cannot render");
   }

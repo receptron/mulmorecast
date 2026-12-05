@@ -33,10 +33,16 @@ export const startStep = (status: RenderStatus, step: RenderStep, isFirst: boole
   error: undefined,
 });
 
-// Output arrives in chunks that need not end at a line; blank lines say nothing, so they are dropped.
-export const appendOutput = (status: RenderStatus, text: string): RenderStatus => {
-  const lines = text.split(/\r?\n|\r/u).filter((line) => line.trim() !== "");
-  return lines.length === 0 ? status : { ...status, log: [...status.log, ...lines].slice(-MAX_LOG_LINES) };
+// Complete lines from output that arrives in chunks: the text after the last line break waits for the next chunk.
+export const takeLines = (carried: string, chunk: string): { lines: string[]; rest: string } => {
+  const parts = (carried + chunk).split(/\r?\n|\r/u);
+  return { lines: parts.slice(0, -1), rest: parts.at(-1) ?? "" };
+};
+
+// Blank lines say nothing, so they are dropped.
+export const appendOutput = (status: RenderStatus, lines: readonly string[]): RenderStatus => {
+  const shown = lines.filter((line) => line.trim() !== "");
+  return shown.length === 0 ? status : { ...status, log: [...status.log, ...shown].slice(-MAX_LOG_LINES) };
 };
 
 export const finish = (status: RenderStatus): RenderStatus => ({ ...status, state: "done", step: undefined });

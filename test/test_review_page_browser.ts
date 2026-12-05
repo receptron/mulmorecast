@@ -2,11 +2,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ReviewSession } from "../src/review/review_server.js";
 import { listenForReview } from "../src/review/review_session.js";
-import { createRenderJob } from "../src/review/render_job.js";
+import { createRenderJob, type RenderJob } from "../src/review/render_job.js";
 import { browserReady } from "./browser_ready.js";
 
 const BROWSER_TIMEOUT_MS = 60_000;
@@ -121,9 +121,6 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
   it(
     "renders from the page after asking, shows the step and its log, refuses with unsaved changes, and reloads when done",
     async () => {
-      const editedVideoPath = path.join(workDir, "render.edited.mp4");
-      writeFileSync(editedVideoPath, "not a real video");
-      const editsPath = path.join(workDir, "render.edits.json");
       const gate = { open: (): void => undefined };
       const held = new Promise<void>((resolve) => {
         gate.open = resolve;
@@ -136,35 +133,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         },
         () => Promise.resolve(),
       );
-      const session: ReviewSession = {
-        loadData: () =>
-          Promise.resolve({
-            title: "render.edited.mp4",
-            lines: [{ start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] }],
-            handCuts: [],
-            telops: [],
-            editsPath,
-          }),
-        map: { frameRate: { numerator: 25, denominator: 1 }, frameRanges: [{ first: 50, last: 99 }] },
-        render: job,
-        editedVideoPath,
-        editsPath,
-        nextSteps: "Run video.",
-      };
-      const server: Server = await listenForReview(session, 0);
-      const address = server.address();
-      const port = address === null || typeof address === "string" ? 0 : address.port;
-      const browser = await chromium.launch();
-      try {
-        const page = await browser.newPage();
-        const pageErrors: string[] = [];
-        const dialogs: string[] = [];
-        page.on("pageerror", (error) => pageErrors.push(error.message));
-        page.on("dialog", (dialog) => {
-          dialogs.push(dialog.message());
-          void dialog.accept();
-        });
-        await page.goto(`http://127.0.0.1:${String(port)}/`);
+      await withRenderPage("render", job, async (page, dialogs) => {
         await page.locator(".segment button", { hasText: "✂" }).click();
         await page.click("#render");
         await expect(page.locator("#status").textContent()).resolves.toContain("先に「edits.json に保存」");
@@ -178,12 +147,80 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");
         await expect(page.locator("#render").isDisabled()).resolves.toBe(false);
-        expect(pageErrors).toEqual([]);
-      } finally {
-        await browser.close();
-        await new Promise((resolve) => server.close(resolve));
-      }
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "says so when the render request cannot be sent, and reloads after a failed render to show what is on disk",
+    async () => {
+      const gate = { fail: (): void => undefined };
+      const held = new Promise<void>((_resolve, reject) => {
+        gate.fail = () => {
+          reject(new Error("video failed (exit code 1); see the log above"));
+        };
+      });
+      const job = createRenderJob(
+        [{ name: "video", args: ["video", "talk.mp4", "out"] }],
+        () => held,
+        () => Promise.resolve(),
+      );
+      await withRenderPage("render-fail", job, async (page) => {
+        await page.route("**/render", async (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+        await page.click("#render");
+        await page.waitForSelector("#status:has-text('書き出しを始められませんでした')");
+        expect(job.status().state).toBe("idle");
+        await page.unroute("**/render");
+        await page.click("#render");
+        await page.waitForSelector("#render-status:has-text('書き出し中: video')");
+        gate.fail();
+        await page.waitForSelector("#status:has-text('書き出せませんでした。今の動画と一覧を読み込み直しました')");
+        await expect(page.locator("#render-status").textContent()).resolves.toContain("video failed (exit code 1)");
+      });
     },
     BROWSER_TIMEOUT_MS,
   );
 });
+
+// Opens a review page whose render button runs the given job, accepting every dialog; fails on any page error.
+const withRenderPage = async (name: string, job: RenderJob, use: (page: Page, dialogs: string[]) => Promise<void>): Promise<void> => {
+  const editedVideoPath = path.join(workDir, `${name}.edited.mp4`);
+  writeFileSync(editedVideoPath, "not a real video");
+  const editsPath = path.join(workDir, `${name}.edits.json`);
+  const session: ReviewSession = {
+    loadData: () =>
+      Promise.resolve({
+        title: `${name}.edited.mp4`,
+        lines: [{ start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] }],
+        handCuts: [],
+        telops: [],
+        editsPath,
+      }),
+    map: { frameRate: { numerator: 25, denominator: 1 }, frameRanges: [{ first: 50, last: 99 }] },
+    render: job,
+    editedVideoPath,
+    editsPath,
+    nextSteps: "Run video.",
+  };
+  const server: Server = await listenForReview(session, 0);
+  const address = server.address();
+  const port = address === null || typeof address === "string" ? 0 : address.port;
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    const dialogs: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.accept();
+    });
+    await page.goto(`http://127.0.0.1:${String(port)}/`);
+    await use(page, dialogs);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+};

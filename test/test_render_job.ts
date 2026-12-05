@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createRenderJob, type StepRunner } from "../src/review/render_job.js";
-import { appendOutput, fail, finish, IDLE_STATUS, MAX_LOG_LINES, renderSteps, startStep } from "../src/review/render_status.js";
+import { appendOutput, fail, finish, IDLE_STATUS, MAX_LOG_LINES, renderSteps, startStep, takeLines } from "../src/review/render_status.js";
 import { spawnCliStep } from "../src/review/spawn_step.js";
 
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-render-test-"));
@@ -32,18 +32,25 @@ describe("render status", () => {
   });
 
   it("keeps the log across steps, the command line first, up to the last lines", () => {
-    const afterVideo = appendOutput(startStep(IDLE_STATUS, { name: "video", args: ["video"] }, true), "a\nb\n");
+    const afterVideo = appendOutput(startStep(IDLE_STATUS, { name: "video", args: ["video"] }, true), ["a", "b"]);
     expect(startStep(afterVideo, { name: "captions", args: ["captions"] }, false).log).toEqual(["$ video", "a", "b", "$ captions"]);
-    const many = Array.from({ length: MAX_LOG_LINES + 5 }, (_unused, index) => `line ${String(index)}`).join("\n");
+    const many = Array.from({ length: MAX_LOG_LINES + 5 }, (_unused, index) => `line ${String(index)}`);
     const capped = appendOutput(afterVideo, many).log;
     expect(capped).toHaveLength(MAX_LOG_LINES);
     expect(capped.at(-1)).toBe(`line ${String(MAX_LOG_LINES + 4)}`);
   });
 
-  it("splits output at any line ending and drops blank lines", () => {
-    const status = appendOutput(IDLE_STATUS, "one\r\ntwo\rthree\n\n   \nfour");
-    expect(status.log).toEqual(["one", "two", "three", "four"]);
-    expect(appendOutput(status, "\n \n")).toBe(status);
+  it("splits output at any line ending and keeps the unfinished line for the next chunk", () => {
+    expect(takeLines("", "one\r\ntwo\rthree\n\nfo")).toEqual({ lines: ["one", "two", "three", ""], rest: "fo" });
+    expect(takeLines("speech le", "vel -17\nnext")).toEqual({ lines: ["speech level -17"], rest: "next" });
+    expect(takeLines("half", "")).toEqual({ lines: [], rest: "half" });
+    expect(takeLines("", "")).toEqual({ lines: [], rest: "" });
+  });
+
+  it("drops blank lines", () => {
+    const status = appendOutput(IDLE_STATUS, ["one", "", "   ", "two"]);
+    expect(status.log).toEqual(["one", "two"]);
+    expect(appendOutput(status, ["", " "])).toBe(status);
   });
 
   it("ends done without a step, or failed with the message of what went wrong", () => {
@@ -113,21 +120,67 @@ describe("createRenderJob", () => {
     expect(job.status()).toMatchObject({ state: "done", step: undefined, error: undefined });
   });
 
-  it("stops at a failed step, without the steps after it or reading back, and can start again", async () => {
+  it("stops at a failed step, still reads back before it ends, and can start again", async () => {
     const calls: string[] = [];
     const gates = new Map([["video", deferred()]]);
+    const reread = deferred();
+    const job = createRenderJob(STEPS, scriptedRunner(calls, gates), async () => {
+      calls.push("reread");
+      await reread.promise;
+    });
+    job.start();
+    gates.get("video")?.reject(new Error("video failed (exit code 1)"));
+    await settle();
+    expect(calls).toEqual(["video", "reread"]);
+    expect(job.status()).toMatchObject({ state: "running" });
+    reread.resolve();
+    await settle();
+    expect(job.status()).toMatchObject({ state: "failed", step: "video", error: "video failed (exit code 1)" });
+    gates.set("video", deferred());
+    expect(job.start()).toBe(true);
+    expect(job.status()).toMatchObject({ state: "running", step: "video", error: undefined, log: ["$ video talk.mp4 out", "video started"] });
+  });
+
+  it("reads back the map the video step wrote when captions fails, and reports the captions error", async () => {
+    const calls: string[] = [];
+    const gates = new Map([["captions", deferred()]]);
     const job = createRenderJob(STEPS, scriptedRunner(calls, gates), async () => {
       calls.push("reread");
       await Promise.resolve();
     });
     job.start();
+    await settle();
+    gates.get("captions")?.reject(new Error("captions failed (exit code 1)"));
+    await settle();
+    expect(calls).toEqual(["video", "captions", "reread"]);
+    expect(job.status()).toMatchObject({ state: "failed", step: "captions", error: "captions failed (exit code 1)" });
+  });
+
+  it("keeps the step's error when reading back fails after it", async () => {
+    const gates = new Map([["video", deferred()]]);
+    const job = createRenderJob(STEPS, scriptedRunner([], gates), () => Promise.reject(new Error("no map")));
+    job.start();
     gates.get("video")?.reject(new Error("video failed (exit code 1)"));
     await settle();
-    expect(calls).toEqual(["video"]);
-    expect(job.status()).toMatchObject({ state: "failed", step: "video", error: "video failed (exit code 1)" });
-    gates.set("video", deferred());
-    expect(job.start()).toBe(true);
-    expect(job.status()).toMatchObject({ state: "running", step: "video", error: undefined, log: ["$ video talk.mp4 out", "video started"] });
+    await settle();
+    expect(job.status()).toMatchObject({ state: "failed", error: "video failed (exit code 1)" });
+  });
+
+  it("joins a line split across chunks and shows a last line without a line break, even when the step fails", async () => {
+    const run: StepRunner = async (args, onOutput) => {
+      onOutput("speech le");
+      onOutput("vel -17\nError: ");
+      onOutput("no audio");
+      await Promise.resolve();
+      if (args.at(0) === "video") {
+        throw new Error("video failed (exit code 1)");
+      }
+    };
+    const job = createRenderJob(STEPS, run, async () => Promise.resolve());
+    job.start();
+    await settle();
+    await settle();
+    expect(job.status()).toMatchObject({ state: "failed", log: ["$ video talk.mp4 out", "speech level -17", "Error: no audio"] });
   });
 
   it("fails when what the steps wrote cannot be read back", async () => {
