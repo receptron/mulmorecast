@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CAPTION_STYLE, parseCaptionStyle } from "../src/captions/style.js";
 import { DEFAULT_CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { buildAss, buildSrt } from "../src/captions/subtitle_files.js";
-import { assColorWithOpacity } from "../src/captions/ass.js";
+import { ALIGN_TOP_CENTRE, assColorWithOpacity, styleLine } from "../src/captions/ass.js";
+import { buildShortAss } from "../src/shorts/short_subtitles.js";
 
 const cues = [
   { start_s: 0, end_s: 1.2345, text: "今日は いい天気" },
@@ -46,9 +47,27 @@ describe("buildAss", () => {
   it("puts a translucent box behind text whose style asks for one, and keeps the outline", () => {
     const boxed = parseCaptionStyle(JSON.stringify({ caption: { boxColor: "#202020", boxOpacity: 0.75 } }));
     const withBox = buildAss({ cues, telops: [], topics: [] }, boxed, DEFAULT_CAPTION_RULES);
-    expect(withBox).toContain("Style: Caption,Hiragino Sans,148,&H00FFFFFF,&H00FFFFFF,&H00000000,&H40202020,-1,0,0,0,100,100,0,0,4,5,0,2,96,96,59,1");
+    expect(withBox).toContain("Style: Caption,Hiragino Sans,148,&H00FFFFFF,&H00FFFFFF,&H00000000,&H40202020,-1,0,0,0,100,100,0,0,4,5,0,2,101,101,59,1");
     expect(withBox).toContain("Style: Caption-host,Hiragino Sans,148,&H00FFD88F,&H00FFD88F,&H00000000,&H40202020,-1,0,0,0,100,100,0,0,4,5,");
     expect(withBox).toContain("Style: Telop,Hiragino Sans,92,&H0000E6FF,&H0000E6FF,&H001A1A1A,&H80000000,-1,0,0,0,100,100,0,0,1,7,");
+  });
+
+  it("measures every margin of a boxed style to the box's edge, in captions, shorts and with no outline", () => {
+    const hookBox = { ...DEFAULT_CAPTION_STYLE.shorts.hook, boxOpacity: 0.5 };
+    expect(styleLine("Hook", hookBox, ALIGN_TOP_CENTRE, 140)).toContain(",0,0,4,10,0,8,150,150,570,1");
+    expect(styleLine("Hook", DEFAULT_CAPTION_STYLE.shorts.hook, ALIGN_TOP_CENTRE, 140)).toContain(",0,0,1,10,0,8,140,140,560,1");
+    expect(styleLine("Bare", { ...hookBox, outline: 0 }, ALIGN_TOP_CENTRE, 140)).toContain(",0,0,4,0,0,8,140,140,560,1");
+    const boxedShorts = { ...DEFAULT_CAPTION_STYLE, shorts: { ...DEFAULT_CAPTION_STYLE.shorts, hook: hookBox } };
+    const clip = { start_s: 0, end_s: 5, title: "見出し", hook: "一言", keywords: [], reason: "", topic: undefined };
+    const hookLine = buildShortAss(clip, { cues: [], telops: [], topics: [] }, boxedShorts)
+      .split("\n")
+      .find((line) => line.startsWith("Style: Hook,"));
+    expect(hookLine).toMatch(/,0,0,4,10,0,8,150,150,570,1$/u);
+  });
+
+  it("rejects an unknown key in a text style, so a misspelt boxOpacity is reported", () => {
+    expect(() => parseCaptionStyle(JSON.stringify({ caption: { boxOpactiy: 0.75 } }))).toThrow(/caption.boxOpactiy is not one of font, size/);
+    expect(() => parseCaptionStyle(JSON.stringify({ shorts: { hook: { colour: "#FFFFFF" } } }))).toThrow(/shorts.hook.colour is not one of/);
   });
 
   it("reads boxColor and boxOpacity and rejects an opacity above 1 or a colour that is not #RRGGBB", () => {

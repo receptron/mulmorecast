@@ -35,6 +35,9 @@ const BORDER_OUTLINE = 1;
 // libass's BorderStyle 4: one box behind all lines of an event, in BackColour, keeping the outline (libass 0.17+).
 const BORDER_BOX = 4;
 
+// libass pads the box by the outline width beyond the text, so margins of a boxed style are measured to the box's edge.
+const boxReach = (style: TextStyle): number => (style.boxOpacity > 0 ? style.outline : 0);
+
 const backColour = (style: TextStyle): string => (style.boxOpacity > 0 ? assColorWithOpacity(style.boxColor, style.boxOpacity) : UNUSED_BACK_COLOUR);
 
 const borderStyle = (style: TextStyle): number => (style.boxOpacity > 0 ? BORDER_BOX : BORDER_OUTLINE);
@@ -45,8 +48,9 @@ export const ALIGN_TOP_CENTRE = 8;
 const ASS_TRUE = -1;
 
 // Text is centred between the left and right margins, sideMargin in script pixels from each edge.
-export const styleLine = (name: string, style: TextStyle, alignment: number, sideMargin: number): string =>
-  [
+export const styleLine = (name: string, style: TextStyle, alignment: number, sideMargin: number): string => {
+  const side = sideMargin + boxReach(style);
+  return [
     `Style: ${name}`,
     style.font,
     String(style.size),
@@ -60,10 +64,11 @@ export const styleLine = (name: string, style: TextStyle, alignment: number, sid
     String(style.outline),
     "0",
     String(alignment),
-    `${String(sideMargin)},${String(sideMargin)}`,
-    String(style.margin),
+    `${String(side)},${String(side)}`,
+    String(style.margin + boxReach(style)),
     "1",
   ].join(",");
+};
 
 // The text is written as given: override tags in it work, so everything from outside must already be escaped.
 export const rawDialogue = (style: string, start_s: number, end_s: number, assText: string): string =>

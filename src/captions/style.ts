@@ -149,6 +149,15 @@ const readBoolean = (value: unknown, fallback: boolean, name: string): boolean =
   return value;
 };
 
+const rejectUnknownKeys = (value: Record<string, unknown>, known: readonly string[], name: string, hint = ""): void => {
+  const unknownKey = Object.keys(value).find((key) => !known.includes(key));
+  if (unknownKey !== undefined) {
+    throw new Error(`style: ${name}.${unknownKey} is not one of ${known.join(", ")}${hint}`);
+  }
+};
+
+const TEXT_STYLE_KEYS: readonly string[] = ["font", "size", "color", "outlineColor", "outline", "bold", "margin", "boxColor", "boxOpacity"];
+
 export const readTextStyle = (value: unknown, fallback: TextStyle, name: string): TextStyle => {
   if (value === undefined) {
     return fallback;
@@ -156,6 +165,7 @@ export const readTextStyle = (value: unknown, fallback: TextStyle, name: string)
   if (!isRecord(value)) {
     throw new Error(`style: ${name} must be an object`);
   }
+  rejectUnknownKeys(value, TEXT_STYLE_KEYS, name);
   return {
     font: readFont(value["font"], fallback.font, `${name}.font`),
     size: readNumber(value["size"], fallback.size, `${name}.size`),
@@ -190,10 +200,7 @@ const readSpeakerColors = (value: unknown, fallback: SpeakerColors): SpeakerColo
   if (!isRecord(value)) {
     throw new Error("style: speakerColors must be an object");
   }
-  const unknownKey = Object.keys(value).find((key) => !SPEAKER_COLOR_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(`style: speakerColors.${unknownKey} is not one of ${SPEAKER_COLOR_KEYS.join(", ")} (the guest takes caption.color)`);
-  }
+  rejectUnknownKeys(value, SPEAKER_COLOR_KEYS, "speakerColors", " (the guest takes caption.color)");
   return {
     host: readColor(value["host"], fallback.host, "speakerColors.host"),
     other: readColor(value["other"], fallback.other, "speakerColors.other"),
@@ -230,10 +237,7 @@ const readHtmlTelopStyle = (value: unknown, fallback: HtmlTelopStyle): HtmlTelop
   if (!isRecord(value)) {
     throw new Error("style: htmlTelop must be an object");
   }
-  const unknownKey = Object.keys(value).find((key) => !HTML_TELOP_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(`style: htmlTelop.${unknownKey} is not one of ${HTML_TELOP_KEYS.join(", ")}`);
-  }
+  rejectUnknownKeys(value, HTML_TELOP_KEYS, "htmlTelop");
   return {
     band: readColor(value["band"], fallback.band, "htmlTelop.band"),
     bandShade: readColor(value["bandShade"], fallback.bandShade, "htmlTelop.bandShade"),
@@ -251,10 +255,7 @@ const readShortsStyle = (value: unknown, fallback: ShortsStyle): ShortsStyle => 
   if (!isRecord(value)) {
     throw new Error("style: shorts must be an object");
   }
-  const unknownKey = Object.keys(value).find((key) => !SHORTS_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(`style: shorts.${unknownKey} is not one of ${SHORTS_KEYS.join(", ")}`);
-  }
+  rejectUnknownKeys(value, SHORTS_KEYS, "shorts");
   return {
     hook: readTextStyle(value["hook"], fallback.hook, "shorts.hook"),
     hookDuration_s: readNumber(value["hookDuration_s"], fallback.hookDuration_s, "shorts.hookDuration_s"),
