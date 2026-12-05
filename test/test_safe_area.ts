@@ -51,6 +51,21 @@ describe("safe area numbers", () => {
     expect(wideSafeArea(DEFAULT_CAPTION_STYLE)).toEqual({ side: 96, vertical: 54 });
   });
 
+  it("leaves room in the middle for every accepted percentage, up to just below the limit", () => {
+    const percents = [0, 5, 12.5, 33.3, 49, 49.9, 49.9999, 49.999999999];
+    const frames = [
+      [1920, 1080],
+      [1080, 1920],
+      [1280, 720],
+    ];
+    frames.forEach(([width = 0, height = 0]) => {
+      const rooms = percents.map((pct) => percentSafeArea(width, height, pct)).map((area) => [roomBetweenSides(width, area.side), height - 2 * area.vertical]);
+      expect(Math.min(...rooms.flat())).toBeGreaterThan(0);
+    });
+    const style = { ...DEFAULT_CAPTION_STYLE, safeArea_pct: 49.9999 };
+    expect(Number.isFinite(shortCaptionSize(style, DEFAULT_SHORT_LAYOUT))).toBe(true);
+  });
+
   it("raises a margin closer to the edge than the safe area, and keeps one further in", () => {
     const area = { side: 96, vertical: 54 };
     expect(insideSafeArea(atEdge(DEFAULT_CAPTION_STYLE.caption), area).margin).toBe(54);

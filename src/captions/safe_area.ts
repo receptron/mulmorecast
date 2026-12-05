@@ -8,12 +8,12 @@ export interface SafeArea {
 
 const PERCENT = 100;
 
-// Above this the safe area would leave no room in the middle.
+// Below this, margins rounded down always leave room in the middle of an even-sized frame.
 export const SAFE_AREA_PCT_LIMIT = 50;
 
 export const percentSafeArea = (width: number, height: number, safeArea_pct: number): SafeArea => ({
-  side: Math.round((width * safeArea_pct) / PERCENT),
-  vertical: Math.round((height * safeArea_pct) / PERCENT),
+  side: Math.floor((width * safeArea_pct) / PERCENT),
+  vertical: Math.floor((height * safeArea_pct) / PERCENT),
 });
 
 // A style's margin is from the top or the bottom edge; it never comes closer to that edge than the safe area.
