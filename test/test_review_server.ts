@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { serializeEditMap } from "../src/review/edit_map.js";
+import { createRenderJob } from "../src/review/render_job.js";
 import type { ReviewSession } from "../src/review/review_server.js";
 import { listenForReview, loadReviewSession } from "../src/review/review_session.js";
 
@@ -295,6 +296,72 @@ describe("review server removing hand cuts", () => {
   });
 });
 
+describe("review server rendering", () => {
+  const postRender = async (port: number, headers: Record<string, string> = {}): Promise<Reply> =>
+    send(port, "POST", "/render", { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, ...headers }, "{}");
+
+  // The step waits until the test lets it finish, so the render can be seen running.
+  const heldSession = (name: string): { session: ReviewSession; finish: () => void } => {
+    const gate = { open: (): void => undefined };
+    const held = new Promise<void>((resolve) => {
+      gate.open = resolve;
+    });
+    const steps = [{ name: "video", args: ["video", "talk.mp4", "out"] }];
+    const job = createRenderJob(
+      steps,
+      (_args, onOutput) => {
+        onOutput("rendering\n");
+        return held;
+      },
+      () => Promise.resolve(),
+    );
+    return {
+      session: { ...newSession(name), render: job },
+      finish: () => {
+        gate.open();
+      },
+    };
+  };
+
+  it("starts one render, reports it, refuses a second and any save while it runs, then reports done", async () => {
+    const { session, finish } = heldSession("render");
+    const port = await start(session);
+    const idle = await send(port, "GET", "/render");
+    expect(JSON.parse(idle.body.toString("utf8"))).toMatchObject({ state: "idle" });
+    const started = await postRender(port);
+    expect(started.status).toBe(202);
+    expect(JSON.parse(started.body.toString("utf8"))).toMatchObject({ state: "running", step: "video", log: ["$ video talk.mp4 out", "rendering"] });
+    const again = await postRender(port);
+    expect(again.status).toBe(409);
+    expect(JSON.parse(again.body.toString("utf8"))).toStrictEqual({ error: "a render is already running" });
+    const save = await postEdits(port, { telops: [{ at_s: 1, text: "x" }] });
+    expect(save.status).toBe(409);
+    expect(JSON.parse(save.body.toString("utf8"))).toStrictEqual({ error: "a render is running: save again when it is done" });
+    finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    const done = await send(port, "GET", "/render");
+    expect(JSON.parse(done.body.toString("utf8"))).toMatchObject({ state: "done" });
+    expect((await postEdits(port, { telops: [{ at_s: 1, text: "x" }] })).status).toBe(200);
+  });
+
+  it("refuses a render from another origin, without JSON, or where the page cannot render", async () => {
+    const { session } = heldSession("render-guard");
+    const port = await start(session);
+    expect((await postRender(port, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await send(port, "POST", "/render", { origin: `http://127.0.0.1:${String(port)}` }, "{}")).status).toBe(400);
+    expect(session.render?.status().state).toBe("idle");
+    const plainPort = await start(newSession("no-render"));
+    const reply = await postRender(plainPort);
+    expect(reply.status).toBe(404);
+    expect(JSON.parse(reply.body.toString("utf8"))).toStrictEqual({ error: "this page cannot render" });
+  });
+
+  it("tells the browser not to keep the video, since a render replaces it under the same name", async () => {
+    const port = await start(newSession("nostore"));
+    expect((await send(port, "GET", "/video?t=1")).headers["cache-control"]).toBe("no-store");
+  });
+});
+
 describe("loadReviewSession", () => {
   const prepare = (name: string, files: Record<string, string>): string => {
     const dir = path.join(workDir, name);
@@ -324,6 +391,33 @@ describe("loadReviewSession", () => {
     expect(reloaded.handCuts).toEqual([{ start_s: 2, end_s: 4 }]);
     expect(reloaded.lines.at(0)?.runs).toEqual([{ text: "はい", cut: "hand" }]);
     expect(reloaded.lines.at(0)?.handCuts).toEqual([0]);
+  });
+
+  it("reads the edit map again after a render from the page, so later saves and loads use the new one", async () => {
+    const dir = prepare("rerender", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
+    const newMap = { frameRate: MAP.frameRate, frameRanges: [{ first: 0, last: 24 }] };
+    const calls: string[][] = [];
+    const session = await loadReviewSession("talk.mp4", dir, (args) => {
+      calls.push([...args]);
+      if (args.at(0) === "video") {
+        writeFileSync(path.join(dir, "talk.edited.map.json"), serializeEditMap(newMap));
+      }
+      return Promise.resolve();
+    });
+    expect(session.render?.start()).toBe(true);
+    await vi.waitFor(() => {
+      expect(session.render?.status().state).toBe("done");
+    });
+    expect(calls).toEqual([
+      ["video", "talk.mp4", dir],
+      ["captions", path.join(dir, "talk.edited.mp4"), dir],
+    ]);
+    expect(session.map).toStrictEqual(newMap);
+  });
+
+  it("has no render without a step runner", async () => {
+    const dir = prepare("norender", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
+    expect((await loadReviewSession("talk.mp4", dir)).render).toBeUndefined();
   });
 
   it("works without a transcript or telops", async () => {

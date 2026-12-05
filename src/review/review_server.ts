@@ -8,6 +8,8 @@ import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
 import { buildReviewPage, type ReviewData } from "./review_page.js";
 import { parseReviewRequest } from "./review_request.js";
+import type { RenderJob } from "./render_job.js";
+import { IDLE_STATUS } from "./render_status.js";
 
 export interface ReviewSession {
   // Read on every page load, so the page shows the edits file as it is now.
@@ -17,12 +19,15 @@ export interface ReviewSession {
   editsPath: string;
   // What to run after saving, shown on the page.
   nextSteps: string;
+  // Renders the final version from the page; undefined where the page cannot (the save tests).
+  render?: RenderJob | undefined;
 }
 
 // Enough for thousands of cuts and telops; a larger body is not something the page sends.
 const MAX_BODY_BYTES = 1_000_000;
 const REVIEW_NOTE = "review";
 const HTTP_OK = 200;
+const HTTP_ACCEPTED = 202;
 const HTTP_PARTIAL = 206;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
@@ -80,9 +85,19 @@ const failingWith = <Result>(status: number, work: () => Result): Result => {
   }
 };
 
-const saveEdits = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+const requireJson = (request: IncomingMessage): void => {
   if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
     throw new RequestError(HTTP_BAD_REQUEST, "expected application/json");
+  }
+};
+
+const isRendering = (session: ReviewSession): boolean => session.render?.status().state === "running";
+
+const saveEdits = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  requireJson(request);
+  // The render replaces the edit map the save would place its marks by.
+  if (isRendering(session)) {
+    throw new RequestError(HTTP_CONFLICT, "a render is running: save again when it is done");
   }
   const body = await readBody(request);
   const additions = failingWith(HTTP_BAD_REQUEST, () => parseReviewRequest(body, session.map));
@@ -94,6 +109,18 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   sendJson(response, HTTP_OK, { message: `${counts} saved to ${session.editsPath}. ${session.nextSteps}` });
 };
 
+const startRender = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  requireJson(request);
+  await readBody(request);
+  if (session.render === undefined) {
+    throw new RequestError(HTTP_NOT_FOUND, "this page cannot render");
+  }
+  if (!session.render.start()) {
+    throw new RequestError(HTTP_CONFLICT, "a render is already running");
+  }
+  sendJson(response, HTTP_ACCEPTED, session.render.status());
+};
+
 const serveVideo = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   const { size } = await stat(session.editedVideoPath);
   const range = parseByteRange(request.headers.range, size);
@@ -103,7 +130,8 @@ const serveVideo = async (session: ReviewSession, request: IncomingMessage, resp
     return;
   }
   const { start, end } = range ?? { start: 0, end: size - 1 };
-  const headers = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Length": String(end - start + 1) };
+  // A render replaces the file under the same name, so the browser must not keep the old one.
+  const headers = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Length": String(end - start + 1), "Cache-Control": "no-store" };
   response.writeHead(
     range === undefined ? HTTP_OK : HTTP_PARTIAL,
     range === undefined ? headers : { ...headers, "Content-Range": `bytes ${String(start)}-${String(end)}/${String(size)}` },
@@ -139,22 +167,36 @@ const queueSave = async (queue: SaveQueue, save: () => Promise<void>): Promise<v
   await run;
 };
 
-const route = async (session: ReviewSession, queue: SaveQueue, request: IncomingMessage, response: ServerResponse): Promise<void> => {
-  const path = new URL(request.url ?? "/", "http://localhost").pathname;
-  if ((request.method === "GET" || request.method === "HEAD") && path === "/") {
+// What the page reads: itself, the video, and how a render is going. False when the request is none of them.
+const routeRead = async (session: ReviewSession, path: string, request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
+  const isRead = request.method === "GET" || request.method === "HEAD";
+  if (isRead && path === "/") {
     response.writeHead(HTTP_OK, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
     response.end(request.method === "HEAD" ? undefined : buildReviewPage(await session.loadData()));
-    return;
+    return true;
   }
-  if ((request.method === "GET" || request.method === "HEAD") && path === "/video") {
+  if (isRead && path === "/video") {
     await serveVideo(session, request, response);
+    return true;
+  }
+  if (request.method === "GET" && path === "/render") {
+    sendJson(response, HTTP_OK, session.render?.status() ?? IDLE_STATUS);
+    return true;
+  }
+  return false;
+};
+
+const route = async (session: ReviewSession, queue: SaveQueue, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  const path = new URL(request.url ?? "/", "http://localhost").pathname;
+  if (await routeRead(session, path, request, response)) {
     return;
   }
-  if (request.method === "POST" && path === "/edits") {
+  if (request.method === "POST" && (path === "/edits" || path === "/render")) {
     if (!isOwnOrigin(request)) {
       throw new RequestError(HTTP_FORBIDDEN, "cross-origin request refused");
     }
-    await queueSave(queue, async () => saveEdits(session, request, response));
+    // A render starts behind any save still being written, so it reads the edits file whole.
+    await queueSave(queue, async () => (path === "/edits" ? saveEdits(session, request, response) : startRender(session, request, response)));
     return;
   }
   throw new RequestError(HTTP_NOT_FOUND, "not found");

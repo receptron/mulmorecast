@@ -6,7 +6,9 @@ import { buildOutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
 import { parseTranscriptJson } from "../transcript/transcript.js";
 import { parseHandEdits } from "../video/hand_edits.js";
-import { parseEditMap } from "./edit_map.js";
+import { type EditMap, parseEditMap } from "./edit_map.js";
+import { createRenderJob, type StepRunner } from "./render_job.js";
+import { renderSteps } from "./render_status.js";
 import type { ReviewData } from "./review_page.js";
 import { buildRecordingLines } from "./recording_lines.js";
 import { createReviewServer, type ReviewSession } from "./review_server.js";
@@ -21,16 +23,22 @@ const requireFile = async (filePath: string, hint: string): Promise<void> => {
   }
 };
 
-// The session for one input: its edited video, the map back to the recording, and the files the page shows.
-export const loadReviewSession = async (inputPath: string, outputDir: string): Promise<ReviewSession> => {
+const readMap = async (mapPath: string, runVideoFirst: string): Promise<EditMap> => {
+  const map = await readIfPresent(mapPath, parseEditMap);
+  if (map === undefined) {
+    throw new Error(`no ${mapPath}: ${runVideoFirst} (this version writes it)`);
+  }
+  return map;
+};
+
+// The session for one input: its edited video, the map back to the recording, and the files the page shows. With a
+// step runner the page can also render the final version, after which the map is read again.
+export const loadReviewSession = async (inputPath: string, outputDir: string, runStep?: StepRunner): Promise<ReviewSession> => {
   const outputPaths = buildOutputPaths(inputPath, outputDir);
   const editedPaths = buildOutputPaths(outputPaths.video, outputDir);
   const runVideoFirst = `run "mulmorecast video ${inputPath} ${outputDir}" first`;
   await requireFile(outputPaths.video, runVideoFirst);
-  const map = await readIfPresent(editedPaths.editMap, parseEditMap);
-  if (map === undefined) {
-    throw new Error(`no ${editedPaths.editMap}: ${runVideoFirst} (this version writes it)`);
-  }
+  let map = await readMap(editedPaths.editMap, runVideoFirst);
   const loadData = async (): Promise<ReviewData> => {
     const transcript = await readIfPresent(outputPaths.transcript, parseTranscriptJson, "read");
     const handCuts = (await readIfPresent(outputPaths.edits, parseHandEdits))?.cuts ?? [];
@@ -38,9 +46,16 @@ export const loadReviewSession = async (inputPath: string, outputDir: string): P
     const lines = transcript === undefined ? [] : buildRecordingLines(transcript, map, handCuts);
     return { title: path.basename(outputPaths.video), lines, handCuts, telops, editsPath: outputPaths.edits };
   };
+  const steps = renderSteps(inputPath, outputDir, outputPaths.video);
+  const rereadMap = async (): Promise<void> => {
+    map = await readMap(editedPaths.editMap, runVideoFirst);
+  };
   return {
     loadData,
-    map,
+    get map() {
+      return map;
+    },
+    render: runStep === undefined ? undefined : createRenderJob(steps, runStep, rereadMap),
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,
     nextSteps: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${outputPaths.video} ${outputDir}`,

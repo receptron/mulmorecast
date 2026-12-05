@@ -41,6 +41,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .run.cut-auto { text-decoration: line-through; color: #666; }
 .run.cut-hand { text-decoration: line-through; color: #d77; }
 .segment.undone .run.cut-hand { text-decoration: none; color: #8fd8ff; }
+#render-log { white-space: pre-wrap; color: #aaa; font-size: 12px; max-height: 200px; overflow: auto; background: #161616; padding: 8px; border-radius: 6px; margin: 0; }
+#render-log:empty { display: none; }
 .legend { padding: 8px 10px; border-bottom: 1px solid #333; color: #999; font-size: 13px; }
 .legend .run { margin-right: 12px; }
 .segment .time { color: #8fd8ff; font-variant-numeric: tabular-nums; }
@@ -192,12 +194,66 @@ video.addEventListener("timeupdate", () => {
   }
 });
 
+// The file keeps its name across renders, so the address changes to make the browser fetch the new one.
+video.src = "/video?t=" + Date.now();
+
+const RENDER_POLL_MS = 2000;
+let sawRendering = false;
+
+const showRender = (state) => {
+  const labels = { idle: "", running: "書き出し中: " + (state.step || ""), done: "書き出しが終わりました", failed: "書き出せませんでした: " + (state.error || "") };
+  const node = document.getElementById("render-status");
+  node.textContent = labels[state.state] || "";
+  node.className = state.state === "failed" ? "status error" : "status";
+  document.getElementById("render-log").textContent = state.log.join("\\n");
+  document.getElementById("render").disabled = state.state === "running";
+};
+
+// Only a render this page watched reloads it, so opening the page after one finished does not reload in a loop.
+const pollRender = async () => {
+  try {
+    const state = await (await fetch("/render")).json();
+    showRender(state);
+    if (state.state === "running") {
+      sawRendering = true;
+      setTimeout(pollRender, RENDER_POLL_MS);
+      return;
+    }
+    if (sawRendering && state.state === "done") {
+      sessionStorage.setItem("review-status", "書き出しが終わりました。新しい動画と一覧を読み込みました。");
+      location.reload();
+    }
+  } catch (error) {
+    status("書き出しの様子を読めませんでした: " + error, true);
+  }
+};
+
+document.getElementById("render").onclick = async () => {
+  if (pending.cuts.length + pending.telops.length + pending.removeCuts.length > 0) {
+    status("保存前の変更があります。先に「edits.json に保存」を押してください", true);
+    return;
+  }
+  if (!confirm("edits.json のとおりに動画と字幕を書き出します。長い動画では数十分かかります。始めますか？")) {
+    return;
+  }
+  const response = await fetch("/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const result = await response.json();
+  if (!response.ok) {
+    status(result.error || "書き出しを始められませんでした", true);
+    return;
+  }
+  sawRendering = true;
+  showRender(result);
+  setTimeout(pollRender, RENDER_POLL_MS);
+};
+
 const saved = sessionStorage.getItem("review-status");
 if (saved !== null) {
   sessionStorage.removeItem("review-status");
   status(saved, false);
 }
 render();
+pollRender();
 `;
 
 const BODY = `
@@ -220,6 +276,12 @@ const BODY = `
     <button class="primary" id="save" disabled>edits.json に保存</button>
   </div>
   <div class="status" id="status"></div>
+  <h1>書き出し</h1>
+  <div class="controls">
+    <button id="render">書き出す（動画→字幕）</button>
+    <span class="status" id="render-status"></span>
+  </div>
+  <pre id="render-log"></pre>
   <h1>いまのテロップ（手動）</h1>
   <ul class="existing" id="existing"></ul>
 </main>

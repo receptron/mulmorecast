@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ReviewSession } from "../src/review/review_server.js";
 import { listenForReview } from "../src/review/review_session.js";
+import { createRenderJob } from "../src/review/render_job.js";
 import { browserReady } from "./browser_ready.js";
 
 const BROWSER_TIMEOUT_MS = 60_000;
@@ -113,6 +114,75 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
           ]),
         ],
       });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "renders from the page after asking, shows the step and its log, refuses with unsaved changes, and reloads when done",
+    async () => {
+      const editedVideoPath = path.join(workDir, "render.edited.mp4");
+      writeFileSync(editedVideoPath, "not a real video");
+      const editsPath = path.join(workDir, "render.edits.json");
+      const gate = { open: (): void => undefined };
+      const held = new Promise<void>((resolve) => {
+        gate.open = resolve;
+      });
+      const job = createRenderJob(
+        [{ name: "video", args: ["video", "talk.mp4", "out"] }],
+        (_args, onOutput) => {
+          onOutput("speech level -17 dB\n");
+          return held;
+        },
+        () => Promise.resolve(),
+      );
+      const session: ReviewSession = {
+        loadData: () =>
+          Promise.resolve({
+            title: "render.edited.mp4",
+            lines: [{ start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] }],
+            handCuts: [],
+            telops: [],
+            editsPath,
+          }),
+        map: { frameRate: { numerator: 25, denominator: 1 }, frameRanges: [{ first: 50, last: 99 }] },
+        render: job,
+        editedVideoPath,
+        editsPath,
+        nextSteps: "Run video.",
+      };
+      const server: Server = await listenForReview(session, 0);
+      const address = server.address();
+      const port = address === null || typeof address === "string" ? 0 : address.port;
+      const browser = await chromium.launch();
+      try {
+        const page = await browser.newPage();
+        const pageErrors: string[] = [];
+        const dialogs: string[] = [];
+        page.on("pageerror", (error) => pageErrors.push(error.message));
+        page.on("dialog", (dialog) => {
+          dialogs.push(dialog.message());
+          void dialog.accept();
+        });
+        await page.goto(`http://127.0.0.1:${String(port)}/`);
+        await page.locator(".segment button", { hasText: "✂" }).click();
+        await page.click("#render");
+        await expect(page.locator("#status").textContent()).resolves.toContain("先に「edits.json に保存」");
+        expect(job.status().state).toBe("idle");
+        await page.locator(".pending button").click();
+        await page.click("#render");
+        await page.waitForSelector("#render-status:has-text('書き出し中: video')");
+        expect(dialogs).toHaveLength(1);
+        await expect(page.locator("#render-log").textContent()).resolves.toContain("speech level -17 dB");
+        await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
+        gate.open();
+        await page.waitForSelector("#status:has-text('書き出しが終わりました')");
+        await expect(page.locator("#render").isDisabled()).resolves.toBe(false);
+        expect(pageErrors).toEqual([]);
+      } finally {
+        await browser.close();
+        await new Promise((resolve) => server.close(resolve));
+      }
     },
     BROWSER_TIMEOUT_MS,
   );
