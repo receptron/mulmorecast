@@ -1,10 +1,17 @@
 {
   "name": "mulmorecast",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Upload one video, get an edited video, a podcast, a thumbnail and a blog post",
   "type": "module",
-  "main": "lib/outputs.js",
-  "types": "lib/outputs.d.ts",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "bin": {
     "mulmorecast": "lib/cli.js"
   },
@@ -29,7 +36,11 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@tensorflow/tfjs-converter": "^4.22.0",
+    "@tensorflow/tfjs-core": "^4.22.0",
     "@types/node": "^26.6.11",
+    "@vladmandic/human": "^3.3.6",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
@@ -37,6 +48,7 @@
     "eslint-plugin-sonarjs": "^4.2.3",
     "globals": "^17.14.0",
     "knip": "^6.49.0",
+    "playwright-core": "^1.65.2",
     "prettier": "^3.10.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
@@ -44,12 +56,31 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "chaffjs": "^0.54.0",
+    "jinglescript": "^1.5.1"
+  },
+  "peerDependencies": {
     "@tensorflow/tfjs-backend-wasm": "^4.22.0",
     "@tensorflow/tfjs-converter": "^4.22.0",
     "@tensorflow/tfjs-core": "^4.22.0",
     "@vladmandic/human": "^3.3.6",
-    "chaffjs": "^0.54.0",
-    "jinglescript": "^1.5.1",
     "playwright-core": "^1.65.2"
+  },
+  "peerDependenciesMeta": {
+    "@tensorflow/tfjs-backend-wasm": {
+      "optional": true
+    },
+    "@tensorflow/tfjs-converter": {
+      "optional": true
+    },
+    "@tensorflow/tfjs-core": {
+      "optional": true
+    },
+    "@vladmandic/human": {
+      "optional": true
+    },
+    "playwright-core": {
+      "optional": true
+    }
   }
 }
