@@ -5,8 +5,7 @@ import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
-import { buildProbeArgs } from "../video/ffmpeg_args.js";
-import { parseProbe } from "../video/probe.js";
+import { probeVideo } from "../video/probe_video.js";
 import { candidateTimes, DEFAULT_CANDIDATE_OPTIONS, TOPIC_CANDIDATE_OPTIONS } from "./candidate_times.js";
 import { composeThumbnail } from "./composition.js";
 import { createFaceDetector, type FaceDetector } from "./face_detector.js";
@@ -104,7 +103,7 @@ export const makeThumbnail = async (
   detectFace?: FaceDetector,
 ): Promise<ThumbnailResult> => {
   const { run } = tools;
-  const duration_s = parseProbe(await run("ffprobe", buildProbeArgs(inputPath))).videoDuration_s;
+  const duration_s = (await probeVideo(run, inputPath)).videoDuration_s;
   const transcript = await readCorrectedTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${transcriptPath} has no speech to write a catch line from`);
