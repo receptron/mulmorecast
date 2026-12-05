@@ -72,6 +72,18 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(rows.nth(2).getAttribute("class")).resolves.toContain("gone");
         await expect(rows.nth(2).locator("button", { hasText: "✂" }).count()).resolves.toBe(0);
         await expect(page.locator(".existing li").textContent()).resolves.toContain("既存のテロップ");
+        // The test file is not a playable video, so the playhead is set by hand to follow the highlight.
+        await page.evaluate(() => {
+          const video = document.querySelector("video");
+          Object.defineProperty(video, "currentTime", { value: 3.5, configurable: true });
+          video?.dispatchEvent(new Event("timeupdate"));
+        });
+        await expect(rows.nth(1).getAttribute("class")).resolves.toContain("current");
+        await expect(page.locator(".segment.current").count()).resolves.toBe(1);
+        await expect(page.locator("#now").textContent()).resolves.toBe("0:03.50");
+        await page.evaluate(() => {
+          Object.defineProperty(document.querySelector("video"), "currentTime", { value: 0, configurable: true });
+        });
         await rows.nth(1).locator("button", { hasText: "✂" }).click();
         await expect(rows.nth(1).getAttribute("class")).resolves.toContain("cut");
         await rows.nth(2).locator("button", { hasText: "戻す" }).click();
