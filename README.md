@@ -34,6 +34,7 @@ Open this repository in Claude Code and ask it how to use mulmorecast, or to mak
 - for `blog`, `podcast`, `captions`, `thumbnail` and `shorts`, with the default text provider: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe` and `check --fill`, with the default transcriber: the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (for example `pipx install openai-whisper`). The model is downloaded on first use. On Windows install it with pip/pipx, which provides `whisper.exe`; a `.cmd` wrapper is not launched
 - for `captions` with `"telopRenderer": "html"`: Playwright's headless Chromium (`npx playwright-core install chromium-headless-shell`)
+- installed from npm rather than cloned: the packages for face detection (`thumbnail`, `shorts`) and HTML telops are optional, so they are not installed with mulmorecast. Add them where you installed it: `npm install @vladmandic/human @tensorflow/tfjs-core @tensorflow/tfjs-backend-wasm @tensorflow/tfjs-converter` and, for HTML telops, `npm install playwright-core`. A command that needs one and does not find it stops with that command
 
 ## Quick start
 
@@ -151,6 +152,12 @@ node lib/cli.js blog <edited-video> [output-dir]
 ```
 
 Writes `<name>.blog.md`: an article with a `## チャプター` list that YouTube turns into chapters, checked by [chaff](https://www.npmjs.com/package/chaffjs) and rewritten once if chaff finds anything.
+
+## Using it as a library
+
+`import { … } from "mulmorecast"` gives each command as a function that returns what it made instead of printing it, with the same file names beside the input as the CLI: `transcribeVideo`, `checkVideoTranscript`, `makeEditedVideo`, `makeCaptionsFor`, `translateCaptionsFor`, `makeThumbnailFor`, `makeShortsFor`, `makePodcastFor`, `writeBlogFor`. Each takes `{ inputPath, outputDir, … }`; all but `makeEditedVideo` also take a toolkit (`loadToolkit()` reads `mulmorecast.config.json` as the CLI does).
+
+`planEdit(inputPath, cutOptions?, transcript?, handCuts?)` decides the edit without rendering it: the frame ranges kept, the quiet parts and the fillers cut. A host can show the plan and render it later. The edits file and the review's transcript lines are exported too (`parseHandEdits`, `appendToEditsJson`, `removeFromEditsJson`, `buildRecordingLines`).
 
 ## Development
 

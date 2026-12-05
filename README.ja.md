@@ -34,6 +34,7 @@
 - `blog`、`podcast`、`captions`、`thumbnail`、`shorts` を既定の文章モデルで使うとき: Claude Code（`claude` が `PATH` にあり、ログイン済み）
 - `transcribe` と `check --fill` を既定の文字起こしで使うとき: [openai-whisper](https://github.com/openai/whisper) の `whisper` コマンドが `PATH` にあること（例: `pipx install openai-whisper`）。モデルは初回に取得されます。Windows では pip か pipx で入れてください（`whisper.exe` ができます）。`.cmd` の包み込みは起動しません
 - `captions` で `"telopRenderer": "html"` を使うとき: Playwright の画面なし Chromium（`npx playwright-core install chromium-headless-shell`）
+- リポジトリを複製せず npm から入れたとき: 顔の検出（`thumbnail`、`shorts`）と HTML テロップに使うパッケージは任意の依存なので、mulmorecast と一緒には入りません。入れた場所に足してください: `npm install @vladmandic/human @tensorflow/tfjs-core @tensorflow/tfjs-backend-wasm @tensorflow/tfjs-converter`、HTML テロップには `npm install playwright-core`。足りないまま使うと、コマンドはこの入れ方を示して止まります
 
 ## すぐに使う
 
@@ -151,6 +152,12 @@ node lib/cli.js blog <edited-video> [output-dir]
 ```
 
 `<name>.blog.md` を書きます。YouTube がチャプターとして読める `## チャプター` の一覧つきの記事で、[chaff](https://www.npmjs.com/package/chaffjs) が点検し、指摘があれば一度だけ書き直します。
+
+## ライブラリとして使う
+
+`import { … } from "mulmorecast"` で、各コマンドを関数として呼べます。結果は表示せずに値で返し、入力の横に置くファイルの名前は CLI と同じです: `transcribeVideo`、`checkVideoTranscript`、`makeEditedVideo`、`makeCaptionsFor`、`translateCaptionsFor`、`makeThumbnailFor`、`makeShortsFor`、`makePodcastFor`、`writeBlogFor`。どれも `{ inputPath, outputDir, … }` を受け取り、`makeEditedVideo` 以外は道具一式も受け取ります（`loadToolkit()` は CLI と同じく `mulmorecast.config.json` を読みます）。
+
+`planEdit(inputPath, cutOptions?, transcript?, handCuts?)` は、書き出さずに編集を決めます。残すフレームの範囲と、切る静かな部分・言いよどみを返すので、ホストは計画を見せてから後で書き出せます。編集ファイルとレビューの書き起こしの行も出しています（`parseHandEdits`、`appendToEditsJson`、`removeFromEditsJson`、`buildRecordingLines`）。
 
 ## 開発
 
