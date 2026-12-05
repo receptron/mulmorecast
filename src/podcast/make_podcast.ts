@@ -6,7 +6,7 @@ import { parseScore, renderToFiles } from "jinglescript";
 import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
-import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
+import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import { buildProbeArgs } from "../video/ffmpeg_args.js";
 import { parseProbe } from "../video/probe.js";
 import { buildOutlinePrompt, DEFAULT_MIN_CHAPTER_S, parseOutlineReply, type PodcastOutline } from "./chapters.js";
@@ -50,7 +50,7 @@ const readSpeechDuration_s = async (inputPath: string, run: CommandRunner): Prom
 };
 
 const outline = async (transcriptPath: string, minChapter_s: number, text: TextModel): Promise<PodcastOutline> => {
-  const transcript = await readTranscript(transcriptPath);
+  const transcript = await readCorrectedTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${transcriptPath} has no speech to make a podcast from`);
   }

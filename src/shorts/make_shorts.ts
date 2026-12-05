@@ -12,7 +12,7 @@ import { readIfPresent } from "../side_files.js";
 import { createFaceDetector, type FaceDetector } from "../thumbnail/face_detector.js";
 import type { FrameBox } from "../thumbnail/face_measure.js";
 import { buildFaceGrabArgs, FACE_HEIGHT, FACE_WIDTH } from "../thumbnail/thumbnail_render.js";
-import { hasSpeech, readTranscript } from "../transcript/read_transcript.js";
+import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import { type ClipPlan, planClips, type ShortClip } from "./clip_plan.js";
 import { buildShortArgs } from "./short_args.js";
 import { buildShortAss, DEFAULT_SHORT_LAYOUT, type ShortLayout } from "./short_subtitles.js";
@@ -120,7 +120,7 @@ export const makeShorts = async (
   tools: Toolkit = builtinToolkit(),
   detectFace?: FaceDetector,
 ): Promise<ShortsResult> => {
-  const transcript = await readTranscript(paths.transcriptPath);
+  const transcript = await readCorrectedTranscript(paths.transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${paths.transcriptPath} has no speech to cut shorts from`);
   }

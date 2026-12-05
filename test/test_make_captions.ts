@@ -431,6 +431,14 @@ describe("makeCaptions topic labels", () => {
     expect(result.data.rules).toBe("compact");
   });
 
+  it("captions the words as corrected in the edits file beside the transcript", async () => {
+    writeFileSync(path.join(workDir, "fixed.edits.json"), JSON.stringify({ corrections: [{ from: "晴れ", to: "快晴" }] }));
+    const result = await captionWithTopics("fixed.edited.transcript", "sorry");
+    expect(result.prompts[0]).toContain("今日は快晴です");
+    expect(result.prompts[0]).not.toContain("晴れ");
+    expect(readFileSync(path.join(workDir, "fixed.edited.transcript.json"), "utf8")).toContain("晴れ");
+  });
+
   it("does not ask for labels when showTopics is false", async () => {
     const result = await captionWithTopics("off", "unused", parseCaptionStyle(JSON.stringify({ showTopics: false })));
     expect(result.prompts.some((prompt) => prompt.includes('{"topics"'))).toBe(false);

@@ -86,7 +86,7 @@ node lib/cli.js check <input-video> [output-dir] [--fill] [transcribe のオプ�
 node lib/cli.js video <input-video> [output-dir] [--margin-db <dB>] [--min-cut <seconds>]
 ```
 
-`<name>.edited.mp4` を書きます。無音と小さすぎる部分を切り、文字起こしがあれば言いよどみを切り、`<name>.edits.json` があればそのカットとテロップを反映し、音量をそろえます。いくつ切っても口の動きと声はずれません。
+`<name>.edited.mp4` を書きます。無音と小さすぎる部分を切り、文字起こしがあれば言いよどみを切り、`<name>.edits.json` があればそのカットとテロップを反映し、音量をそろえます。いくつ切っても口の動きと声はずれません。同じファイルの `corrections`（文字起こしの誤りの置き換え）は、出力のコマンドが文字起こしを読むときに反映します。[設定](docs/ja/configuration.md#手での編集-nameeditsjson)を参照してください。
 
 | オプション    | 既定値 | 意味                                                                           |
 | ------------- | ------ | ------------------------------------------------------------------------------ |
