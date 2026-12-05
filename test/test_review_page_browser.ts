@@ -144,13 +144,14 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
             { start_s: 11, edited: { start_s: 3, end_s: 5 }, runs: [{ text: "反省は大事", cut: undefined }], handCuts: [] },
           ],
           handCuts: [],
-          corrections: [{ from: "えー", to: "" }],
+          corrections: [{ from: "<img src=x>", to: "" }],
           telops: [],
         },
-        { corrections: [{ from: "えー", to: "", note: "mine" }] },
+        { corrections: [{ from: "<img src=x>", to: "", note: "mine" }] },
       );
       await onPage(session, async (page) => {
-        await expect(page.locator(".corrections li").textContent()).resolves.toContain("「えー」→「」");
+        await expect(page.locator(".corrections li").textContent()).resolves.toContain("「<img src=x>」→「」");
+        await expect(page.locator(".corrections img").count()).resolves.toBe(0);
         await page.click("#add-fix");
         await expect(page.locator("#status").textContent()).resolves.toContain("直したい文字");
         await page.evaluate(() => {
@@ -163,7 +164,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         });
         await expect(page.inputValue("#fix-from")).resolves.toBe("反省");
         await expect(page.locator("#fix-count").textContent()).resolves.toBe("2 か所");
-        await page.fill("#fix-to", "半生");
+        await page.fill("#fix-to", "<b>半生</b>");
         await page.click("#add-fix");
         await expect(page.inputValue("#fix-from")).resolves.toBe("");
         await expect(page.locator("#status").textContent()).resolves.toBe("");
@@ -171,9 +172,10 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator(".corrections li").getAttribute("class")).resolves.toBe("removing");
         await expect(page.locator(".corrections li button").count()).resolves.toBe(0);
         await expect(page.locator(".pending li").allTextContents()).resolves.toEqual([
-          "置き換え「反省」→「半生」（2 か所）取り消し",
-          "置き換えを消す「えー」→「」取り消し",
+          "置き換え「反省」→「<b>半生</b>」（2 か所）取り消し",
+          "置き換えを消す「<img src=x>」→「」取り消し",
         ]);
+        await expect(page.locator(".pending b, .pending img").count()).resolves.toBe(0);
         await page.click("#save");
         await page.waitForSelector("#status:not(:empty)");
         await expect(page.locator("#status").textContent()).resolves.toContain("1 corrections, 1 corrections removed saved");
@@ -181,7 +183,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
       expect(JSON.parse(readFileSync(session.editsPath, "utf8"))).toStrictEqual({
         cuts: [],
         telops: [],
-        corrections: [{ from: "反省", to: "半生", note: "review" }],
+        corrections: [{ from: "反省", to: "<b>半生</b>", note: "review" }],
       });
     },
     BROWSER_TIMEOUT_MS,
