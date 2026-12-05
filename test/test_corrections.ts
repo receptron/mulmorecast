@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { applyCorrections } from "../src/transcript/corrections.js";
 import { joinWords } from "../src/transcript/join_words.js";
-import { editsPathForTranscript, readCorrectedTranscript, readTranscript } from "../src/transcript/read_transcript.js";
+import { editsPathsForTranscript, readCorrectedTranscript, readTranscript } from "../src/transcript/read_transcript.js";
 import type { Transcript, TranscriptWord } from "../src/transcript/transcript.js";
 import { parseHandEdits } from "../src/video/hand_edits.js";
 
@@ -62,14 +62,22 @@ describe("applyCorrections", () => {
   });
 
   it("applies the corrections in order, each once, so a replacement holding its own text does not grow", () => {
-    const transcript = oneSegment([word(0, "A"), word(1, "B")], "AB");
-    expect(applyCorrections(transcript, [{ from: "A", to: "AA" }]).segments.at(0)?.text).toBe("AAB");
+    const transcript = oneSegment([word(0, "あ"), word(1, "い")]);
+    expect(applyCorrections(transcript, [{ from: "あ", to: "ああ" }]).segments.at(0)?.text).toBe("ああい");
     expect(
       applyCorrections(transcript, [
-        { from: "A", to: "B" },
-        { from: "B", to: "C" },
+        { from: "あ", to: "い" },
+        { from: "い", to: "う" },
       ]).segments.at(0)?.text,
-    ).toBe("CC");
+    ).toBe("うう");
+  });
+
+  it("rebuilds a corrected segment's text from its words, so the two cannot disagree", () => {
+    const corrected = applyCorrections(oneSegment([word(0, "New"), word(1, "York")], "NewYork"), [{ from: "New York", to: "NY" }]);
+    expect(corrected.segments.at(0)?.text).toBe("NY");
+    expect(wordsOf(corrected).map((entry) => entry.text)).toEqual(["NY"]);
+    const textOnly = applyCorrections(oneSegment([word(0, "New"), word(1, "York")], "NewYork"), [{ from: "NewYork", to: "NY" }]);
+    expect(textOnly.segments.at(0)?.text).toBe("NewYork");
   });
 
   it("leaves a transcript with nothing to correct as it was", () => {
@@ -103,7 +111,9 @@ describe("applyCorrections over generated words", () => {
     const spanning = seeds.filter((seed) => {
       const { words, correction } = generated(seed);
       const joined = words.map((entry) => entry.text).join("");
-      const corrected = wordsOf(applyCorrections(oneSegment(words), [correction]));
+      const segment = applyCorrections(oneSegment(words), [correction]).segments.at(0);
+      const corrected = segment?.words ?? [];
+      expect({ seed, text: segment?.text }).toEqual({ seed, text: joinWords(corrected.map((entry) => entry.text)) });
       expect({ seed, text: corrected.map((entry) => entry.text).join("") }).toEqual({ seed, text: joined.replaceAll(correction.from, correction.to) });
       expect(corrected.every((entry, index) => index === 0 || entry.start_s >= (corrected.at(index - 1)?.end_s ?? 0))).toBe(true);
       expect(corrected.every((entry) => entry.start_s >= 0 && entry.end_s <= words.length)).toBe(true);
@@ -114,17 +124,19 @@ describe("applyCorrections over generated words", () => {
   });
 });
 
-describe("editsPathForTranscript", () => {
-  it("finds <name>.edits.json for the recording's and the edited transcript", () => {
-    expect(editsPathForTranscript(path.join("out", "talk.transcript.json"))).toBe(path.join("out", "talk.edits.json"));
-    expect(editsPathForTranscript(path.join("out", "talk.edited.transcript.json"))).toBe(path.join("out", "talk.edits.json"));
-    expect(editsPathForTranscript(path.join("out", "my.talk.edited.transcript.json"))).toBe(path.join("out", "my.talk.edits.json"));
+describe("editsPathsForTranscript", () => {
+  const inOut = (name: string): string => path.join("out", name);
+
+  it("looks beside the transcript first, then at the recording's edits file for an edited transcript", () => {
+    expect(editsPathsForTranscript(inOut("talk.transcript.json"))).toEqual([inOut("talk.edits.json")]);
+    expect(editsPathsForTranscript(inOut("talk.edited.transcript.json"))).toEqual([inOut("talk.edited.edits.json"), inOut("talk.edits.json")]);
+    expect(editsPathsForTranscript(inOut("my.edited.edited.transcript.json"))).toEqual([inOut("my.edited.edited.edits.json"), inOut("my.edited.edits.json")]);
   });
 
   it("has none for a file that is not a transcript of a name", () => {
-    expect(editsPathForTranscript(path.join("out", "talk.json"))).toBeUndefined();
-    expect(editsPathForTranscript(path.join("out", ".transcript.json"))).toBeUndefined();
-    expect(editsPathForTranscript(path.join("out", ".edited.transcript.json"))).toBeUndefined();
+    expect(editsPathsForTranscript(inOut("talk.json"))).toEqual([]);
+    expect(editsPathsForTranscript(inOut(".transcript.json"))).toEqual([]);
+    expect(editsPathsForTranscript(inOut(".edited.transcript.json"))).toEqual([inOut(".edited.edits.json")]);
   });
 });
 
@@ -159,6 +171,14 @@ describe("readCorrectedTranscript", () => {
     writeFileSync(path.join(workDir, "talk.edits.json"), '{"corrections": [{"from": "反省", "to": "半生"}]}');
     expect((await readCorrectedTranscript(transcriptPath)).segments.at(0)?.text).toBe("半生です");
     expect((await readTranscript(transcriptPath)).segments.at(0)?.text).toBe("反省です");
+  });
+
+  it("takes a recording named <name>.edited from its own edits file, before the one its name shortens to", async () => {
+    const recording = path.join(workDir, "clip.edited.transcript.json");
+    writeFileSync(recording, TRANSCRIPT);
+    writeFileSync(path.join(workDir, "clip.edited.edits.json"), '{"corrections": [{"from": "反省", "to": "半生"}]}');
+    writeFileSync(path.join(workDir, "clip.edits.json"), '{"corrections": [{"from": "反省", "to": "違う"}]}');
+    expect((await readCorrectedTranscript(recording)).segments.at(0)?.text).toBe("半生です");
   });
 
   it("reads the transcript as it is without an edits file, and reports a broken one", async () => {

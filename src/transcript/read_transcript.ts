@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { readIfPresent } from "../side_files.js";
-import { parseHandEdits } from "../video/hand_edits.js";
+import { type HandEdits, parseHandEdits } from "../video/hand_edits.js";
 import { applyCorrections } from "./corrections.js";
 import { parseTranscriptJson, type Transcript } from "./transcript.js";
 
@@ -17,22 +17,27 @@ export const readTranscript = async (transcriptPath: string): Promise<Transcript
 const TRANSCRIPT_SUFFIX = ".transcript.json";
 const EDITED_SUFFIX = ".edited";
 
-// <name>.transcript.json and <name>.edited.transcript.json both take their corrections from <name>.edits.json beside them.
-export const editsPathForTranscript = (transcriptPath: string): string | undefined => {
+// Where the corrections for a transcript may live, nearest first: <name>.edits.json beside <name>.transcript.json,
+// then, for <name>.edited.transcript.json, the recording's <name>.edits.json. A recording may itself be named <name>.edited.
+export const editsPathsForTranscript = (transcriptPath: string): string[] => {
   const fileName = path.basename(transcriptPath);
-  if (!fileName.endsWith(TRANSCRIPT_SUFFIX)) {
+  const stem = fileName.endsWith(TRANSCRIPT_SUFFIX) ? fileName.slice(0, -TRANSCRIPT_SUFFIX.length) : "";
+  const recordingStem = stem.endsWith(EDITED_SUFFIX) ? stem.slice(0, -EDITED_SUFFIX.length) : "";
+  return [stem, recordingStem].filter((name) => name !== "").map((name) => path.join(path.dirname(transcriptPath), `${name}.edits.json`));
+};
+
+const readFirstEdits = async (editsPaths: readonly string[]): Promise<HandEdits | undefined> => {
+  const [first, ...rest] = editsPaths;
+  if (first === undefined) {
     return undefined;
   }
-  const stem = fileName.slice(0, -TRANSCRIPT_SUFFIX.length);
-  const name = stem.endsWith(EDITED_SUFFIX) ? stem.slice(0, -EDITED_SUFFIX.length) : stem;
-  return name === "" ? undefined : path.join(path.dirname(transcriptPath), `${name}.edits.json`);
+  return (await readIfPresent(first, parseHandEdits)) ?? readFirstEdits(rest);
 };
 
 // The transcript as the outputs should read it, with the hand corrections applied; the file itself is never changed.
 export const readCorrectedTranscript = async (transcriptPath: string): Promise<Transcript> => {
   const transcript = await readTranscript(transcriptPath);
-  const editsPath = editsPathForTranscript(transcriptPath);
-  const edits = editsPath === undefined ? undefined : await readIfPresent(editsPath, parseHandEdits);
+  const edits = await readFirstEdits(editsPathsForTranscript(transcriptPath));
   return applyCorrections(transcript, edits?.corrections ?? []);
 };
 

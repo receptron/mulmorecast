@@ -70,22 +70,26 @@ const mergeGroup = (group: readonly Placed[], text: string, correction: Correcti
   return { start_s: first.word.start_s, end_s: last.word.end_s, text: corrected.trim(), probability };
 };
 
-const correctWords = (words: readonly TranscriptWord[], correction: Correction): TranscriptWord[] => {
+// Undefined when nothing matched, so an untouched segment keeps its text exactly as the transcriber wrote it.
+const correctWords = (words: readonly TranscriptWord[], correction: Correction): TranscriptWord[] | undefined => {
   const { text, placed } = placeWords(words);
   const spans = matchSpans(text, correction.from);
   if (spans.length === 0) {
-    return [...words];
+    return undefined;
   }
   return groupWords(placed, spans)
     .map((group) => mergeGroup(group, text, correction))
     .filter((word) => word !== undefined);
 };
 
-const correctSegment = (segment: TranscriptSegment, correction: Correction): TranscriptSegment => ({
-  ...segment,
-  text: segment.text.replaceAll(correction.from, correction.to).trim(),
-  words: correctWords(segment.words, correction),
-});
+// The words are the one place a match is looked for, and a corrected segment's text is rebuilt from them, so the two never disagree.
+const correctSegment = (segment: TranscriptSegment, correction: Correction): TranscriptSegment => {
+  if (segment.words.length === 0) {
+    return { ...segment, text: segment.text.replaceAll(correction.from, correction.to).trim() };
+  }
+  const words = correctWords(segment.words, correction);
+  return words === undefined ? segment : { ...segment, text: joinWords(words.map((word) => word.text)), words };
+};
 
 // Each correction in turn, over every segment's text and words; the times of the words stay where they were.
 export const applyCorrections = (transcript: Transcript, corrections: readonly Correction[]): Transcript =>
