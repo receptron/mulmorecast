@@ -1,5 +1,6 @@
 import { isRecord } from "../is_record.js";
 import { parseTimestamp } from "../transcript/timestamps.js";
+import type { Correction } from "../transcript/corrections.js";
 import type { TimeRange } from "./plan_cuts.js";
 
 export interface HandTelop {
@@ -11,6 +12,8 @@ export interface HandTelop {
 export interface HandEdits {
   cuts: TimeRange[];
   telops: HandTelop[];
+  // Not on any clock: applied wherever a command reads the transcript.
+  corrections: Correction[];
 }
 
 const DIGITS = /^\d+$/u;
@@ -38,6 +41,7 @@ export const parseEditTime = (value: unknown): number | undefined => {
 
 const CUT_KEYS: readonly string[] = ["start", "end", "note"];
 const TELOP_KEYS: readonly string[] = ["at", "text", "note"];
+const CORRECTION_KEYS: readonly string[] = ["from", "to", "note"];
 
 const readTime = (entry: ReadonlyMap<string, unknown>, key: string, where: string): number => {
   const value = entry.get(key);
@@ -86,6 +90,20 @@ const readTelop = (value: unknown, index: number): HandTelop => {
   return { at_s: readTime(fields, "at", where), text: text.trim() };
 };
 
+const readCorrection = (value: unknown, index: number): Correction => {
+  const where = `corrections[${String(index)}]`;
+  const fields = readEntry(value, where, CORRECTION_KEYS, '{"from": "...", "to": "..."}');
+  const from = fields.get("from");
+  const to = fields.get("to");
+  if (typeof from !== "string" || from.trim() === "") {
+    throw new Error(`${where}.from must be non-empty text`);
+  }
+  if (typeof to !== "string") {
+    throw new Error(`${where}.to must be text`);
+  }
+  return { from, to };
+};
+
 const readList = <Item>(value: unknown, name: string, read: (entry: unknown, index: number) => Item): Item[] => {
   if (value === undefined) {
     return [];
@@ -96,7 +114,7 @@ const readList = <Item>(value: unknown, name: string, read: (entry: unknown, ind
   return value.map(read);
 };
 
-const EDIT_KEYS: readonly string[] = ["cuts", "telops"];
+const EDIT_KEYS: readonly string[] = ["cuts", "telops", "corrections"];
 
 export const parseHandEdits = (jsonText: string): HandEdits => {
   const json: unknown = JSON.parse(jsonText);
@@ -107,5 +125,9 @@ export const parseHandEdits = (jsonText: string): HandEdits => {
   if (unknownKey !== undefined) {
     throw new Error(`unknown key "${unknownKey}" (known: ${EDIT_KEYS.join(", ")})`);
   }
-  return { cuts: readList(json["cuts"], "cuts", readCut), telops: readList(json["telops"], "telops", readTelop) };
+  return {
+    cuts: readList(json["cuts"], "cuts", readCut),
+    telops: readList(json["telops"], "telops", readTelop),
+    corrections: readList(json["corrections"], "corrections", readCorrection),
+  };
 };

@@ -50,7 +50,7 @@ const writeEditedTranscript = async (transcript: Transcript, result: EditVideoRe
   return editedTranscriptPath;
 };
 
-const NO_HAND_EDITS: HandEdits = { cuts: [], telops: [] };
+const NO_HAND_EDITS: HandEdits = { cuts: [], telops: [], corrections: [] };
 
 const runVideo = async (command: VideoCommand): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);

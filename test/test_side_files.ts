@@ -56,7 +56,7 @@ describe("writeEditedTelops", () => {
   it("overwrites an earlier list with an empty one when the edits have no telops", async () => {
     const telopsPath = path.join(workDir, "stale.telops.json");
     writeFileSync(telopsPath, '[{"start_s": 1, "text": "古い"}]');
-    await writeEditedTelops({ cuts: [], telops: [] }, CLOCK, telopsPath, () => undefined);
+    await writeEditedTelops({ cuts: [], telops: [], corrections: [] }, CLOCK, telopsPath, () => undefined);
     expect(parseTelopsFile(readFileSync(telopsPath, "utf8"))).toEqual([]);
   });
 });

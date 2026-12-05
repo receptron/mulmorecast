@@ -9,9 +9,9 @@
 | ファイル                                                       | 書くコマンド                                      | 読むコマンド                                                                                    |
 | -------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `talk.transcript.json`                                         | `transcribe`。`check --fill` が直します           | `video`（言いよどみのカット）、`check`、`review`（動画の横の一覧）。`talk.mp4` を渡したコマンド |
-| `talk.edits.json`                                              | 自分、または `review`（追記、戻したカットの削除） | `video`                                                                                         |
+| `talk.edits.json`                                              | 自分、または `review`（追記、戻したカットの削除） | `video`（カット、テロップ）。`captions`、`thumbnail`、`podcast`、`blog`、`shorts`（置き換え）   |
 | `talk.edited.mp4`                                              | `video`                                           | `review`、およびこれを渡したすべてのコマンド                                                    |
-| `talk.edited.transcript.json`                                  | `video`（文字起こしがあるとき）                   | 編集後の動画を渡した `captions`、`thumbnail`、`podcast`、`blog`                                 |
+| `talk.edited.transcript.json`                                  | `video`（文字起こしがあるとき）                   | 編集後の動画を渡した `captions`、`thumbnail`、`podcast`、`blog`、`shorts`                       |
 | `talk.edited.telops.json`                                      | `video`（必ず書きます。手のテロップがなければ空） | `captions`、`review`                                                                            |
 | `talk.edited.map.json`                                         | `video`（書き出しが成功した後）                   | `review`                                                                                        |
 | `talk.edited.srt`                                              | `captions`                                        | YouTube の字幕として登録します                                                                  |
