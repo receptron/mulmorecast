@@ -34,7 +34,7 @@
 - `blog`、`podcast`、`captions`、`thumbnail`、`shorts` を既定の文章モデルで使うとき: Claude Code（`claude` が `PATH` にあり、ログイン済み）
 - `transcribe` と `check --fill` を既定の文字起こしで使うとき: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) の `whisper-cli` が `PATH` にあること（Mac では `brew install whisper-cpp`、Windows では公開されている `whisper-cli.exe`）と、そのモデル。標準のモデルは `~/mulmoclaude/models/ggml-large-v3-turbo.bin`（約 1.6 GB。MulmoClaude と MulmoTerminal の音声入力と同じ置き場所）です。モデルが無いときは、取得するコマンドを示して止まります。openai-whisper を使う場合は[設定](docs/configuration.md#providers-and-plugins-mulmorecastconfigjson)を見てください
 - `captions` で `"telopRenderer": "html"` を使うとき: Playwright の画面なし Chromium（`npx playwright-core install chromium-headless-shell`）
-- リポジトリを複製せず npm から入れたとき: 顔の検出（`thumbnail`、`shorts`）と HTML テロップに使うパッケージは任意の依存なので、mulmorecast と一緒には入りません。入れた場所に足してください: `npm install @vladmandic/human @tensorflow/tfjs-core @tensorflow/tfjs-backend-wasm @tensorflow/tfjs-converter`、HTML テロップには `npm install playwright-core`。足りないまま使うと、コマンドはこの入れ方を示して止まります
+- リポジトリを複製せず npm から入れたとき: 顔の検出（`thumbnail`、`shorts`）、HTML テロップ、ブログの点検に使うパッケージは任意の依存なので、mulmorecast と一緒には入りません。入れた場所に足してください: `npm install @vladmandic/human @tensorflow/tfjs-core @tensorflow/tfjs-backend-wasm @tensorflow/tfjs-converter`、HTML テロップには `npm install playwright-core`、`blog` には `npm install chaffjs`。足りないまま使うと、コマンドはこの入れ方を示して止まります
 
 ## すぐに使う
 

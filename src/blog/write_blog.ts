@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
+import { BLOG_CHECK_PACKAGES, requireOptionalPackages } from "../optional_packages.js";
 import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import { buildDraftPrompt, buildRewritePrompt, extractMarkdown } from "./blog_prompt.js";
@@ -27,6 +28,7 @@ const planFixes = (run: CommandRunner, articlePath: string): Promise<string> =>
 
 export const writeBlog = async (transcriptPath: string, outputPath: string, tools: Toolkit = builtinToolkit()): Promise<BlogResult> => {
   const { run, text } = tools;
+  requireOptionalPackages(BLOG_CHECK_PACKAGES, "checking the blog with chaff");
   const transcript = await readCorrectedTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${transcriptPath} has no speech to write about`);
