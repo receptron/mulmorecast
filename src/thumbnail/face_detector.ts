@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { tensor3d } from "@tensorflow/tfjs-core";
 import type { Config, Human } from "@vladmandic/human";
+import { FACE_DETECTION_PACKAGES, importOptional, requireOptionalPackages } from "../optional_packages.js";
+import { isRecord } from "../is_record.js";
 import { type FaceMeasure, toFaceMeasure } from "./face_measure.js";
 
 export interface RgbFrame {
@@ -76,7 +77,13 @@ const overrideFetchDuring = async <Result>(work: () => Promise<Result>): Promise
   }
 };
 
+type TfjsCore = typeof import("@tensorflow/tfjs-core");
+
+const isTfjsCore = (loaded: unknown): loaded is TfjsCore => isRecord(loaded) && typeof loaded["tensor3d"] === "function";
+
 export const createFaceDetector = async (): Promise<FaceDetector> => {
+  requireOptionalPackages(FACE_DETECTION_PACKAGES, "finding the speaker's face (thumbnail and shorts)");
+  const { tensor3d } = await importOptional("@tensorflow/tfjs-core", isTfjsCore);
   const HumanClass = loadHumanClass();
   const human = new HumanClass({
     ...HUMAN_CONFIG,
