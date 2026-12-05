@@ -16,6 +16,7 @@ openai-whisper (the `whisper-cli` provider) needs Python and PyTorch and runs on
 
 - `t_dtw` is when a token ENDS (it matched openai-whisper's word ends on the real run). A word starts where the previous one ended, or its own length back from its end after a pause, so the pause is not counted as the word; `t_dtw_start`, which newer whisper.cpp writes, wins when present.
 - Punctuation tokens are joined to the previous word, as openai-whisper writes them; the filler cut reads punctuation as a pause either way.
+- In a language written with spaces, a token without a leading space continues the previous word (` photos` + `ynthesis`), ending where its last piece ends; in zh/ja/th/lo/my/yue every token is a word (openai-whisper's own split).
 - `modelDir` defaults to the MulmoClaude models folder so one download serves voice input and transcription.
 
 ## Verification

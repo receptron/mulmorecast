@@ -56,7 +56,9 @@ interface Token {
   end_s: number;
   // Newer whisper.cpp writes the DTW start too (t_dtw_start); 1.9.6 writes only the end.
   dtwStart_s?: number;
-  length_s: number;
+  // whisper.cpp's own (coarse) span; only its length is used.
+  from_s: number;
+  to_s: number;
   probability: number;
 }
 
@@ -86,21 +88,38 @@ const toToken = (value: unknown): Token | undefined => {
     text: value["text"],
     end_s: readDtw_s(value["t_dtw"]) ?? offsets.to_s,
     ...(dtwStart_s === undefined ? {} : { dtwStart_s }),
-    length_s: offsets.to_s - offsets.from_s,
+    from_s: offsets.from_s,
+    to_s: offsets.to_s,
     probability: readNumber(value["p"]) ?? 0,
   };
 };
 
 const PUNCTUATION_ONLY = /^\p{P}+$/u;
+const STARTS_WITH_SPACE = /^\s/u;
 
-// Punctuation goes onto the word before it, as openai-whisper writes it ("さん、"); the filler cut reads it as a pause.
-const joinPunctuation = (tokens: readonly Token[]): Token[] =>
+// openai-whisper's own split: in these languages every token is a word; in the rest a word starts at a space.
+const LANGUAGES_WITHOUT_SPACES: ReadonlySet<string> = new Set(["zh", "ja", "th", "lo", "my", "yue"]);
+
+// A token without a leading space continues the word before it (" photos" + "ynthesis"), from its start to the piece's end.
+const appendPiece = (word: Token, piece: Token): Token => ({
+  ...word,
+  text: `${word.text}${piece.text}`,
+  end_s: piece.end_s,
+  to_s: piece.to_s,
+  probability: Math.min(word.probability, piece.probability),
+});
+
+// Punctuation goes onto the word before it, as openai-whisper writes it ("さん、"), keeping its times; the filler cut reads it as a pause.
+const joinTokens = (tokens: readonly Token[], splitsOnSpaces: boolean): Token[] =>
   tokens.reduce<Token[]>((words, token) => {
     const previous = words.at(-1);
-    if (previous === undefined || !PUNCTUATION_ONLY.test(token.text.trim())) {
-      return [...words, token];
+    if (previous === undefined) {
+      return [token];
     }
-    return [...words.slice(0, -1), { ...previous, text: `${previous.text}${token.text.trim()}` }];
+    if (PUNCTUATION_ONLY.test(token.text.trim())) {
+      return [...words.slice(0, -1), { ...previous, text: `${previous.text}${token.text.trim()}` }];
+    }
+    return splitsOnSpaces && !STARTS_WITH_SPACE.test(token.text) ? [...words.slice(0, -1), appendPiece(previous, token)] : [...words, token];
   }, []);
 
 // Without a DTW start, a word starts where the one before it ended, unless a pause came between them:
@@ -108,17 +127,20 @@ const joinPunctuation = (tokens: readonly Token[]): Token[] =>
 const toWords = (tokens: readonly Token[], segmentStart_s: number): TranscriptWord[] =>
   tokens.map((token, index) => {
     const previousEnd_s = tokens[index - 1]?.end_s ?? segmentStart_s;
-    const start_s = Math.min(token.end_s, token.dtwStart_s ?? Math.max(previousEnd_s, token.end_s - token.length_s));
+    const start_s = Math.min(token.end_s, token.dtwStart_s ?? Math.max(previousEnd_s, token.end_s - (token.to_s - token.from_s)));
     return { start_s, end_s: token.end_s, text: token.text.trim(), probability: token.probability };
   });
 
-const toSegment = (value: unknown, index: number): TranscriptSegment => {
+const toSegment = (value: unknown, index: number, splitsOnSpaces: boolean): TranscriptSegment => {
   const offsets = isRecord(value) ? readOffsets(value) : undefined;
   if (!isRecord(value) || typeof value["text"] !== "string" || offsets === undefined) {
     throw new Error(`whisper.cpp segment ${String(index)} has no text or no usable offsets`);
   }
   const rawTokens = Array.isArray(value["tokens"]) ? value["tokens"] : [];
-  const tokens = joinPunctuation(rawTokens.map(toToken).filter((token): token is Token => token !== undefined && token.text.trim() !== ""));
+  const tokens = joinTokens(
+    rawTokens.map(toToken).filter((token): token is Token => token !== undefined && token.text.trim() !== ""),
+    splitsOnSpaces,
+  );
   return { start_s: offsets.from_s, end_s: offsets.to_s, text: value["text"].trim(), words: toWords(tokens, offsets.from_s) };
 };
 
@@ -130,5 +152,6 @@ export const parseWhisperCppJson = (jsonText: string): Transcript => {
   }
   const result = parsed["result"];
   const language = isRecord(result) && typeof result["language"] === "string" ? result["language"] : "";
-  return { language, segments: parsed["transcription"].map(toSegment) };
+  const splitsOnSpaces = !LANGUAGES_WITHOUT_SPACES.has(language);
+  return { language, segments: parsed["transcription"].map((segment, index) => toSegment(segment, index, splitsOnSpaces)) };
 };

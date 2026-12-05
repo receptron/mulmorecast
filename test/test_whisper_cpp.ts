@@ -77,11 +77,47 @@ describe("parseWhisperCppJson", () => {
 
   it("never starts a word after it ends", () => {
     const json = JSON.stringify({
-      transcription: [{ text: "ab", offsets: { from: 0, to: 2000 }, tokens: [token("a", 0, 100, 150), token("b", 100, 900, 120)] }],
+      transcription: [{ text: "ab", offsets: { from: 0, to: 2000 }, tokens: [token(" a", 0, 100, 150), token(" b", 100, 900, 120)] }],
     });
     parseWhisperCppJson(json).segments[0]?.words.forEach((word) => {
       expect(word.start_s).toBeLessThanOrEqual(word.end_s);
     });
+  });
+
+  // From a real English run: " photos" + "ynthesis" is one word, and "-like" carries on "vocabulary". "like" ends
+  // early here, so the pause before "photosynthesis" shows the length is taken over both pieces (one would give 6.37).
+  const ENGLISH_JSON = JSON.stringify({
+    result: { language: "en" },
+    transcription: [
+      {
+        offsets: { from: 4620, to: 7300 },
+        text: " vocabulary-like photosynthesis and",
+        tokens: [
+          token(" vocabulary", 4620, 5600, 540),
+          token("-", 5600, 5670, 568),
+          token("like", 5670, 5960, 590, 0.5),
+          token(" photos", 6130, 6450, 636),
+          token("ynthesis", 6450, 7040, 696, 0.4),
+          token(" and", 7170, 7300, 740),
+        ],
+      },
+    ],
+  });
+
+  it("joins the pieces of a word in a language written with spaces, over the span of all of them", () => {
+    const english = parseWhisperCppJson(ENGLISH_JSON).segments[0]?.words ?? [];
+    expect(english.map((word) => word.text)).toEqual(["vocabulary-like", "photosynthesis", "and"]);
+    expect(english[1]?.end_s).toBeCloseTo(6.96);
+    expect(english[1]?.start_s).toBeCloseTo(6.96 - (7.04 - 6.13));
+    expect(english.map((word) => word.probability)).toEqual([0.5, 0.4, 0.9]);
+  });
+
+  it("keeps each token a word in a language written without spaces", () => {
+    const chinese = JSON.stringify({
+      result: { language: "zh" },
+      transcription: [{ offsets: { from: 0, to: 1000 }, text: "你好", tokens: [token("你", 0, 400, 40), token("好", 400, 800, 80)] }],
+    });
+    expect(parseWhisperCppJson(chinese).segments[0]?.words.map((word) => word.text)).toEqual(["你", "好"]);
   });
 
   it.each([
