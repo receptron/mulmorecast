@@ -15,7 +15,7 @@ const USAGE = [
   `    --margin-db       how far below the speech level a part counts as too quiet (default ${DEFAULT_CUT_OPTIONS.marginDb})`,
   `    --min-cut         shortest quiet part that is cut; shorter pauses stay (default ${DEFAULT_CUT_OPTIONS.minCut_s})`,
   "  transcribe   transcribe with the configured transcriber (word timestamps) into <name>.transcript.json",
-  "               these options go to the transcriber; the defaults are those of the built-in whisper-cli (local Whisper)",
+  "               these options go to the transcriber; the defaults are those of the built-in whisper.cpp transcriber (whisper-cli)",
   `    --model           model (default ${DEFAULT_WHISPER_OPTIONS.model})`,
   `    --language        spoken language (default ${DEFAULT_WHISPER_OPTIONS.language})`,
   '    --initial-prompt  text the model reads first and imitates (default for ja: a line of fillers, so they are kept; "" for none)',
