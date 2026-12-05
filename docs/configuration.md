@@ -46,13 +46,43 @@ Sizes, outlines and margins are in pixels of a 1920x1080 frame and scale with th
 
 ```json
 {
-  "caption": { "font": "Hiragino Sans", "size": 148, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
+  "caption": {
+    "font": "Hiragino Sans",
+    "size": 148,
+    "color": "#FFFFFF",
+    "outlineColor": "#000000",
+    "outline": 5,
+    "bold": true,
+    "margin": 50,
+    "boxColor": "#000000",
+    "boxOpacity": 0
+  },
   "speakerColors": { "host": "#8FD8FF", "other": "#B9F5A0" },
-  "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 200 },
+  "telop": {
+    "font": "Hiragino Sans",
+    "size": 92,
+    "color": "#FFE600",
+    "outlineColor": "#1A1A1A",
+    "outline": 7,
+    "bold": true,
+    "margin": 200,
+    "boxColor": "#000000",
+    "boxOpacity": 0
+  },
   "telopDuration_s": 4,
   "telopRenderer": "ass",
   "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" },
-  "topic": { "font": "Hiragino Sans", "size": 144, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 7, "bold": true, "margin": 36 },
+  "topic": {
+    "font": "Hiragino Sans",
+    "size": 144,
+    "color": "#FFFFFF",
+    "outlineColor": "#000000",
+    "outline": 7,
+    "bold": true,
+    "margin": 36,
+    "boxColor": "#000000",
+    "boxOpacity": 0
+  },
   "showTopics": true,
   "safeArea_pct": 5
 }
@@ -62,15 +92,19 @@ The block above is the full default. `captions --translate` takes the same file 
 
 ### `caption`, `telop` and `topic` (text style)
 
-| Field          | Default (caption / telop / topic) | Meaning                                                                                                                    |
-| -------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `font`         | `Hiragino Sans`                   | font family; may not contain a comma, a line break or `" ' < > \ ; { }`                                                    |
-| `size`         | `148` / `92` / `144`              | font size; at `148` a full caption line just fits inside the 5% safe area, so captions read on a phone                     |
-| `color`        | `#FFFFFF` / `#FFE600` / `#FFFFFF` | text colour; for captions, the guest's colour                                                                              |
-| `outlineColor` | `#000000` / `#1A1A1A` / `#000000` | outline colour                                                                                                             |
-| `outline`      | `5` / `7` / `7`                   | outline width                                                                                                              |
-| `bold`         | `true` / `true` / `true`          | bold text                                                                                                                  |
-| `margin`       | `50` / `200` / `36`               | distance from the frame edge: bottom for captions, top for telops and the topic label; raised to the safe area when closer |
+| Field          | Default (caption / telop / topic) | Meaning                                                                                                                                                                                                                                                                                                                  |
+| -------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `font`         | `Hiragino Sans`                   | font family; may not contain a comma, a line break or `" ' < > \ ; { }`                                                                                                                                                                                                                                                  |
+| `size`         | `148` / `92` / `144`              | font size; at `148` a full caption line just fits inside the 5% safe area, so captions read on a phone                                                                                                                                                                                                                   |
+| `color`        | `#FFFFFF` / `#FFE600` / `#FFFFFF` | text colour; for captions, the guest's colour                                                                                                                                                                                                                                                                            |
+| `outlineColor` | `#000000` / `#1A1A1A` / `#000000` | outline colour                                                                                                                                                                                                                                                                                                           |
+| `outline`      | `5` / `7` / `7`                   | outline width                                                                                                                                                                                                                                                                                                            |
+| `bold`         | `true` / `true` / `true`          | bold text                                                                                                                                                                                                                                                                                                                |
+| `margin`       | `50` / `200` / `36`               | distance from the frame edge: bottom for captions, top for telops and the topic label; raised to the safe area when closer                                                                                                                                                                                               |
+| `boxColor`     | `#000000` (all)                   | colour of the box behind the text                                                                                                                                                                                                                                                                                        |
+| `boxOpacity`   | `0` (all)                         | the box behind the text, from 0 (none) to 1 (solid). Above 0 one box is drawn behind all lines of a caption (libass 0.17+), keeping the outline, so text stays readable over slides. The box reaches the `outline` width past the text, so the margins (top or bottom and the sides) are then measured to the box's edge |
+
+Other keys in a text style (`caption`, `telop`, `topic`, `shorts.hook`, the thumbnail's `text`) are errors.
 
 `topic` is the topic label at the top left: a few words on what is being talked about, shown all the time so a viewer joining midway has context. The telops' default `margin` leaves room for it, so the longest telop and the longest label do not overlap.
 
@@ -89,19 +123,19 @@ The block above is the full default. `captions --translate` takes the same file 
 | `showTopics`          | `true`    | `false` leaves the topic labels out and does not ask the text model for them                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `safeArea_pct`        | `5`       | the safe area: how far in from each edge all text stays, in percent of the frame (below `50`). Captions, telops and the topic label are centred or placed between its sides, and a `margin` closer to the edge is raised to it; the HTML telop banner is no wider than it. Text up to the lengths the tool writes stays inside at the default sizes and the default 5%; a larger size, a wider safe area without a smaller `caption.size`, or a long hand telop can reach past it |
 
-With `"telopRenderer": "html"`, the telop text still takes `telop.font`, `size`, `color` and `outlineColor`. Other keys in `htmlTelop` are errors.
+With `"telopRenderer": "html"`, the telop text still takes `telop.font`, `size`, `color` and `outlineColor`; the banner stands in for `telop.boxColor` and `boxOpacity`. Other keys in `htmlTelop` are errors.
 
 ### Shorts
 
 `shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; the caption size is scaled so a full line fills the room between `shorts.sideMargin` as a full line fills the wide frame's safe area, and their top and bottom margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). Telops inside a clip use `telop` and `telopDuration_s`; `telopRenderer` and `htmlTelop` do not apply (they are always drawn as outlined text). A caption line holding emphasised words is broken shorter, so the larger words still fit between the side margins; telops are broken at the title's line length, as they take its size. Shorts have a title of their own and draw no topic label. What only shorts draw is under `shorts`:
 
-| Field                      | Default                                                                                                                               | Meaning                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shorts.hook`              | `{ "font": "Hiragino Sans", "size": 120, "color": "#FFFFFF", "outlineColor": "#E8175D", "outline": 10, "bold": true, "margin": 560 }` | the opening line; `margin` is from the top, and the clip's telops take the same place once it has gone                                                                                                                                                                                                                                                                                                |
-| `shorts.hookDuration_s`    | `2.5`                                                                                                                                 | how long the opening line stays                                                                                                                                                                                                                                                                                                                                                                       |
-| `shorts.emphasisColor`     | `"#FFE600"`                                                                                                                           | colour of the emphasised words in the captions                                                                                                                                                                                                                                                                                                                                                        |
-| `shorts.emphasisScale_pct` | `120`                                                                                                                                 | their size, in percent of the caption size                                                                                                                                                                                                                                                                                                                                                            |
-| `shorts.sideMargin`        | `140`                                                                                                                                 | left and right margin of all text, in pixels of the 1080-wide short (below `540`): the same on both sides so text stays centred, and clear of the like / comment / share buttons players draw on the right. Published figures for that column vary (roughly 96 to 192), so widen it if your platform needs more. As in 16:9, text up to the lengths the tool writes stays inside at the default sizes |
+| Field                      | Default                                                                                                                                                                       | Meaning                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shorts.hook`              | `{ "font": "Hiragino Sans", "size": 120, "color": "#FFFFFF", "outlineColor": "#E8175D", "outline": 10, "bold": true, "margin": 560, "boxColor": "#000000", "boxOpacity": 0 }` | the opening line; `margin` is from the top, and the clip's telops take the same place once it has gone                                                                                                                                                                                                                                                                                                |
+| `shorts.hookDuration_s`    | `2.5`                                                                                                                                                                         | how long the opening line stays                                                                                                                                                                                                                                                                                                                                                                       |
+| `shorts.emphasisColor`     | `"#FFE600"`                                                                                                                                                                   | colour of the emphasised words in the captions                                                                                                                                                                                                                                                                                                                                                        |
+| `shorts.emphasisScale_pct` | `120`                                                                                                                                                                         | their size, in percent of the caption size                                                                                                                                                                                                                                                                                                                                                            |
+| `shorts.sideMargin`        | `140`                                                                                                                                                                         | left and right margin of all text, in pixels of the 1080-wide short (below `540`): the same on both sides so text stays centred, and clear of the like / comment / share buttons players draw on the right. Published figures for that column vary (roughly 96 to 192), so widen it if your platform needs more. As in 16:9, text up to the lengths the tool writes stays inside at the default sizes |
 
 Other keys in `shorts` are errors. The rest is set on the command line:
 
@@ -129,7 +163,17 @@ Sizes are in pixels of the 1280x720 thumbnail. Full default:
 
 ```json
 {
-  "text": { "font": "Hiragino Sans", "size": 118, "color": "#FFE600", "outlineColor": "#000000", "outline": 9, "bold": true, "margin": 36 },
+  "text": {
+    "font": "Hiragino Sans",
+    "size": 118,
+    "color": "#FFE600",
+    "outlineColor": "#000000",
+    "outline": 9,
+    "bold": true,
+    "margin": 36,
+    "boxColor": "#000000",
+    "boxOpacity": 0
+  },
   "maxLineChars": 9,
   "bandOpacity": 0.45,
   "bandHeight": 300,

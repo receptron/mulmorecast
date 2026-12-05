@@ -12,7 +12,12 @@ export interface TextStyle {
   bold: boolean;
   // Distance from the frame edge (bottom for captions, top for telops and topic labels), in 1080p pixels.
   margin: number;
+  // A box behind the text, from 0 (none) to 1 (solid), so it stays readable over slides or other text in the picture.
+  boxColor: string;
+  boxOpacity: number;
 }
+
+export const NO_BOX = { boxColor: "#000000", boxOpacity: 0 } as const;
 
 // The guest, who does most of the talking, is shown in caption.color; the others get their own colour.
 export type SpeakerColors = Record<Exclude<Speaker, "guest">, string>;
@@ -61,20 +66,20 @@ export interface CaptionStyle {
 // At caption.size 148 a full caption line (16 Japanese characters) just fits inside the 5% safe area of the 1920-wide frame,
 // so captions stay readable on a phone.
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
-  caption: { font: "Hiragino Sans", size: 148, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50 },
+  caption: { font: "Hiragino Sans", size: 148, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50, ...NO_BOX },
   speakerColors: { host: "#8FD8FF", other: "#B9F5A0" },
-  telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 200 },
+  telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 200, ...NO_BOX },
   telopDuration_s: 4,
   telopRenderer: "ass",
   htmlTelop: { band: "#E8175D", bandShade: "#7A002C", border: "#FFFFFF", label: "" },
   shorts: {
-    hook: { font: "Hiragino Sans", size: 120, color: "#FFFFFF", outlineColor: "#E8175D", outline: 10, bold: true, margin: 560 },
+    hook: { font: "Hiragino Sans", size: 120, color: "#FFFFFF", outlineColor: "#E8175D", outline: 10, bold: true, margin: 560, ...NO_BOX },
     hookDuration_s: 2.5,
     emphasisColor: "#FFE600",
     emphasisScale_pct: 120,
     sideMargin: 140,
   },
-  topic: { font: "Hiragino Sans", size: 144, color: "#FFFFFF", outlineColor: "#000000", outline: 7, bold: true, margin: 36 },
+  topic: { font: "Hiragino Sans", size: 144, color: "#FFFFFF", outlineColor: "#000000", outline: 7, bold: true, margin: 36, ...NO_BOX },
   showTopics: true,
   safeArea_pct: 5,
 };
@@ -118,6 +123,14 @@ export const readNumber = (value: unknown, fallback: number, name: string): numb
   return value;
 };
 
+export const readFraction = (value: unknown, fallback: number, name: string): number => {
+  const fraction = readNumber(value, fallback, name);
+  if (fraction > 1) {
+    throw new Error(`style: ${name} must be between 0 and 1`);
+  }
+  return fraction;
+};
+
 const readBelow = (value: unknown, fallback: number, name: string, limit: number): number => {
   const number = readNumber(value, fallback, name);
   if (number >= limit) {
@@ -136,6 +149,15 @@ const readBoolean = (value: unknown, fallback: boolean, name: string): boolean =
   return value;
 };
 
+const rejectUnknownKeys = (value: Record<string, unknown>, known: readonly string[], name: string, hint = ""): void => {
+  const unknownKey = Object.keys(value).find((key) => !known.includes(key));
+  if (unknownKey !== undefined) {
+    throw new Error(`style: ${name}.${unknownKey} is not one of ${known.join(", ")}${hint}`);
+  }
+};
+
+const TEXT_STYLE_KEYS: readonly string[] = ["font", "size", "color", "outlineColor", "outline", "bold", "margin", "boxColor", "boxOpacity"];
+
 export const readTextStyle = (value: unknown, fallback: TextStyle, name: string): TextStyle => {
   if (value === undefined) {
     return fallback;
@@ -143,6 +165,7 @@ export const readTextStyle = (value: unknown, fallback: TextStyle, name: string)
   if (!isRecord(value)) {
     throw new Error(`style: ${name} must be an object`);
   }
+  rejectUnknownKeys(value, TEXT_STYLE_KEYS, name);
   return {
     font: readFont(value["font"], fallback.font, `${name}.font`),
     size: readNumber(value["size"], fallback.size, `${name}.size`),
@@ -151,6 +174,8 @@ export const readTextStyle = (value: unknown, fallback: TextStyle, name: string)
     outline: readNumber(value["outline"], fallback.outline, `${name}.outline`),
     bold: readBoolean(value["bold"], fallback.bold, `${name}.bold`),
     margin: readNumber(value["margin"], fallback.margin, `${name}.margin`),
+    boxColor: readColor(value["boxColor"], fallback.boxColor, `${name}.boxColor`),
+    boxOpacity: readFraction(value["boxOpacity"], fallback.boxOpacity, `${name}.boxOpacity`),
   };
 };
 
@@ -175,10 +200,7 @@ const readSpeakerColors = (value: unknown, fallback: SpeakerColors): SpeakerColo
   if (!isRecord(value)) {
     throw new Error("style: speakerColors must be an object");
   }
-  const unknownKey = Object.keys(value).find((key) => !SPEAKER_COLOR_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(`style: speakerColors.${unknownKey} is not one of ${SPEAKER_COLOR_KEYS.join(", ")} (the guest takes caption.color)`);
-  }
+  rejectUnknownKeys(value, SPEAKER_COLOR_KEYS, "speakerColors", " (the guest takes caption.color)");
   return {
     host: readColor(value["host"], fallback.host, "speakerColors.host"),
     other: readColor(value["other"], fallback.other, "speakerColors.other"),
@@ -215,10 +237,7 @@ const readHtmlTelopStyle = (value: unknown, fallback: HtmlTelopStyle): HtmlTelop
   if (!isRecord(value)) {
     throw new Error("style: htmlTelop must be an object");
   }
-  const unknownKey = Object.keys(value).find((key) => !HTML_TELOP_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(`style: htmlTelop.${unknownKey} is not one of ${HTML_TELOP_KEYS.join(", ")}`);
-  }
+  rejectUnknownKeys(value, HTML_TELOP_KEYS, "htmlTelop");
   return {
     band: readColor(value["band"], fallback.band, "htmlTelop.band"),
     bandShade: readColor(value["bandShade"], fallback.bandShade, "htmlTelop.bandShade"),
@@ -236,10 +255,7 @@ const readShortsStyle = (value: unknown, fallback: ShortsStyle): ShortsStyle => 
   if (!isRecord(value)) {
     throw new Error("style: shorts must be an object");
   }
-  const unknownKey = Object.keys(value).find((key) => !SHORTS_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(`style: shorts.${unknownKey} is not one of ${SHORTS_KEYS.join(", ")}`);
-  }
+  rejectUnknownKeys(value, SHORTS_KEYS, "shorts");
   return {
     hook: readTextStyle(value["hook"], fallback.hook, "shorts.hook"),
     hookDuration_s: readNumber(value["hookDuration_s"], fallback.hookDuration_s, "shorts.hookDuration_s"),
