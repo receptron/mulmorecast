@@ -72,6 +72,13 @@ describe("safe area numbers", () => {
     expect(insideSafeArea(DEFAULT_CAPTION_STYLE.telop, area).margin).toBe(DEFAULT_CAPTION_STYLE.telop.margin);
   });
 
+  it("keeps a boxed style's box inside too: the box reaches the outline width beyond the text", () => {
+    const area = { side: 96, vertical: 54 };
+    const boxed = { ...atEdge(DEFAULT_CAPTION_STYLE.caption), boxOpacity: 0.75, outline: 5 };
+    expect(insideSafeArea(boxed, area).margin).toBe(59);
+    expect(insideSafeArea({ ...boxed, margin: 80 }, area).margin).toBe(80);
+  });
+
   it("leaves the room between the sides", () => {
     expect(roomBetweenSides(1920, 96)).toBe(1728);
   });

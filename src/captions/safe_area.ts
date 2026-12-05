@@ -17,6 +17,9 @@ export const percentSafeArea = (width: number, height: number, safeArea_pct: num
 });
 
 // A style's margin is from the top or the bottom edge; it never comes closer to that edge than the safe area.
-export const insideSafeArea = (style: TextStyle, area: SafeArea): TextStyle => ({ ...style, margin: Math.max(style.margin, area.vertical) });
+// libass pads a box by the outline width beyond the text, so a boxed style keeps that much further in.
+const boxReach = (style: TextStyle): number => (style.boxOpacity > 0 ? style.outline : 0);
+
+export const insideSafeArea = (style: TextStyle, area: SafeArea): TextStyle => ({ ...style, margin: Math.max(style.margin, area.vertical + boxReach(style)) });
 
 export const roomBetweenSides = (frameWidth: number, side: number): number => frameWidth - 2 * side;

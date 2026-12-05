@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CAPTION_STYLE, parseCaptionStyle } from "../src/captions/style.js";
 import { DEFAULT_CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { buildAss, buildSrt } from "../src/captions/subtitle_files.js";
+import { assColorWithOpacity } from "../src/captions/ass.js";
 
 const cues = [
   { start_s: 0, end_s: 1.2345, text: "今日は いい天気" },
@@ -40,6 +41,22 @@ describe("buildAss", () => {
     expect(ass).toContain("Style: Caption-other,Hiragino Sans,148,&H00A0F5B9,&H00A0F5B9,&H00000000,");
     expect(ass).not.toContain("Caption-guest");
     expect(ass).toContain("Style: Telop,Hiragino Sans,92,&H0000E6FF,&H0000E6FF,&H001A1A1A,&H80000000,-1,0,0,0,100,100,0,0,1,7,0,8,96,96,200,1");
+  });
+
+  it("puts a translucent box behind text whose style asks for one, and keeps the outline", () => {
+    const boxed = parseCaptionStyle(JSON.stringify({ caption: { boxColor: "#202020", boxOpacity: 0.75 } }));
+    const withBox = buildAss({ cues, telops: [], topics: [] }, boxed, DEFAULT_CAPTION_RULES);
+    expect(withBox).toContain("Style: Caption,Hiragino Sans,148,&H00FFFFFF,&H00FFFFFF,&H00000000,&H40202020,-1,0,0,0,100,100,0,0,4,5,0,2,96,96,59,1");
+    expect(withBox).toContain("Style: Caption-host,Hiragino Sans,148,&H00FFD88F,&H00FFD88F,&H00000000,&H40202020,-1,0,0,0,100,100,0,0,4,5,");
+    expect(withBox).toContain("Style: Telop,Hiragino Sans,92,&H0000E6FF,&H0000E6FF,&H001A1A1A,&H80000000,-1,0,0,0,100,100,0,0,1,7,");
+  });
+
+  it("reads boxColor and boxOpacity and rejects an opacity above 1 or a colour that is not #RRGGBB", () => {
+    expect(parseCaptionStyle(JSON.stringify({ telop: { boxOpacity: 1 } })).telop).toMatchObject({ boxColor: "#000000", boxOpacity: 1 });
+    expect(DEFAULT_CAPTION_STYLE.caption).toMatchObject({ boxColor: "#000000", boxOpacity: 0 });
+    expect(() => parseCaptionStyle(JSON.stringify({ caption: { boxOpacity: 1.2 } }))).toThrow(/caption.boxOpacity must be between 0 and 1/);
+    expect(() => parseCaptionStyle(JSON.stringify({ caption: { boxOpacity: -0.1 } }))).toThrow(/caption.boxOpacity must be a number of 0 or more/);
+    expect(() => parseCaptionStyle(JSON.stringify({ topic: { boxColor: "black" } }))).toThrow(/topic.boxColor must be a colour/);
   });
 
   it("shows each caption in its speaker's style; the guest and an unknown speaker take the caption style", () => {
@@ -141,5 +158,15 @@ describe("parseCaptionStyle", () => {
     ],
   ])("rejects %s", (_name, json, message) => {
     expect(() => parseCaptionStyle(json)).toThrow(message);
+  });
+});
+
+describe("assColorWithOpacity", () => {
+  it.each([
+    [1, "&H00112233"],
+    [0.5, "&H80112233"],
+    [0, "&HFF112233"],
+  ])("writes opacity %s as alpha first: %s", (opacity, expected) => {
+    expect(assColorWithOpacity("#332211", opacity)).toBe(expected);
   });
 });

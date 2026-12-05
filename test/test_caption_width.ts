@@ -102,6 +102,22 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
   );
 
   it(
+    "draws a box beyond the text of a full two-line caption, still inside the safe area",
+    async () => {
+      const text = fullJapaneseLine(DEFAULT_CUE_OPTIONS.maxLineChars * 2);
+      const boxed = { ...DEFAULT_CAPTION_STYLE, caption: { ...DEFAULT_CAPTION_STYLE.caption, boxColor: "#FFFFFF", boxOpacity: 0.5 } };
+      const draw = async (style: typeof DEFAULT_CAPTION_STYLE): Promise<InkBox> =>
+        inkBox(buildAss({ cues: [{ start_s: 0, end_s: 1, text }], telops: [], topics: [] }, style, DEFAULT_CAPTION_RULES), CAPTION_WIDTH, CAPTION_HEIGHT);
+      const plain = await draw(DEFAULT_CAPTION_STYLE);
+      const box = await draw(boxed);
+      expectInside(box, CAPTION_WIDTH, CAPTION_HEIGHT, WIDE_AREA);
+      expect(box.top).toBeLessThan(plain.top);
+      expect(box.left).toBeLessThan(plain.left);
+    },
+    RENDER_TIMEOUT_MS,
+  );
+
+  it(
     "fills most of the wide frame with a full compact line at its smaller size, and never overflows",
     async () => {
       const text = fullJapaneseLine(CAPTION_RULES.compact.maxLineChars);

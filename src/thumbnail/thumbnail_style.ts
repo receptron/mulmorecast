@@ -1,4 +1,4 @@
-import { readNumber, readTextStyle, type TextStyle } from "../captions/style.js";
+import { NO_BOX, readFraction, readNumber, readTextStyle, type TextStyle } from "../captions/style.js";
 import { isRecord } from "../is_record.js";
 
 export interface ThumbnailStyle {
@@ -14,19 +14,11 @@ export interface ThumbnailStyle {
 
 // Sizes are in pixels of the 1280x720 thumbnail.
 export const DEFAULT_THUMBNAIL_STYLE: ThumbnailStyle = {
-  text: { font: "Hiragino Sans", size: 118, color: "#FFE600", outlineColor: "#000000", outline: 9, bold: true, margin: 36 },
+  text: { font: "Hiragino Sans", size: 118, color: "#FFE600", outlineColor: "#000000", outline: 9, bold: true, margin: 36, ...NO_BOX },
   maxLineChars: 9,
   bandOpacity: 0.45,
   bandHeight: 300,
   maxZoom: 1.3,
-};
-
-const readFraction = (value: unknown, fallback: number, name: string): number => {
-  const fraction = readNumber(value, fallback, name);
-  if (fraction > 1) {
-    throw new Error(`style: ${name} must be between 0 and 1`);
-  }
-  return fraction;
 };
 
 const readLineChars = (value: unknown, fallback: number): number => {
