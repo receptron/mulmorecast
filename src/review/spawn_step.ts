@@ -7,11 +7,12 @@ export const spawnCliStep =
   (args, onOutput) =>
     new Promise((resolve, reject) => {
       const child = spawn(nodePath, [cliPath, ...args], { stdio: ["ignore", "pipe", "pipe"] });
-      child.stdout.on("data", (chunk: Buffer) => {
-        onOutput(chunk.toString("utf8"));
-      });
-      child.stderr.on("data", (chunk: Buffer) => {
-        onOutput(chunk.toString("utf8"));
+      // The streams decode, so a character split across two chunks arrives whole.
+      [child.stdout, child.stderr].forEach((stream) => {
+        stream.setEncoding("utf8");
+        stream.on("data", (text: string) => {
+          onOutput(text);
+        });
       });
       child.once("error", (error) => {
         reject(new Error(`could not start ${args.at(0) ?? "the step"}: ${error.message}`));

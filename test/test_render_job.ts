@@ -203,6 +203,17 @@ describe("spawnCliStep", () => {
     expect(output.join("")).toContain("note");
   });
 
+  it("keeps a character whole when its bytes arrive in two chunks", async () => {
+    const splitScript = path.join(workDir, "split_cli.mjs");
+    writeFileSync(
+      splitScript,
+      'const b = Buffer.from("話"); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 50);\n',
+    );
+    const output: string[] = [];
+    await spawnCliStep(process.execPath, splitScript)(["video"], (text) => output.push(text));
+    expect(output.join("")).toBe("話");
+  });
+
   it("rejects with the step and its exit code when it fails", async () => {
     await expect(spawnCliStep(process.execPath, script)(["bad"], () => undefined)).rejects.toThrow("bad failed (exit code 3); see the log above");
   });
