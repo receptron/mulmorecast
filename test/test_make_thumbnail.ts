@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { createFaceDetector } from "../src/thumbnail/face_detector.js";
 import { makeThumbnail } from "../src/thumbnail/make_thumbnail.js";
+import { DEFAULT_THUMBNAIL_STYLE } from "../src/thumbnail/thumbnail_style.js";
 import { libassReady } from "./ffmpeg_ready.js";
 
 const E2E_TIMEOUT_MS = 180_000;
@@ -14,6 +15,8 @@ const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-thumbnail-test-"));
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
+
+const PROBE_SIX_SECONDS = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6" }], format: { duration: "6" } });
 
 const TRANSCRIPT = { language: "ja", segments: [{ start_s: 1, end_s: 4, text: "仕様書は要らないという話です", words: [] }] };
 
@@ -81,9 +84,7 @@ describe("makeThumbnail before rendering", () => {
     writeFileSync(transcriptPath, JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 1, text: " ", words: [] }] }));
     const run: CommandRunner = (command) => {
       calls.push(command);
-      return Promise.resolve(
-        command === "ffprobe" ? JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6" }], format: { duration: "6" } }) : "",
-      );
+      return Promise.resolve(command === "ffprobe" ? PROBE_SIX_SECONDS : "");
     };
     await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "x.jpg"), undefined, builtinToolkit(run))).rejects.toThrow(/no speech/);
     expect(calls).toEqual(["ffprobe"]);
@@ -92,15 +93,30 @@ describe("makeThumbnail before rendering", () => {
   it("gives up after a second unusable catch line", async () => {
     const transcriptPath = path.join(workDir, "t.json");
     writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
-    const run: CommandRunner = (command) =>
-      Promise.resolve(
-        command === "ffprobe"
-          ? JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6" }], format: { duration: "6" } })
-          : "わかりません",
-      );
+    const run: CommandRunner = (command) => Promise.resolve(command === "ffprobe" ? PROBE_SIX_SECONDS : "わかりません");
     await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "y.jpg"), undefined, builtinToolkit(run))).rejects.toThrow(
       /no catch line.*\(twice\)/,
     );
+  });
+
+  it("refuses a topic the text model found no moment for, before reading any frame", async () => {
+    const transcriptPath = path.join(workDir, "topic.json");
+    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    const calls: string[] = [];
+    const prompts: string[] = [];
+    const run: CommandRunner = (command, _args, input) => {
+      calls.push(command);
+      if (command === "claude") {
+        prompts.push(input ?? "");
+      }
+      return Promise.resolve(command === "ffprobe" ? PROBE_SIX_SECONDS : JSON.stringify({ catch: "仕様書は要らない", moments: [] }));
+    };
+    const options = { style: DEFAULT_THUMBNAIL_STYLE, topic: "会計" };
+    await expect(makeThumbnail("talk.mp4", transcriptPath, path.join(workDir, "z.jpg"), options, builtinToolkit(run))).rejects.toThrow(
+      /no moment .* about "会計"/,
+    );
+    expect(calls).toEqual(["ffprobe", "claude"]);
+    expect(prompts[0]).toContain("「会計」");
   });
 });
 

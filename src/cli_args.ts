@@ -32,6 +32,7 @@ const USAGE = [
   "                      <name>.<tag>.srt, <name>.<tag>.captions.json and <name>.<tag>.captioned.mp4",
   "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
+  '    --topic           what the thumbnail should be about, e.g. --topic "Bill Gates": its catch line and frame come from there',
   "  shorts       cut <name>.short-01.mp4, ... (vertical 9:16, captions and a title) from moments the text model picks",
   "               as stand-alone, listed in <name>.shorts.json; uses <name>.captions.json from captions when present",
   "    --style           the captions style JSON (fonts, sizes, colours of the captions and of the title)",
@@ -93,6 +94,7 @@ export interface CaptionsCommand extends StyledCommand {
 
 export interface ThumbnailCommand extends StyledCommand {
   kind: "thumbnail";
+  topic?: string;
 }
 
 export interface ShortsCommand extends StyledCommand {
@@ -252,12 +254,6 @@ const parseCaptionsCommand = (argv: readonly string[]): ParsedCommand => {
   return { command, configPath };
 };
 
-const parseStyledCommand = (kind: "thumbnail", argv: readonly string[]): ParsedCommand => {
-  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, { ...CONFIG_OPTION, style: { type: "string" } } as const)));
-  const stylePath = values.style;
-  return { command: { kind, ...readInputAndOutput(positionals), ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
-};
-
 const readTopics = (values: readonly string[] | undefined): string[] =>
   (values ?? []).map((value) => {
     const topic = value.replaceAll(/\s+/gu, " ").trim();
@@ -266,6 +262,30 @@ const readTopics = (values: readonly string[] | undefined): string[] =>
     }
     return topic;
   });
+
+// One thumbnail has one catch line, so it can be about one topic only.
+const readSingleTopic = (values: readonly string[] | undefined): string | undefined => {
+  const topics = readTopics(values);
+  if (topics.length > 1) {
+    throw new Error("thumbnail takes one --topic; a thumbnail has one catch line");
+  }
+  return topics[0];
+};
+
+const THUMBNAIL_OPTIONS = { ...CONFIG_OPTION, style: { type: "string" }, topic: { type: "string", multiple: true } } as const;
+
+const parseThumbnailCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, THUMBNAIL_OPTIONS)));
+  const stylePath = values.style;
+  const topic = readSingleTopic(values.topic);
+  const command: ThumbnailCommand = {
+    kind: "thumbnail",
+    ...readInputAndOutput(positionals),
+    ...(stylePath === undefined ? {} : { stylePath }),
+    ...(topic === undefined ? {} : { topic }),
+  };
+  return { command, configPath };
+};
 
 const SHORTS_OPTIONS = {
   ...CONFIG_OPTION,
@@ -309,7 +329,7 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): ParsedCom
     case "captions":
       return parseCaptionsCommand(argv);
     case "thumbnail":
-      return parseStyledCommand(kind, argv);
+      return parseThumbnailCommand(argv);
     case "shorts":
       return parseShortsCommand(argv);
   }

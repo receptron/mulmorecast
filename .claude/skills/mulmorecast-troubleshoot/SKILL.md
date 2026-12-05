@@ -25,6 +25,7 @@ Every command prints one error line and exits 1. Read that line, match it below,
 | `cannot start the headless browser for HTML telops`                                                          | `npx playwright-core install chromium-headless-shell`.                                                                             |
 | `--translate takes a language tag such as en, zh-TW or zh-Hant-TW`                                           | Give a tag like `en`.                                                                                                              |
 | `no usable … translation for the lines at … (asked 3 times)`                                                 | The model gave no usable answer for those lines in three asks; run again.                                                          |
+| `found no moment in … where the talk is about "…"` from `thumbnail --topic`                                  | The text model found no place where that topic is discussed. Try other words for it, or leave `--topic` out.                       |
 | `the model returned no …`                                                                                    | The text model's answer could not be read. Run again; if it repeats, check the provider in `mulmorecast.config.json`.              |
 
 ## YouTube rejects the SRT

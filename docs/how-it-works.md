@@ -56,8 +56,8 @@ Because the page can write a file and start a render, it only answers requests a
 
 ## thumbnail
 
-1. The text model reads the transcript and answers with a catch line of up to 16 characters and up to three moments where it is said. A line that comes back too long is sent back once.
-2. Candidate frames are taken around those moments and across the whole video, and scored on this machine. A face detector ([Human](https://github.com/vladmandic/human), WebAssembly, models shipped in the package) finds the speaker's face, how far it is turned, and whether the eyes are shut or looking down; sharpness, stillness (little change a fifth of a second either side) and exposure break ties.
+1. The text model reads the transcript and answers with a catch line of up to 16 characters and up to three moments where it is said. A line that comes back too long is sent back once. With `--topic`, the line and the moments come from where that topic is discussed; if the model finds no moment for it, the command stops with an error naming the topic.
+2. Candidate frames are taken around those moments and across the whole video (only around the moments with `--topic`, so the picture is from that part), and scored on this machine. A face detector ([Human](https://github.com/vladmandic/human), WebAssembly, models shipped in the package) finds the speaker's face, how far it is turned, and whether the eyes are shut or looking down; sharpness, stillness (little change a fifth of a second either side) and exposure break ties.
 3. The picture is cropped towards the face (up to `maxZoom`), the catch line is drawn large on the side away from the face over a dark band, and the result is saved as a 1280x720 JPEG.
 
 ## shorts

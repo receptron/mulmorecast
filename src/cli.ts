@@ -178,9 +178,11 @@ const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<vo
 const runThumbnail = async (command: ThumbnailCommand, tools: Toolkit): Promise<void> => {
   const outputPaths = buildOutputPaths(command.inputPath, command.outputDir);
   const style: ThumbnailStyle = await readStyle(command.stylePath, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle);
-  const result = await makeThumbnail(command.inputPath, outputPaths.transcript, outputPaths.thumbnail, style, tools);
+  const { topic } = command;
+  const result = await makeThumbnail(command.inputPath, outputPaths.transcript, outputPaths.thumbnail, { style, topic }, tools);
   const face = result.faceFound ? "" : ", no face found in any candidate";
-  console.log(`"${result.catchLine}" on the frame at ${formatTimestamp(result.time_s)} (best of ${String(result.candidateCount)}${face})`);
+  const about = topic === undefined ? "" : ` about "${topic}"`;
+  console.log(`"${result.catchLine}"${about} on the frame at ${formatTimestamp(result.time_s)} (best of ${String(result.candidateCount)}${face})`);
   console.log(outputPaths.thumbnail);
 };
 

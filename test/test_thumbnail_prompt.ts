@@ -6,6 +6,15 @@ describe("buildThumbnailPrompt", () => {
     const prompt = buildThumbnailPrompt({ language: "ja", segments: [{ start_s: 62, end_s: 64, text: "本題です", words: [] }] });
     expect(prompt).toContain('"catch"');
     expect(prompt).toContain("[1:02] 本題です");
+    expect(prompt).not.toContain("次の話題");
+  });
+
+  it("asks for the catch line and moments from the given topic, ahead of the transcript", () => {
+    const prompt = buildThumbnailPrompt({ language: "ja", segments: [{ start_s: 62, end_s: 64, text: "本題です", words: [] }] }, "仕様書");
+    expect(prompt).toContain("次の話題について話しているところから一言と場面を選んでください:「仕様書」");
+    expect(prompt).toContain("moments は空");
+    expect(prompt.indexOf("「仕様書」")).toBeLessThan(prompt.indexOf("書き起こし:"));
+    expect(prompt.indexOf("書き起こし:")).toBeLessThan(prompt.indexOf("[1:02] 本題です"));
   });
 });
 

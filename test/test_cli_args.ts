@@ -168,6 +168,15 @@ describe("parseCli", () => {
     });
   });
 
+  it("parses one thumbnail --topic and rejects a second or an empty one", () => {
+    expect(parseCli(["thumbnail", "talk.mp4", "--topic", "  Bill\n Gates "])).toEqual({
+      ok: true,
+      command: { kind: "thumbnail", inputPath: "talk.mp4", outputDir: "output", topic: "Bill Gates" },
+    });
+    expect(failureMessage(["thumbnail", "talk.mp4", "--topic", "a", "--topic", "b"])).toContain("thumbnail takes one --topic");
+    expect(failureMessage(["thumbnail", "talk.mp4", "--topic", " "])).toContain("--topic needs some words");
+  });
+
   it("parses captions --caption-rules and rejects an unknown preset or one given with --translate", () => {
     expect(parseCli(["captions", "talk.edited.mp4", "--caption-rules", "film"])).toMatchObject({ ok: true, command: { kind: "captions", rules: "film" } });
     expect(parseCli(["captions", "talk.edited.mp4"])).not.toHaveProperty("command.rules");

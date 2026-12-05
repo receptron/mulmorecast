@@ -123,10 +123,10 @@ Writes `<name>.srt`, `<name>.captioned.mp4` and `<name>.captions.json` (the word
 ### thumbnail
 
 ```bash
-node lib/cli.js thumbnail <edited-video> [output-dir] [--style <style.json>]
+node lib/cli.js thumbnail <edited-video> [output-dir] [--style <style.json>] [--topic <words>]
 ```
 
-Writes a 1280x720 `<name>.thumbnail.jpg`. The text model picks a catch line and where it is said; frames around there are scored on this machine for the speaker's face, sharpness and stillness. See [Thumbnail style](docs/configuration.md#thumbnail-style-thumbnail---style).
+Writes a 1280x720 `<name>.thumbnail.jpg`. The text model picks a catch line and where it is said; frames around there are scored on this machine for the speaker's face, sharpness and stillness. `--topic "Bill Gates"` (once) takes the catch line and the picture from where that topic is discussed. See [Thumbnail style](docs/configuration.md#thumbnail-style-thumbnail---style).
 
 ### shorts
 
