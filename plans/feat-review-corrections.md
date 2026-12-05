@@ -8,7 +8,7 @@ The edits file's `corrections` (#61) are written by hand today. The review page 
 - A "誤 → 正" form on the left. Selecting text in the list fills 誤. While typing, the page says in how many places 誤 appears in the shown text.
 - The current corrections are listed with a 消す button each.
 - Saving sends `corrections` (new `{from, to}`) and `removeCorrections` (`{index, from, to}`) with the cuts and telops. New entries are appended with `"note": "review"`. A removal goes through only while the entry at that index still has that `from` and `to`; otherwise the save is refused, the same rule as hand cuts.
-- The server's message counts added and removed corrections when there are any.
+- The server's message counts added and removed corrections when there are any, and names the next commands: `video` then `captions` when the save changed cuts or telops (or nothing), only `captions` and the other outputs when it changed corrections alone.
 
 ## Decisions
 

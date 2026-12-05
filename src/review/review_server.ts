@@ -15,8 +15,8 @@ export interface ReviewSession {
   map: EditMap;
   editedVideoPath: string;
   editsPath: string;
-  // What to run after saving, shown on the page.
-  nextSteps: string;
+  // What to run after saving, shown on the page: cuts and telops change the edited video, corrections only the outputs.
+  nextSteps: { afterEdit: string; afterCorrections: string };
 }
 
 // Enough for thousands of cuts and telops; a larger body is not something the page sends.
@@ -92,6 +92,12 @@ const describeSave = (request: ReviewRequest): string =>
     ...countIfAny(request.removals.corrections.length, "corrections removed"),
   ].join(", ");
 
+const changesVideo = (request: ReviewRequest): boolean =>
+  request.cuts.length > 0 ||
+  request.telops.length > 0 ||
+  request.removals.cuts.length > 0 ||
+  request.corrections.length + request.removals.corrections.length === 0;
+
 const saveEdits = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
     throw new RequestError(HTTP_BAD_REQUEST, "expected application/json");
@@ -101,7 +107,9 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   const existing = await readExisting(session.editsPath);
   const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(removeFromEditsJson(existing, additions.removals), additions, REVIEW_NOTE));
   await writeFileAtomic(session.editsPath, merged);
-  sendJson(response, HTTP_OK, { message: `${describeSave(additions)} saved to ${session.editsPath}. ${session.nextSteps}` });
+  sendJson(response, HTTP_OK, {
+    message: `${describeSave(additions)} saved to ${session.editsPath}. ${changesVideo(additions) ? session.nextSteps.afterEdit : session.nextSteps.afterCorrections}`,
+  });
 };
 
 const serveVideo = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {

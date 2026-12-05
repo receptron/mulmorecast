@@ -3,6 +3,7 @@ import { request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { isRecord } from "../src/is_record.js";
 import { serializeEditMap } from "../src/review/edit_map.js";
 import type { ReviewSession } from "../src/review/review_server.js";
 import { listenForReview, loadReviewSession } from "../src/review/review_session.js";
@@ -49,7 +50,7 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
     map: MAP,
     editedVideoPath,
     editsPath,
-    nextSteps: "Run video.",
+    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions." },
   };
 };
 
@@ -296,6 +297,11 @@ describe("review server removing hand cuts", () => {
   });
 });
 
+const messageOf = (reply: Reply): string => {
+  const parsed: unknown = JSON.parse(reply.body.toString("utf8"));
+  return isRecord(parsed) && typeof parsed["message"] === "string" ? parsed["message"] : "";
+};
+
 describe("review server corrections", () => {
   const ONE_CORRECTION = JSON.stringify({ cuts: [{ start: "0:01", end: "0:02" }], corrections: [{ from: "反省", to: "半生", note: "mine" }] });
 
@@ -305,13 +311,26 @@ describe("review server corrections", () => {
     const reply = await postEdits(port, { corrections: [{ from: " New Yrok", to: "New York" }], removeCorrections: [{ index: 0, from: "反省", to: "半生" }] });
     expect(reply.status).toBe(200);
     expect(JSON.parse(reply.body.toString("utf8"))).toStrictEqual({
-      message: `0 cuts, 0 telops, 1 corrections, 1 corrections removed saved to ${session.editsPath}. Run video.`,
+      message: `0 cuts, 0 telops, 1 corrections, 1 corrections removed saved to ${session.editsPath}. Run captions.`,
     });
     expect(JSON.parse(readFileSync(session.editsPath, "utf8"))).toStrictEqual({
       cuts: [{ start: "0:01", end: "0:02" }],
       telops: [],
       corrections: [{ from: " New Yrok", to: "New York", note: "review" }],
     });
+  });
+
+  it("asks for a video run when a save also changes cuts or telops, or changes nothing", async () => {
+    const session = newSession("fixmixed", ONE_CORRECTION);
+    const port = await start(session);
+    const withCut = await postEdits(port, { corrections: [{ from: "a", to: "b" }], cuts: [{ start_s: 0, end_s: 1 }] });
+    expect(messageOf(withCut)).toMatch(/Run video\.$/);
+    const withTelop = await postEdits(port, { removeCorrections: [{ index: 0, from: "反省", to: "半生" }], telops: [{ at_s: 1, text: "本題" }] });
+    expect(messageOf(withTelop)).toMatch(/Run video\.$/);
+    const undoCut = await postEdits(port, { corrections: [{ from: "c", to: "d" }], removeCuts: [{ index: 0, start_s: 1, end_s: 2 }] });
+    expect(messageOf(undoCut)).toMatch(/Run video\.$/);
+    const nothing = await postEdits(port, {});
+    expect(messageOf(nothing)).toMatch(/Run video\.$/);
   });
 
   it("refuses, changing nothing, when the correction at that place is not the one the page showed", async () => {

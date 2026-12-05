@@ -35,7 +35,7 @@ const sessionIn = (name: string, data: Omit<ReviewData, "title" | "editsPath">, 
     map: MAP,
     editedVideoPath,
     editsPath,
-    nextSteps: "Run video.",
+    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions." },
   };
 };
 
@@ -178,7 +178,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator(".pending b, .pending img").count()).resolves.toBe(0);
         await page.click("#save");
         await page.waitForSelector("#status:not(:empty)");
-        await expect(page.locator("#status").textContent()).resolves.toContain("1 corrections, 1 corrections removed saved");
+        await expect(page.locator("#status").textContent()).resolves.toMatch(/1 corrections, 1 corrections removed saved .*Run captions\.$/);
       });
       expect(JSON.parse(readFileSync(session.editsPath, "utf8"))).toStrictEqual({
         cuts: [],

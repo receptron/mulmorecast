@@ -46,7 +46,10 @@ export const loadReviewSession = async (inputPath: string, outputDir: string): P
     map,
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,
-    nextSteps: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${outputPaths.video} ${outputDir}`,
+    nextSteps: {
+      afterEdit: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${outputPaths.video} ${outputDir}`,
+      afterCorrections: `To apply: mulmorecast captions ${outputPaths.video} ${outputDir}, then any other output again (no video run needed)`,
+    },
   };
 };
 
