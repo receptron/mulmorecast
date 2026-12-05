@@ -86,6 +86,10 @@ export const planEdit = async (
   return { ...analysis, fillerCuts, frameRanges };
 };
 
+// Renders a plan from planEdit, so a host can show the plan first and render it once it is agreed.
+export const renderPlan = (inputPath: string, outputPath: string, plan: EditPlan, run: CommandRunner = runCommand): Promise<void> =>
+  renderInPasses(inputPath, outputPath, plan.frameRanges, plan.timeline, run);
+
 export const editVideo = async (
   inputPath: string,
   outputPath: string,
@@ -94,6 +98,6 @@ export const editVideo = async (
   handCuts: readonly TimeRange[] = [],
 ): Promise<EditVideoResult> => {
   const plan = await planEdit(inputPath, options, transcript, handCuts);
-  await renderInPasses(inputPath, outputPath, plan.frameRanges, plan.timeline);
+  await renderPlan(inputPath, outputPath, plan);
   return plan;
 };

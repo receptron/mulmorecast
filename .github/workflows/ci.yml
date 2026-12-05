@@ -38,3 +38,7 @@ jobs:
         run: yarn typecheck
       - name: test
         run: yarn test
+      - name: package smoke (packed, installed without the optional peers)
+        run: yarn vitest run test/test_package_smoke.ts
+        env:
+          PACKAGE_SMOKE: "1"

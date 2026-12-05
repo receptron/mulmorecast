@@ -4,7 +4,7 @@ export { checkVideoTranscript, transcribeVideo, type InputAndOutputDir } from ".
 export { makeCaptionsFor, translateCaptionsFor, type CaptionFilePaths, type CaptionsStepRequest } from "./steps/captions_step.js";
 export { makePodcastFor, makeShortsFor, makeThumbnailFor, writeBlogFor, type ShortsStepRequest, type ThumbnailStepRequest } from "./steps/output_steps.js";
 
-export { editVideo, planEdit, type EditPlan, type EditVideoResult } from "./video/edit_video.js";
+export { editVideo, planEdit, renderPlan, type EditPlan, type EditVideoResult } from "./video/edit_video.js";
 export { DEFAULT_CUT_OPTIONS, type CutOptions, type CutPlan, type TimeRange } from "./video/plan_cuts.js";
 export type { FrameRange, FrameRate } from "./video/frame_grid.js";
 

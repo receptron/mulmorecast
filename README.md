@@ -157,7 +157,7 @@ Writes `<name>.blog.md`: an article with a `## チャプター` list that YouTub
 
 `import { … } from "mulmorecast"` gives each command as a function that returns what it made instead of printing it, with the same file names beside the input as the CLI: `transcribeVideo`, `checkVideoTranscript`, `makeEditedVideo`, `makeCaptionsFor`, `translateCaptionsFor`, `makeThumbnailFor`, `makeShortsFor`, `makePodcastFor`, `writeBlogFor`. Each takes `{ inputPath, outputDir, … }`; all but `makeEditedVideo` also take a toolkit (`loadToolkit()` reads `mulmorecast.config.json` as the CLI does).
 
-`planEdit(inputPath, cutOptions?, transcript?, handCuts?)` decides the edit without rendering it: the frame ranges kept, the quiet parts and the fillers cut. A host can show the plan and render it later. The edits file and the review's transcript lines are exported too (`parseHandEdits`, `appendToEditsJson`, `removeFromEditsJson`, `buildRecordingLines`).
+`planEdit(inputPath, cutOptions?, transcript?, handCuts?)` decides the edit without rendering it: the frame ranges kept, the quiet parts and the fillers cut. A host can show the plan and render it later with `renderPlan(inputPath, outputPath, plan)`. The edits file and the review's transcript lines are exported too (`parseHandEdits`, `appendToEditsJson`, `removeFromEditsJson`, `buildRecordingLines`).
 
 ## Development
 

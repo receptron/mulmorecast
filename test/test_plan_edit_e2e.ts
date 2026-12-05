@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { runCommand } from "../src/run_command.js";
 import type { Transcript } from "../src/transcript/transcript.js";
-import { editVideo, planEdit } from "../src/video/edit_video.js";
+import { editVideo, planEdit, renderPlan } from "../src/video/edit_video.js";
 import type { TimeRange } from "../src/video/plan_cuts.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
 
@@ -33,7 +33,7 @@ const HAND_CUTS: readonly (readonly TimeRange[])[] = [[], [{ start_s: 0.5, end_s
 
 describe.skipIf(!ffmpegReady)("planEdit", () => {
   it(
-    "decides exactly what editVideo renders",
+    "decides exactly what editVideo renders, and renderPlan renders the same file from it",
     async () => {
       const videoPath = path.join(workDir, "talk.mp4");
       await makeVideo(videoPath);
@@ -43,7 +43,9 @@ describe.skipIf(!ffmpegReady)("planEdit", () => {
           const outputPath = path.join(workDir, "edited.mp4");
           rmSync(outputPath, { force: true });
           expect(await editVideo(videoPath, outputPath, undefined, transcript, handCuts)).toEqual(planned);
-          expect(existsSync(outputPath)).toBe(true);
+          const renderedLater = path.join(workDir, "rendered-later.mp4");
+          await renderPlan(videoPath, renderedLater, planned);
+          expect(readFileSync(renderedLater).equals(readFileSync(outputPath))).toBe(true);
         }
       }
     },
