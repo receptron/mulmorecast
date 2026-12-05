@@ -141,7 +141,7 @@ const renderPending = () => {
   document.getElementById("pending").replaceChildren(...[...items, ...removals].map((item) => element("li", {}, [
     element("span", { className: "kind", textContent: item.kind }),
     element("span", { textContent: item.text, onclick: () => { if (item.at !== undefined) { video.currentTime = item.at; } } }),
-    element("button", { textContent: "取り消し", onclick: () => { item.remove(); render(); } }),
+    element("button", { textContent: "取り消し", onclick: () => { if (canEdit()) { item.remove(); render(); } } }),
   ])));
   document.getElementById("save").disabled = items.length + removals.length === 0;
   document.getElementById("cut-start-label").textContent = cutStart === undefined ? "" : "開始 " + format(cutStart);
@@ -223,14 +223,18 @@ video.src = "/video?t=" + Date.now();
 const RENDER_POLL_MS = 2000;
 let sawRendering = false;
 
+const setRenderBusy = (busy) => {
+  renderBusy = busy;
+  document.getElementById("render").disabled = busy;
+};
+
 const showRender = (state) => {
   const labels = { idle: "", running: "書き出し中: " + (state.step || ""), done: "書き出しが終わりました", failed: "書き出せませんでした: " + (state.error || "") };
   const node = document.getElementById("render-status");
   node.textContent = labels[state.state] || "";
   node.className = state.state === "failed" ? "status error" : "status";
   document.getElementById("render-log").textContent = state.log.join("\\n");
-  renderBusy = state.state === "running";
-  document.getElementById("render").disabled = renderBusy;
+  setRenderBusy(state.state === "running");
 };
 
 // Only a render this page watched reloads it, so opening the page after one finished does not reload in a loop.
@@ -258,7 +262,12 @@ const pollRender = async () => {
   }
 };
 
+const RENDER_RUNNING = 409;
+
 document.getElementById("render").onclick = async () => {
+  if (renderBusy) {
+    return;
+  }
   if (pending.cuts.length + pending.telops.length + pending.removeCuts.length > 0) {
     status("保存前の変更があります。先に「edits.json に保存」を押してください", true);
     return;
@@ -266,20 +275,25 @@ document.getElementById("render").onclick = async () => {
   if (!confirm("edits.json のとおりに動画と字幕を書き出します。長い動画では数十分かかります。始めますか？")) {
     return;
   }
-  renderBusy = true;
+  setRenderBusy(true);
   try {
     const response = await fetch("/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const result = await response.json();
     if (!response.ok) {
-      renderBusy = false;
       status(result.error || "書き出しを始められませんでした", true);
+      // A render started elsewhere replaces the files too, so this page watches it and reloads after it.
+      sawRendering = response.status === RENDER_RUNNING;
+      setRenderBusy(sawRendering);
+      if (sawRendering) {
+        setTimeout(pollRender, RENDER_POLL_MS);
+      }
       return;
     }
     sawRendering = true;
     showRender(result);
     setTimeout(pollRender, RENDER_POLL_MS);
   } catch (error) {
-    renderBusy = false;
+    setRenderBusy(false);
     status("書き出しを始められませんでした: " + error, true);
   }
 };

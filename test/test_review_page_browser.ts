@@ -171,7 +171,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         () => held,
         () => Promise.resolve(),
       );
-      await withRenderPage("render-fail", job, async (page) => {
+      await withRenderPage("render-fail", job, async (page, dialogs) => {
         const held: { abort: () => Promise<void> } = { abort: async () => Promise.resolve() };
         const requested = new Promise<void>((resolve) => {
           void page.route("**/render", async (route) => {
@@ -185,6 +185,9 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         });
         await page.click("#render");
         await requested;
+        await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
+        await page.locator("#render").dispatchEvent("click");
+        expect(dialogs).toHaveLength(1);
         await page.locator(".segment button", { hasText: "✂" }).click();
         await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
         await held.abort();
@@ -203,6 +206,34 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.waitForSelector("#status:has-text('no render-fail.edited.map.json')");
         await expect(page.locator("#render-status").textContent()).resolves.toContain("video failed (exit code 1)");
         await expect(page.locator(".segment").count()).resolves.toBe(0);
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(!browserReady)("review page in a browser, render started elsewhere (needs Playwright's browser)", () => {
+  it(
+    "watches a render another page started, taking no edits, and reloads when it ends",
+    async () => {
+      const gate = { open: (): void => undefined };
+      const held = new Promise<void>((resolve) => {
+        gate.open = resolve;
+      });
+      const job = createRenderJob(
+        [{ name: "video", args: ["video", "talk.mp4", "out"] }],
+        () => held,
+        () => Promise.resolve(),
+      );
+      await withRenderPage("render-elsewhere", job, async (page) => {
+        job.start();
+        await page.click("#render");
+        await page.waitForSelector("#status:has-text('a render is already running')");
+        await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
+        await page.locator(".segment button", { hasText: "✂" }).click();
+        await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
+        gate.open();
+        await page.waitForSelector("#status:has-text('書き出しが終わりました')");
       });
     },
     BROWSER_TIMEOUT_MS,
