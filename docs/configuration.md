@@ -145,6 +145,12 @@ Sizes are in pixels of the 1280x720 thumbnail. Full default:
 | `bandHeight`   | `300`   | height of that band                                                             |
 | `maxZoom`      | `1.3`   | how far the picture may be enlarged towards the face; `1` keeps the whole frame |
 
+The rest is set on the command line:
+
+| Option    | Default | Meaning                                                                                                     |
+| --------- | ------- | ----------------------------------------------------------------------------------------------------------- |
+| `--topic` | none    | what the thumbnail should be about; given once, since a thumbnail has one catch line (none: the whole talk) |
+
 ## Providers and plugins: `mulmorecast.config.json`
 
 Read from the working directory, or from the file given with `--config <file>` (accepted by every command, before or after the command name).

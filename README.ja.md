@@ -123,10 +123,10 @@ node lib/cli.js captions <edited-video> [output-dir] [--style <style.json>] [--c
 ### thumbnail
 
 ```bash
-node lib/cli.js thumbnail <edited-video> [output-dir] [--style <style.json>]
+node lib/cli.js thumbnail <edited-video> [output-dir] [--style <style.json>] [--topic <話題>]
 ```
 
-1280x720 の `<name>.thumbnail.jpg` を書きます。文章モデルがキャッチコピーとそれが話された時刻を選び、その付近のコマをこのマシンの上で、話し手の顔、くっきりさ、動きの少なさで採点します。[サムネイルの見た目](docs/ja/configuration.md#サムネイルの見た目-thumbnail---style)を参照してください。
+1280x720 の `<name>.thumbnail.jpg` を書きます。文章モデルがキャッチコピーとそれが話された時刻を選び、その付近のコマをこのマシンの上で、話し手の顔、くっきりさ、動きの少なさで採点します。`--topic "ビル・ゲイツとの話"`（一度だけ）を付けると、キャッチコピーと絵をその話題を話しているところから選びます。[サムネイルの見た目](docs/ja/configuration.md#サムネイルの見た目-thumbnail---style)を参照してください。
 
 ### shorts
 
