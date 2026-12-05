@@ -86,7 +86,7 @@ Reports speech missing from the transcript and exits 1 while any is left. `--fil
 node lib/cli.js video <input-video> [output-dir] [--margin-db <dB>] [--min-cut <seconds>]
 ```
 
-Writes `<name>.edited.mp4`: silence and too-quiet parts cut, fillers cut (when the transcript exists), the cuts and telops of `<name>.edits.json` applied (when it exists), and the loudness evened out. Lip sync holds across every cut.
+Writes `<name>.edited.mp4`: silence and too-quiet parts cut, fillers cut (when the transcript exists), the cuts and telops of `<name>.edits.json` applied (when it exists), and the loudness evened out. Lip sync holds across every cut. The same file's `corrections` (word replacements for what the transcriber got wrong) are applied by the output commands when they read the transcript; see [Configuration](docs/configuration.md#hand-edits-nameeditsjson).
 
 | Option        | Default | Meaning                                                                             |
 | ------------- | ------- | ----------------------------------------------------------------------------------- |

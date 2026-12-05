@@ -11,25 +11,30 @@ Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the rec
 ```json
 {
   "cuts": [{ "start": "0:00", "end": "2:02", "note": "before the greeting" }],
-  "telops": [{ "at": "5:10", "text": "Guest arrives" }]
+  "telops": [{ "at": "5:10", "text": "Guest arrives" }],
+  "corrections": [{ "from": "Jhon", "to": "John", "note": "misheard name" }]
 }
 ```
 
-| Field           | Type | Meaning                                             |
-| --------------- | ---- | --------------------------------------------------- |
-| `cuts[].start`  | time | required; where the cut starts                      |
-| `cuts[].end`    | time | required; where it ends; must be after `start`      |
-| `cuts[].note`   | text | optional; a reminder for you, ignored by the tools  |
-| `telops[].at`   | time | required; when the telop appears                    |
-| `telops[].text` | text | required; not blank; surrounding spaces are trimmed |
-| `telops[].note` | text | optional                                            |
+| Field                | Type | Meaning                                                   |
+| -------------------- | ---- | --------------------------------------------------------- |
+| `cuts[].start`       | time | required; where the cut starts                            |
+| `cuts[].end`         | time | required; where it ends; must be after `start`            |
+| `cuts[].note`        | text | optional; a reminder for you, ignored by the tools        |
+| `telops[].at`        | time | required; when the telop appears                          |
+| `telops[].text`      | text | required; not blank; surrounding spaces are trimmed       |
+| `telops[].note`      | text | optional                                                  |
+| `corrections[].from` | text | required; not blank; the words as the transcript has them |
+| `corrections[].to`   | text | required (may be empty); what they should read            |
+| `corrections[].note` | text | optional                                                  |
 
 - **Times are on the original recording's clock**, so they stay put when the automatic cuts change. A time is `m:ss`, `h:mm:ss` (either with a `.fraction`) or a number of seconds.
-- Both lists are optional. Any other key, at the top level or in an entry, is an error.
+- Every list is optional. Any other key, at the top level or in an entry, is an error.
+- **Corrections** fix what the transcriber got wrong. They are applied whenever `captions`, `thumbnail`, `podcast`, `blog` or `shorts` read the transcript (the recording's or the edited one, from `<name>.edits.json` in the same folder), in the order listed, each replacing every occurrence once. A match that spans several of the transcriber's words becomes one word over their time. The transcript files on disk are not changed, and changing a correction needs no new `video` render: run the output commands again. `transcribe` and `check` read the transcript as it is.
 - A telop whose moment was cut is reported and left out.
 - `review` appends new entries after the existing ones with `"note": "review"`, keeping what was there as written.
 
-After editing, run `video` and then `captions` again.
+After editing cuts or telops, run `video` and then `captions` again; after editing only corrections, run `captions` (and any other output) again.
 
 ## Caption style: `captions --style`
 
