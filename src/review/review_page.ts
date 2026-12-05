@@ -1,14 +1,17 @@
 import type { Telop } from "../captions/subtitle_files.js";
+import type { Correction } from "../transcript/corrections.js";
 import type { TimeRange } from "../video/plan_cuts.js";
 import type { RecordingLine } from "./recording_lines.js";
 
-// The lines and hand cuts are on the recording's clock, with each line's place in the edited video; telops and
+// The lines show the recording's transcript with the corrections applied. The lines and hand cuts are on the recording's clock, with each line's place in the edited video; telops and
 // what the page saves are on the edited video's clock, moved back to the recording's by the server.
 export interface ReviewData {
   title: string;
   lines: readonly RecordingLine[];
   // The edits file's cuts, in its order.
   handCuts: readonly TimeRange[];
+  // The edits file's corrections, in its order.
+  corrections: readonly Correction[];
   telops: readonly Telop[];
   editsPath: string;
   // Why there is nothing to review, such as a render that failed before writing the edit map.
@@ -51,6 +54,9 @@ ul { list-style: none; margin: 0; padding: 0; }
 .legend .run { margin-right: 12px; }
 .segment .time { color: #8fd8ff; font-variant-numeric: tabular-nums; }
 .segment button { padding: 0 6px; }
+.corrections li { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+.corrections li.removing .fix { text-decoration: line-through; color: #777; }
+.fix-count { color: #999; min-width: 64px; }
 .status { color: #b9f5a0; min-height: 1.4em; }
 .status.error { color: #ff8080; }
 `;
@@ -58,7 +64,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 const SCRIPT = `
 const data = JSON.parse(document.getElementById("review-data").textContent);
 const video = document.getElementById("video");
-const pending = { cuts: [], telops: [], removeCuts: [] };
+const pending = { cuts: [], telops: [], corrections: [], removeCuts: [], removeCorrections: [] };
 let cutStart = undefined;
 let renderBusy = false;
 
@@ -87,6 +93,10 @@ const canEdit = () => {
 };
 
 const isPendingCut = (line) => line.edited !== undefined && pending.cuts.some((cut) => line.edited.start_s < cut.end_s && line.edited.end_s > cut.start_s);
+const isRemovingCorrection = (index) => pending.removeCorrections.some((removal) => removal.index === index);
+const lineText = (line) => line.runs.map((run) => run.text).join("");
+const countPlaces = (from) => (from === "" ? 0 : data.lines.reduce((count, line) => count + lineText(line).split(from).length - 1, 0));
+const fixText = (correction) => "「" + correction.from + "」→「" + correction.to + "」";
 const isRemoving = (index) => pending.removeCuts.some((removal) => removal.index === index);
 const runClass = (run) => (run.cut === undefined ? "run" : "run cut-" + run.cut);
 
@@ -139,19 +149,44 @@ const renderPending = () => {
     ...pending.cuts.map((cut, index) => ({ kind: "カット", text: format(cut.start_s) + " – " + format(cut.end_s), at: cut.start_s, remove: () => pending.cuts.splice(index, 1) })),
     ...pending.telops.map((telop, index) => ({ kind: "テロップ", text: format(telop.at_s) + " " + telop.text, at: telop.at_s, remove: () => pending.telops.splice(index, 1) })),
   ].sort((left, right) => left.at - right.at);
-  const removals = pending.removeCuts.map((removal, index) => ({ kind: "カットを戻す", text: "録画 " + format(removal.start_s) + " – " + format(removal.end_s), remove: () => pending.removeCuts.splice(index, 1) }));
-  document.getElementById("pending").replaceChildren(...[...items, ...removals].map((item) => element("li", {}, [
+  const unplaced = [
+    ...pending.removeCuts.map((removal, index) => ({ kind: "カットを戻す", text: "録画 " + format(removal.start_s) + " – " + format(removal.end_s), remove: () => pending.removeCuts.splice(index, 1) })),
+    ...pending.corrections.map((correction, index) => ({ kind: "置き換え", text: fixText(correction) + "（" + countPlaces(correction.from) + " か所）", remove: () => pending.corrections.splice(index, 1) })),
+    ...pending.removeCorrections.map((removal, index) => ({ kind: "置き換えを消す", text: fixText(removal), remove: () => pending.removeCorrections.splice(index, 1) })),
+  ];
+  document.getElementById("pending").replaceChildren(...[...items, ...unplaced].map((item) => element("li", {}, [
     element("span", { className: "kind", textContent: item.kind }),
     element("span", { textContent: item.text, onclick: () => { if (item.at !== undefined) { video.currentTime = item.at; } } }),
     element("button", { textContent: "取り消し", onclick: () => { if (canEdit()) { item.remove(); render(); } } }),
   ])));
-  document.getElementById("save").disabled = items.length + removals.length === 0;
+  document.getElementById("save").disabled = items.length + unplaced.length === 0;
   document.getElementById("cut-start-label").textContent = cutStart === undefined ? "" : "開始 " + format(cutStart);
+};
+
+const removeCorrectionButton = (correction, index) => element("button", { textContent: "消す", onclick: () => {
+  if (!canEdit()) {
+    return;
+  }
+  pending.removeCorrections.push({ index, from: correction.from, to: correction.to });
+  render();
+} });
+
+const renderCorrections = () => {
+  document.getElementById("corrections").replaceChildren(...data.corrections.map((correction, index) => element("li", { className: isRemovingCorrection(index) ? "removing" : "" }, [
+    element("span", { className: "fix", textContent: fixText(correction) }),
+    ...(isRemovingCorrection(index) ? [] : [removeCorrectionButton(correction, index)]),
+  ])));
+};
+
+const showPlaces = () => {
+  const from = document.getElementById("fix-from").value;
+  document.getElementById("fix-count").textContent = from.trim() === "" ? "" : countPlaces(from) + " か所";
 };
 
 const render = () => {
   renderSegments();
   renderPending();
+  renderCorrections();
 };
 
 document.getElementById("existing").replaceChildren(...data.telops.map((telop) => element("li", { onclick: () => { video.currentTime = telop.start_s; } }, [
@@ -185,6 +220,31 @@ document.getElementById("add-telop").onclick = () => {
   }
   pending.telops.push({ at_s: video.currentTime, text: input.value.trim() });
   input.value = "";
+  render();
+};
+document.getElementById("fix-from").addEventListener("input", showPlaces);
+document.getElementById("segments").addEventListener("mouseup", () => {
+  const selected = window.getSelection().toString().trim();
+  if (selected !== "") {
+    document.getElementById("fix-from").value = selected;
+    showPlaces();
+  }
+});
+document.getElementById("add-fix").onclick = () => {
+  if (!canEdit()) {
+    return;
+  }
+  const from = document.getElementById("fix-from");
+  const to = document.getElementById("fix-to");
+  if (from.value.trim() === "") {
+    status("直したい文字（誤）を入れるか、右の書き起こしで選んでください", true);
+    return;
+  }
+  pending.corrections.push({ from: from.value, to: to.value });
+  status("", false);
+  from.value = "";
+  to.value = "";
+  showPlaces();
   render();
 };
 document.getElementById("save").onclick = async () => {
@@ -270,7 +330,7 @@ document.getElementById("render").onclick = async () => {
   if (renderBusy) {
     return;
   }
-  if (pending.cuts.length + pending.telops.length + pending.removeCuts.length > 0) {
+  if (Object.values(pending).some((list) => list.length > 0)) {
     status("保存前の変更があります。先に「edits.json に保存」を押してください", true);
     return;
   }
@@ -326,12 +386,21 @@ const BODY = `
     <input type="text" id="telop-text" placeholder="テロップの文字（いまの位置に出ます）">
     <button id="add-telop">テロップを追加</button>
   </div>
+  <div class="controls">
+    <input type="text" id="fix-from" placeholder="誤（右の書き起こしで選ぶと入ります）">
+    <span>→</span>
+    <input type="text" id="fix-to" placeholder="正（空なら消します）">
+    <span class="fix-count" id="fix-count"></span>
+    <button id="add-fix">置き換えを追加</button>
+  </div>
   <h1>保存前の変更</h1>
   <ul class="pending" id="pending"></ul>
   <div class="controls">
     <button class="primary" id="save" disabled>edits.json に保存</button>
   </div>
   <div class="status" id="status"></div>
+  <h1>いまの置き換え（書き起こしは反映済み）</h1>
+  <ul class="corrections" id="corrections"></ul>
   <h1>書き出し</h1>
   <div class="controls">
     <button id="render">書き出す（動画→字幕）</button>

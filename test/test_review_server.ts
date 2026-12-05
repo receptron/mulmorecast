@@ -3,6 +3,7 @@ import { request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { isRecord } from "../src/is_record.js";
 import { serializeEditMap } from "../src/review/edit_map.js";
 import { createRenderJob } from "../src/review/render_job.js";
 import type { ReviewSession } from "../src/review/review_server.js";
@@ -43,6 +44,7 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
         title: "talk.edited.mp4",
         lines: [{ start_s: 0, edited: { start_s: 0, end_s: 1.5 }, runs: [{ text: "</script><b>こんにちは</b>", cut: undefined }], handCuts: [] }],
         handCuts: [],
+        corrections: [],
         telops: [],
         editsPath,
         renderCount: 0,
@@ -51,7 +53,7 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
     renderCount: 0,
     editedVideoPath,
     editsPath,
-    nextSteps: "Run video.",
+    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions." },
   };
 };
 
@@ -298,6 +300,68 @@ describe("review server removing hand cuts", () => {
   });
 });
 
+const messageOf = (reply: Reply): string => {
+  const parsed: unknown = JSON.parse(reply.body.toString("utf8"));
+  return isRecord(parsed) && typeof parsed["message"] === "string" ? parsed["message"] : "";
+};
+
+describe("review server corrections", () => {
+  const ONE_CORRECTION = JSON.stringify({ cuts: [{ start: "0:01", end: "0:02" }], corrections: [{ from: "反省", to: "半生", note: "mine" }] });
+
+  it("appends the corrections sent and removes the one the page named, in one write", async () => {
+    const session = newSession("fix", ONE_CORRECTION);
+    const port = await start(session);
+    const reply = await postEdits(port, { corrections: [{ from: " New Yrok", to: "New York" }], removeCorrections: [{ index: 0, from: "反省", to: "半生" }] });
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.body.toString("utf8"))).toStrictEqual({
+      message: `0 cuts, 0 telops, 1 corrections, 1 corrections removed saved to ${session.editsPath}. Run captions.`,
+    });
+    expect(JSON.parse(readFileSync(session.editsPath, "utf8"))).toStrictEqual({
+      cuts: [{ start: "0:01", end: "0:02" }],
+      telops: [],
+      corrections: [{ from: " New Yrok", to: "New York", note: "review" }],
+    });
+  });
+
+  it("asks for a video run when a save also changes cuts or telops, or changes nothing", async () => {
+    const session = newSession("fixmixed", ONE_CORRECTION);
+    const port = await start(session);
+    const withCut = await postEdits(port, { corrections: [{ from: "a", to: "b" }], cuts: [{ start_s: 0, end_s: 1 }] });
+    expect(messageOf(withCut)).toMatch(/Run video\.$/);
+    const withTelop = await postEdits(port, { removeCorrections: [{ index: 0, from: "反省", to: "半生" }], telops: [{ at_s: 1, text: "本題" }] });
+    expect(messageOf(withTelop)).toMatch(/Run video\.$/);
+    const undoCut = await postEdits(port, { corrections: [{ from: "c", to: "d" }], removeCuts: [{ index: 0, start_s: 1, end_s: 2 }] });
+    expect(messageOf(undoCut)).toMatch(/Run video\.$/);
+    const nothing = await postEdits(port, {});
+    expect(messageOf(nothing)).toMatch(/Run video\.$/);
+  });
+
+  it("refuses, changing nothing, when the correction at that place is not the one the page showed", async () => {
+    const session = newSession("fixstale", ONE_CORRECTION);
+    const port = await start(session);
+    const reply = await postEdits(port, { corrections: [{ from: "a", to: "b" }], removeCorrections: [{ index: 0, from: "反省", to: "違う" }] });
+    expect(reply.status).toBe(409);
+    expect(JSON.parse(reply.body.toString("utf8"))).toStrictEqual({
+      error: "the edits file changed since the page was loaded (correction 1 is not what the page showed): reload the page",
+    });
+    expect(readFileSync(session.editsPath, "utf8")).toBe(ONE_CORRECTION);
+  });
+
+  it("rejects a correction without text to find, and a removal without its index and text", async () => {
+    const session = newSession("fixbad", ONE_CORRECTION);
+    const port = await start(session);
+    const empty = await postEdits(port, { corrections: [{ from: "  ", to: "x" }] });
+    expect(empty.status).toBe(400);
+    expect(JSON.parse(empty.body.toString("utf8"))).toStrictEqual({ error: 'corrections[0] must be {"from": "text", "to": "text"} with a non-empty "from"' });
+    const noTo = await postEdits(port, { corrections: [{ from: "a" }] });
+    expect(noTo.status).toBe(400);
+    const removal = await postEdits(port, { removeCorrections: [{ index: 0, from: "反省" }] });
+    expect(removal.status).toBe(400);
+    expect(JSON.parse(removal.body.toString("utf8"))).toStrictEqual({ error: 'removeCorrections[0] must be {"index": n, "from": "text", "to": "text"}' });
+    expect(readFileSync(session.editsPath, "utf8")).toBe(ONE_CORRECTION);
+  });
+});
+
 describe("review server rendering", () => {
   const postRender = async (port: number, headers: Record<string, string> = {}): Promise<Reply> =>
     send(port, "POST", "/render", { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, ...headers }, "{}");
@@ -395,8 +459,22 @@ describe("loadReviewSession", () => {
     writeFileSync(path.join(dir, "talk.edits.json"), '{"cuts": [{"start": "0:02", "end": "0:04"}]}');
     const reloaded = await session.loadData();
     expect(reloaded.handCuts).toEqual([{ start_s: 2, end_s: 4 }]);
+    expect(reloaded.corrections).toEqual([]);
     expect(reloaded.lines.at(0)?.runs).toEqual([{ text: "はい", cut: "hand" }]);
     expect(reloaded.lines.at(0)?.handCuts).toEqual([0]);
+  });
+
+  it("shows the lines with the edits file's corrections applied, and lists them", async () => {
+    const transcript = { language: "ja", segments: [{ start_s: 2.5, end_s: 3, text: "反省です", words: [] }] };
+    const dir = prepare("corrected", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.transcript.json": JSON.stringify(transcript),
+      "talk.edits.json": '{"corrections": [{"from": "反省", "to": "半生"}]}',
+    });
+    const data = await (await loadReviewSession("talk.mp4", dir)).loadData();
+    expect(data.lines.at(0)?.runs).toEqual([{ text: "半生です", cut: undefined }]);
+    expect(data.corrections).toEqual([{ from: "反省", to: "半生" }]);
   });
 
   it("reads the edit map again after a render from the page, so later saves and loads use the new one", async () => {

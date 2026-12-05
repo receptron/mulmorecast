@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseTelopsFile } from "../captions/hand_telops.js";
 import { buildOutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
+import { applyCorrections } from "../transcript/corrections.js";
 import { parseTranscriptJson } from "../transcript/transcript.js";
 import { parseHandEdits } from "../video/hand_edits.js";
 import { type EditMap, parseEditMap } from "./edit_map.js";
@@ -43,11 +44,13 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
   const loadData = async (): Promise<ReviewData> => {
     const shownRender = renderCount;
     const transcript = await readIfPresent(outputPaths.transcript, parseTranscriptJson, "read");
-    const handCuts = (await readIfPresent(outputPaths.edits, parseHandEdits))?.cuts ?? [];
+    const edits = await readIfPresent(outputPaths.edits, parseHandEdits);
+    const handCuts = edits?.cuts ?? [];
+    const corrections = edits?.corrections ?? [];
     const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
     const problem = map === undefined ? `no ${editedPaths.editMap}: the last render failed before writing it; render again` : undefined;
-    const lines = transcript === undefined || map === undefined ? [] : buildRecordingLines(transcript, map, handCuts);
-    return { title: path.basename(outputPaths.video), lines, handCuts, telops, editsPath: outputPaths.edits, problem, renderCount: shownRender };
+    const lines = transcript === undefined || map === undefined ? [] : buildRecordingLines(applyCorrections(transcript, corrections), map, handCuts);
+    return { title: path.basename(outputPaths.video), lines, handCuts, corrections, telops, editsPath: outputPaths.edits, problem, renderCount: shownRender };
   };
   const steps = renderSteps(inputPath, outputDir, outputPaths.video, configPath);
   // A failed video step removes the map before writing a new one; keeping the old one would place saves wrongly.
@@ -67,7 +70,10 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     render: runStep === undefined ? undefined : createRenderJob(steps, runStep, rereadMap),
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,
-    nextSteps: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${outputPaths.video} ${outputDir}`,
+    nextSteps: {
+      afterEdit: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${outputPaths.video} ${outputDir}`,
+      afterCorrections: `To apply: mulmorecast captions ${outputPaths.video} ${outputDir}, then any other output again (no video run needed)`,
+    },
   };
 };
 

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
+import type { ReviewData } from "../src/review/review_page.js";
 import type { ReviewSession } from "../src/review/review_server.js";
 import { listenForReview } from "../src/review/review_session.js";
 import { createRenderJob, type RenderJob } from "../src/review/render_job.js";
@@ -16,59 +17,86 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
+// Keep 2-4 s and 10-20 s at 25 fps.
+const MAP = {
+  frameRate: { numerator: 25, denominator: 1 },
+  frameRanges: [
+    { first: 50, last: 99 },
+    { first: 250, last: 499 },
+  ],
+};
+
+const sessionIn = (name: string, data: Omit<ReviewData, "title" | "editsPath">, edits: unknown, render?: RenderJob): ReviewSession => {
+  const editedVideoPath = path.join(workDir, `${name}.edited.mp4`);
+  writeFileSync(editedVideoPath, "not a real video");
+  const editsPath = path.join(workDir, `${name}.edits.json`);
+  if (edits !== undefined) {
+    writeFileSync(editsPath, JSON.stringify(edits));
+  }
+  return {
+    loadData: () => Promise.resolve({ ...data, title: `${name}.edited.mp4`, editsPath }),
+    map: MAP,
+    renderCount: data.renderCount,
+    render,
+    editedVideoPath,
+    editsPath,
+    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions." },
+  };
+};
+
+// Opens the page, runs the steps (accepting every dialog, whose messages they get), and fails if the page script threw.
+const onPage = async (session: ReviewSession, steps: (page: Page, dialogs: string[]) => Promise<void>): Promise<void> => {
+  const server: Server = await listenForReview(session, 0);
+  const address = server.address();
+  const port = address === null || typeof address === "string" ? 0 : address.port;
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    const dialogs: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.accept();
+    });
+    await page.goto(`http://127.0.0.1:${String(port)}/`);
+    await steps(page, dialogs);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+};
+
 describe.skipIf(!browserReady)("review page in a browser (needs Playwright's browser)", () => {
   it(
     "lists the recording with cut words struck through, cuts a line, undoes a hand cut and adds a telop, then saves once, even on a double click",
     async () => {
-      const editedVideoPath = path.join(workDir, "talk.edited.mp4");
-      writeFileSync(editedVideoPath, "not a real video");
-      const editsPath = path.join(workDir, "talk.edits.json");
-      writeFileSync(editsPath, JSON.stringify({ cuts: [{ start: "0:06", end: "0:07", note: "mine" }] }));
-      const session: ReviewSession = {
-        loadData: () =>
-          Promise.resolve({
-            title: "talk.edited.mp4",
-            lines: [
-              { start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] },
-              {
-                start_s: 11,
-                edited: { start_s: 3, end_s: 5 },
-                runs: [
-                  { text: "<b>ここは要らない</b>", cut: undefined },
-                  { text: "えー", cut: "auto" },
-                ],
-                handCuts: [],
-              },
-              { start_s: 6, edited: undefined, runs: [{ text: "ここは切った", cut: "hand" }], handCuts: [0] },
-            ],
-            handCuts: [{ start_s: 6, end_s: 7 }],
-            telops: [{ start_s: 1, text: "既存のテロップ" }],
-            editsPath,
-            renderCount: 3,
-          }),
-        // Keep 2-4 s and 10-20 s at 25 fps.
-        map: {
-          frameRate: { numerator: 25, denominator: 1 },
-          frameRanges: [
-            { first: 50, last: 99 },
-            { first: 250, last: 499 },
+      const session = sessionIn(
+        "talk",
+        {
+          lines: [
+            { start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] },
+            {
+              start_s: 11,
+              edited: { start_s: 3, end_s: 5 },
+              runs: [
+                { text: "<b>ここは要らない</b>", cut: undefined },
+                { text: "えー", cut: "auto" },
+              ],
+              handCuts: [],
+            },
+            { start_s: 6, edited: undefined, runs: [{ text: "ここは切った", cut: "hand" }], handCuts: [0] },
           ],
+          handCuts: [{ start_s: 6, end_s: 7 }],
+          corrections: [],
+          telops: [{ start_s: 1, text: "既存のテロップ" }],
+          // A page shows the third render since the server started, and its save says so.
+          renderCount: 3,
         },
-        // A page shows the third render since the server started, and its save says so.
-        renderCount: 3,
-        editedVideoPath,
-        editsPath,
-        nextSteps: "Run video.",
-      };
-      const server: Server = await listenForReview(session, 0);
-      const address = server.address();
-      const port = address === null || typeof address === "string" ? 0 : address.port;
-      const browser = await chromium.launch();
-      try {
-        const page = await browser.newPage();
-        const pageErrors: string[] = [];
-        page.on("pageerror", (error) => pageErrors.push(error.message));
-        await page.goto(`http://127.0.0.1:${String(port)}/`);
+        { cuts: [{ start: "0:06", end: "0:07", note: "mine" }] },
+      );
+      await onPage(session, async (page) => {
         const rows = page.locator(".segment");
         await expect(rows.nth(1).locator(".text").textContent()).resolves.toBe("<b>ここは要らない</b>えー");
         await expect(rows.nth(1).locator(".run.cut-auto").textContent()).resolves.toBe("えー");
@@ -101,12 +129,8 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.waitForSelector("#status:not(:empty)");
         await expect(page.locator("#status").textContent()).resolves.toContain("1 cuts, 1 telops, 1 cuts removed saved");
         await expect(page.locator(".pending li").count()).resolves.toBe(0);
-        expect(pageErrors).toEqual([]);
-      } finally {
-        await browser.close();
-        await new Promise((resolve) => server.close(resolve));
-      }
-      const saved: unknown = JSON.parse(readFileSync(editsPath, "utf8"));
+      });
+      const saved: unknown = JSON.parse(readFileSync(session.editsPath, "utf8"));
       expect(saved).toStrictEqual({
         cuts: [{ start: "0:11.00", end: "0:13.00", note: "review" }],
         telops: [
@@ -116,6 +140,63 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
             ["note", "review"],
           ]),
         ],
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "fills 誤 from text selected in the list, counts its places, adds a correction and removes an existing one in one save",
+    async () => {
+      const session = sessionIn(
+        "fix",
+        {
+          lines: [
+            { start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "人生の反省を語る", cut: undefined }], handCuts: [] },
+            { start_s: 11, edited: { start_s: 3, end_s: 5 }, runs: [{ text: "反省は大事", cut: undefined }], handCuts: [] },
+          ],
+          handCuts: [],
+          corrections: [{ from: "<img src=x>", to: "" }],
+          telops: [],
+          renderCount: 0,
+        },
+        { corrections: [{ from: "<img src=x>", to: "", note: "mine" }] },
+      );
+      await onPage(session, async (page) => {
+        await expect(page.locator(".corrections li").textContent()).resolves.toContain("「<img src=x>」→「」");
+        await expect(page.locator(".corrections img").count()).resolves.toBe(0);
+        await page.click("#add-fix");
+        await expect(page.locator("#status").textContent()).resolves.toContain("直したい文字");
+        await page.evaluate(() => {
+          const text = document.querySelector(".segment .run")?.firstChild;
+          const range = document.createRange();
+          range.setStart(text ?? document.body, 3);
+          range.setEnd(text ?? document.body, 5);
+          window.getSelection()?.addRange(range);
+          document.getElementById("segments")?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        });
+        await expect(page.inputValue("#fix-from")).resolves.toBe("反省");
+        await expect(page.locator("#fix-count").textContent()).resolves.toBe("2 か所");
+        await page.fill("#fix-to", "<b>半生</b>");
+        await page.click("#add-fix");
+        await expect(page.inputValue("#fix-from")).resolves.toBe("");
+        await expect(page.locator("#status").textContent()).resolves.toBe("");
+        await page.locator(".corrections li button", { hasText: "消す" }).click();
+        await expect(page.locator(".corrections li").getAttribute("class")).resolves.toBe("removing");
+        await expect(page.locator(".corrections li button").count()).resolves.toBe(0);
+        await expect(page.locator(".pending li").allTextContents()).resolves.toEqual([
+          "置き換え「反省」→「<b>半生</b>」（2 か所）取り消し",
+          "置き換えを消す「<img src=x>」→「」取り消し",
+        ]);
+        await expect(page.locator(".pending b, .pending img").count()).resolves.toBe(0);
+        await page.click("#save");
+        await page.waitForSelector("#status:not(:empty)");
+        await expect(page.locator("#status").textContent()).resolves.toMatch(/1 corrections, 1 corrections removed saved .*Run captions\.$/);
+      });
+      expect(JSON.parse(readFileSync(session.editsPath, "utf8"))).toStrictEqual({
+        cuts: [],
+        telops: [],
+        corrections: [{ from: "反省", to: "<b>半生</b>", note: "review" }],
       });
     },
     BROWSER_TIMEOUT_MS,
@@ -155,6 +236,38 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");
         await expect(page.locator("#render").isDisabled()).resolves.toBe(false);
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "treats an unsaved correction as an unsaved change, and takes no new correction while a render runs",
+    async () => {
+      const gate = { open: (): void => undefined };
+      const held = new Promise<void>((resolve) => {
+        gate.open = resolve;
+      });
+      const job = createRenderJob(
+        [{ name: "video", args: ["video", "talk.mp4", "out"] }],
+        () => held,
+        () => Promise.resolve(),
+      );
+      await withRenderPage("render-fix", job, async (page) => {
+        await page.fill("#fix-from", "はじめ");
+        await page.click("#add-fix");
+        await page.click("#render");
+        await expect(page.locator("#status").textContent()).resolves.toContain("先に「edits.json に保存」");
+        expect(job.status().state).toBe("idle");
+        await page.locator(".pending button").click();
+        await page.click("#render");
+        await page.waitForSelector("#render-status:has-text('書き出し中: video')");
+        await page.fill("#fix-from", "はじめ");
+        await page.click("#add-fix");
+        await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
+        await expect(page.locator(".pending li").count()).resolves.toBe(0);
+        gate.open();
+        await page.waitForSelector("#status:has-text('書き出しが終わりました')");
       });
     },
     BROWSER_TIMEOUT_MS,
@@ -245,42 +358,22 @@ describe.skipIf(!browserReady)("review page in a browser, render started elsewhe
 
 // Opens a review page whose render button runs the given job, accepting every dialog; fails on any page error.
 const withRenderPage = async (name: string, job: RenderJob, use: (page: Page, dialogs: string[]) => Promise<void>): Promise<void> => {
-  const editedVideoPath = path.join(workDir, `${name}.edited.mp4`);
-  writeFileSync(editedVideoPath, "not a real video");
-  const editsPath = path.join(workDir, `${name}.edits.json`);
-  const session: ReviewSession = {
-    // After a failed render the page gets what the session gives when the render left no edit map.
-    loadData: () => {
-      const failed = job.status().state === "failed";
-      const line = { start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] };
-      const problem = failed ? `no ${name}.edited.map.json: the last render failed before writing it; render again` : undefined;
-      return Promise.resolve({ title: `${name}.edited.mp4`, lines: failed ? [] : [line], handCuts: [], telops: [], editsPath, problem, renderCount: 0 });
-    },
-    map: { frameRate: { numerator: 25, denominator: 1 }, frameRanges: [{ first: 50, last: 99 }] },
-    renderCount: 0,
-    render: job,
-    editedVideoPath,
-    editsPath,
-    nextSteps: "Run video.",
-  };
-  const server: Server = await listenForReview(session, 0);
-  const address = server.address();
-  const port = address === null || typeof address === "string" ? 0 : address.port;
-  const browser = await chromium.launch();
-  try {
-    const page = await browser.newPage();
-    const pageErrors: string[] = [];
-    const dialogs: string[] = [];
-    page.on("pageerror", (error) => pageErrors.push(error.message));
-    page.on("dialog", (dialog) => {
-      dialogs.push(dialog.message());
-      void dialog.accept();
+  const session = sessionIn(name, { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0 }, undefined, job);
+  // After a failed render the page gets what the session gives when the render left no edit map.
+  const loadData = (): Promise<ReviewData> => {
+    const failed = job.status().state === "failed";
+    const line = { start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] };
+    const problem = failed ? `no ${name}.edited.map.json: the last render failed before writing it; render again` : undefined;
+    return Promise.resolve({
+      title: `${name}.edited.mp4`,
+      lines: failed ? [] : [line],
+      handCuts: [],
+      corrections: [],
+      telops: [],
+      editsPath: session.editsPath,
+      problem,
+      renderCount: 0,
     });
-    await page.goto(`http://127.0.0.1:${String(port)}/`);
-    await use(page, dialogs);
-    expect(pageErrors).toEqual([]);
-  } finally {
-    await browser.close();
-    await new Promise((resolve) => server.close(resolve));
-  }
+  };
+  await onPage({ ...session, loadData, map: { frameRate: MAP.frameRate, frameRanges: [{ first: 50, last: 99 }] } }, use);
 };

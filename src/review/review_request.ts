@@ -1,6 +1,7 @@
 import { isRecord } from "../is_record.js";
 import { toSourceSpan, toSourceTime } from "../transcript/remap.js";
-import type { CutRemoval, ReviewAdditions } from "./append_edits.js";
+import type { Correction } from "../transcript/corrections.js";
+import type { CorrectionRemoval, CutRemoval, ReviewAdditions, ReviewRemovals } from "./append_edits.js";
 import type { EditMap } from "./edit_map.js";
 
 const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -47,21 +48,44 @@ const toRemoval = (value: unknown, index: number): CutRemoval => {
   return { index: value["index"], start_s: value["start_s"], end_s: value["end_s"] };
 };
 
+const isText = (value: unknown): value is string => typeof value === "string";
+
+const CORRECTION_SHAPE = '{"from": "text", "to": "text"}';
+
+// The text is kept as typed: a correction may rightly start or end with a space.
+const toCorrection = (value: unknown, index: number): Correction => {
+  if (!isRecord(value) || !isText(value["from"]) || value["from"].trim() === "" || !isText(value["to"])) {
+    throw new Error(`corrections[${String(index)}] must be ${CORRECTION_SHAPE} with a non-empty "from"`);
+  }
+  return { from: value["from"], to: value["to"] };
+};
+
+const toCorrectionRemoval = (value: unknown, index: number): CorrectionRemoval => {
+  if (!isRecord(value) || !isIndex(value["index"]) || !isText(value["from"]) || !isText(value["to"])) {
+    throw new Error(`removeCorrections[${String(index)}] must be {"index": n, "from": "text", "to": "text"}`);
+  }
+  return { index: value["index"], from: value["from"], to: value["to"] };
+};
+
 export interface ReviewRequest extends ReviewAdditions {
-  removals: CutRemoval[];
+  removals: ReviewRemovals;
 }
 
 // What the review page sends: new cuts and telops on the edited video's clock, moved onto the recording's clock the
-// edits file uses, and hand cuts to take out of it.
+// edits file uses, new corrections, and hand cuts and corrections to take out of it.
 export const parseReviewRequest = (jsonText: string, map: EditMap): ReviewRequest => {
   const json: unknown = JSON.parse(jsonText);
   if (!isRecord(json)) {
-    throw new Error('expected {"cuts": [...], "telops": [...], "removeCuts": [...]}');
+    throw new Error('expected {"cuts": [...], "telops": [...], "corrections": [...], "removeCuts": [...], "removeCorrections": [...]}');
   }
   return {
     cuts: readList(json["cuts"], "cuts").map((cut, index) => toSourceCut(cut, index, map)),
     telops: readList(json["telops"], "telops").map((telop, index) => toSourceTelop(telop, index, map)),
-    removals: readList(json["removeCuts"], "removeCuts").map(toRemoval),
+    corrections: readList(json["corrections"], "corrections").map(toCorrection),
+    removals: {
+      cuts: readList(json["removeCuts"], "removeCuts").map(toRemoval),
+      corrections: readList(json["removeCorrections"], "removeCorrections").map(toCorrectionRemoval),
+    },
   };
 };
 

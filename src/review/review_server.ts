@@ -3,11 +3,11 @@ import { readFile, stat } from "node:fs/promises";
 import { writeFileAtomic } from "../atomic_write.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { appendToEditsJson, removeCutsFromEditsJson } from "./append_edits.js";
+import { appendToEditsJson, removeFromEditsJson } from "./append_edits.js";
 import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
 import { buildReviewPage, type ReviewData } from "./review_page.js";
-import { parseRenderRequest, parseReviewRequest } from "./review_request.js";
+import { parseRenderRequest, parseReviewRequest, type ReviewRequest } from "./review_request.js";
 import type { RenderJob } from "./render_job.js";
 import { IDLE_STATUS } from "./render_status.js";
 
@@ -20,8 +20,8 @@ export interface ReviewSession {
   renderCount: number;
   editedVideoPath: string;
   editsPath: string;
-  // What to run after saving, shown on the page.
-  nextSteps: string;
+  // What to run after saving, shown on the page: cuts and telops change the edited video, corrections only the outputs.
+  nextSteps: { afterEdit: string; afterCorrections: string };
   // Renders the final version from the page; undefined where the page cannot (the save tests).
   render?: RenderJob | undefined;
 }
@@ -88,6 +88,24 @@ const failingWith = <Result>(status: number, work: () => Result): Result => {
   }
 };
 
+const countIfAny = (count: number, what: string): string[] => (count === 0 ? [] : [`${String(count)} ${what}`]);
+
+// Cuts and telops are always counted; the rest only when the save had some.
+const describeSave = (request: ReviewRequest): string =>
+  [
+    `${String(request.cuts.length)} cuts`,
+    `${String(request.telops.length)} telops`,
+    ...countIfAny(request.corrections.length, "corrections"),
+    ...countIfAny(request.removals.cuts.length, "cuts removed"),
+    ...countIfAny(request.removals.corrections.length, "corrections removed"),
+  ].join(", ");
+
+const changesVideo = (request: ReviewRequest): boolean =>
+  request.cuts.length > 0 ||
+  request.telops.length > 0 ||
+  request.removals.cuts.length > 0 ||
+  request.corrections.length + request.removals.corrections.length === 0;
+
 const requireJson = (request: IncomingMessage): void => {
   if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
     throw new RequestError(HTTP_BAD_REQUEST, "expected application/json");
@@ -112,11 +130,11 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   const body = await readBody(request);
   const additions = failingWith(HTTP_BAD_REQUEST, () => parseReviewRequest(body, map));
   const existing = await readExisting(session.editsPath);
-  const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(removeCutsFromEditsJson(existing, additions.removals), additions, REVIEW_NOTE));
+  const merged = failingWith(HTTP_CONFLICT, () => appendToEditsJson(removeFromEditsJson(existing, additions.removals), additions, REVIEW_NOTE));
   await writeFileAtomic(session.editsPath, merged);
-  const removed = additions.removals.length === 0 ? "" : `, ${String(additions.removals.length)} cuts removed`;
-  const counts = `${String(additions.cuts.length)} cuts, ${String(additions.telops.length)} telops${removed}`;
-  sendJson(response, HTTP_OK, { message: `${counts} saved to ${session.editsPath}. ${session.nextSteps}` });
+  sendJson(response, HTTP_OK, {
+    message: `${describeSave(additions)} saved to ${session.editsPath}. ${changesVideo(additions) ? session.nextSteps.afterEdit : session.nextSteps.afterCorrections}`,
+  });
 };
 
 const startRender = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
