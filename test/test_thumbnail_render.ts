@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildFaceGrabArgs, buildGrabArgs, buildThumbnailArgs, buildThumbnailAss, buildThumbnailFilter } from "../src/thumbnail/thumbnail_render.js";
+import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
 import { DEFAULT_THUMBNAIL_STYLE } from "../src/thumbnail/thumbnail_style.js";
 
 const composition = { crop: { left: 0.1, top: 0.05, width: 0.8, height: 0.8 }, textAtTop: true };
@@ -11,6 +12,15 @@ describe("buildThumbnailAss", () => {
     expect(ass).toContain("Dialogue: 0,0:00:00.00,0:00:01.00,Catch,,0,0,0,,仕様書の3分の1で\\Nコードが書ける");
     expect(ass).toMatch(/Style: Catch,Hiragino Sans,118,.*,8,40,40,36,1/u);
     expect(buildThumbnailAss("短い", DEFAULT_THUMBNAIL_STYLE, false)).toMatch(/Style: Catch,.*,2,40,40,36,1/u);
+  });
+
+  it("fits the longest catch line in two lines at the default style", () => {
+    const longest = Array.from("週末に書いた設計書を月曜には捨てて作り直しました").slice(0, MAX_CATCH_CHARS).join("");
+    const dialogue =
+      buildThumbnailAss(longest, DEFAULT_THUMBNAIL_STYLE, false)
+        .split("\n")
+        .find((line) => line.startsWith("Dialogue:")) ?? "";
+    expect(dialogue.split("\\N")).toHaveLength(2);
   });
 });
 

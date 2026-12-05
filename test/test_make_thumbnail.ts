@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { createFaceDetector } from "../src/thumbnail/face_detector.js";
 import { makeThumbnail } from "../src/thumbnail/make_thumbnail.js";
+import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
 import { DEFAULT_THUMBNAIL_STYLE } from "../src/thumbnail/thumbnail_style.js";
 import { libassReady } from "./ffmpeg_ready.js";
 
@@ -21,7 +22,10 @@ const PROBE_SIX_SECONDS = JSON.stringify({ streams: [{ codec_type: "video", r_fr
 const TRANSCRIPT = { language: "ja", segments: [{ start_s: 1, end_s: 4, text: "仕様書は要らないという話です", words: [] }] };
 
 // The first answer is one character too long, so the run has to ask again.
-const REPLIES = [JSON.stringify({ catch: "あ".repeat(17), moments: ["0:02"] }), `はい。${JSON.stringify({ catch: "仕様書は要らない", moments: ["0:02"] })}`];
+const REPLIES = [
+  JSON.stringify({ catch: "あ".repeat(MAX_CATCH_CHARS + 1), moments: ["0:02"] }),
+  `はい。${JSON.stringify({ catch: "仕様書は要らない", moments: ["0:02"] })}`,
+];
 
 const withFakeClaude = (prompts: string[]): CommandRunner => {
   return async (command, args, input) => {
@@ -66,7 +70,7 @@ describe.skipIf(!libassReady)("makeThumbnail end to end (needs ffmpeg 7+ with li
       const result = await makeThumbnail(inputPath, transcriptPath, outputPath, undefined, builtinToolkit(withFakeClaude(prompts)));
 
       expect(prompts).toHaveLength(2);
-      expect(prompts[1]).toContain("16 文字以内");
+      expect(prompts[1]).toContain(`${String(MAX_CATCH_CHARS)} 文字以内`);
       expect(result.catchLine).toBe("仕様書は要らない");
       expect(result.faceFound).toBe(false);
       expect(result.time_s).toBeGreaterThan(0);

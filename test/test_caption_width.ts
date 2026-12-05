@@ -13,6 +13,9 @@ import { runCommand } from "../src/run_command.js";
 import { SHORT_HEIGHT, SHORT_WIDTH } from "../src/shorts/short_frame.js";
 import { DEFAULT_SHORT_LIMITS } from "../src/shorts/shorts_prompt.js";
 import { buildShortAss, DEFAULT_SHORT_LAYOUT } from "../src/shorts/short_subtitles.js";
+import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
+import { buildThumbnailAss, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../src/thumbnail/thumbnail_render.js";
+import { DEFAULT_THUMBNAIL_STYLE } from "../src/thumbnail/thumbnail_style.js";
 import { libassReady } from "./ffmpeg_ready.js";
 
 const CAPTION_HEIGHT = 1080;
@@ -196,6 +199,22 @@ describe.skipIf(!libassReady || process.platform !== "darwin")("rendered caption
       expectInside(labelBox, CAPTION_WIDTH, CAPTION_HEIGHT, WIDE_AREA);
       expectInside(telopBox, CAPTION_WIDTH, CAPTION_HEIGHT, WIDE_AREA);
       expect(overlaps(telopBox, labelBox)).toBe(false);
+    },
+    RENDER_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps the longest thumbnail catch line inside the frame and its dark band, at the top and at the bottom",
+    async () => {
+      const text = fullJapaneseLine(MAX_CATCH_CHARS);
+      const { bandHeight, text: textStyle } = DEFAULT_THUMBNAIL_STYLE;
+      const area: SafeArea = { side: textStyle.margin, vertical: textStyle.margin };
+      const bottom = await inkBox(buildThumbnailAss(text, DEFAULT_THUMBNAIL_STYLE, false), THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+      const top = await inkBox(buildThumbnailAss(text, DEFAULT_THUMBNAIL_STYLE, true), THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+      expectInside(bottom, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, area);
+      expectInside(top, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, area);
+      expect(bottom.top).toBeGreaterThanOrEqual(THUMBNAIL_HEIGHT - bandHeight);
+      expect(top.bottom).toBeLessThan(bandHeight);
     },
     RENDER_TIMEOUT_MS,
   );

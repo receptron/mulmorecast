@@ -174,7 +174,7 @@ Sizes are in pixels of the 1280x720 thumbnail. Full default:
     "boxColor": "#000000",
     "boxOpacity": 0
   },
-  "maxLineChars": 9,
+  "maxLineChars": 10,
   "bandOpacity": 0.45,
   "bandHeight": 300,
   "maxZoom": 1.3
@@ -184,7 +184,7 @@ Sizes are in pixels of the 1280x720 thumbnail. Full default:
 | Field          | Default | Meaning                                                                         |
 | -------------- | ------- | ------------------------------------------------------------------------------- |
 | `text`         | above   | the catch line's text style; same fields as `caption` above                     |
-| `maxLineChars` | `9`     | characters per line before the catch line breaks; a whole number, 1+            |
+| `maxLineChars` | `10`    | characters per line before the catch line breaks; a whole number, 1+            |
 | `bandOpacity`  | `0.45`  | darkness of the band behind the text, from 0 (none) to 1 (black)                |
 | `bandHeight`   | `300`   | height of that band                                                             |
 | `maxZoom`      | `1.3`   | how far the picture may be enlarged towards the face; `1` keeps the whole frame |
