@@ -1,6 +1,7 @@
 import type { Cue } from "./cues.js";
 import { captionSize, type CaptionRules } from "./caption_rules.js";
 import { breakLines } from "./line_breaks.js";
+import { insideSafeArea, percentSafeArea, type SafeArea } from "./safe_area.js";
 import { ALIGN_BOTTOM_CENTRE, ALIGN_TOP_CENTRE, ALIGN_TOP_LEFT, type AssStyle, buildAssDocument, dialogue, escapeAss, rawDialogue } from "./ass.js";
 import { type Speaker, SPEAKERS } from "./speaker.js";
 import { type CaptionStyle, captionColor } from "./style.js";
@@ -26,6 +27,8 @@ export const buildSrt = (cues: readonly Cue[], maxLineChars: number): string =>
 
 export const CAPTION_WIDTH = 1920;
 const CAPTION_HEIGHT = 1080;
+
+export const wideSafeArea = (style: CaptionStyle): SafeArea => percentSafeArea(CAPTION_WIDTH, CAPTION_HEIGHT, style.safeArea_pct);
 
 const CAPTION_STYLE_NAME = "Caption";
 
@@ -64,14 +67,17 @@ export interface AssContent {
 
 // Sizes and margins in the style are for 1080p.
 // The rules set the line length and scale the caption size to it.
-export const buildAss = (content: AssContent, style: CaptionStyle, rules: CaptionRules): string =>
-  buildAssDocument({
+export const buildAss = (content: AssContent, style: CaptionStyle, rules: CaptionRules): string => {
+  const area = wideSafeArea(style);
+  const caption = insideSafeArea({ ...style.caption, size: captionSize(rules, style.caption.size) }, area);
+  return buildAssDocument({
     width: CAPTION_WIDTH,
     height: CAPTION_HEIGHT,
+    sideMargin: area.side,
     styles: [
-      ...captionAssStyles({ ...style, caption: { ...style.caption, size: captionSize(rules, style.caption.size) } }),
-      { name: "Telop", style: style.telop, alignment: ALIGN_TOP_CENTRE },
-      { name: "Topic", style: style.topic, alignment: ALIGN_TOP_LEFT },
+      ...captionAssStyles({ ...style, caption }),
+      { name: "Telop", style: insideSafeArea(style.telop, area), alignment: ALIGN_TOP_CENTRE },
+      { name: "Topic", style: insideSafeArea(style.topic, area), alignment: ALIGN_TOP_LEFT },
     ],
     events: [
       ...content.cues.map((cue) => captionDialogue(cue, rules.maxLineChars)),
@@ -79,3 +85,4 @@ export const buildAss = (content: AssContent, style: CaptionStyle, rules: Captio
       ...(style.showTopics ? topicDialogues(content.topics, content.cues) : []),
     ],
   });
+};

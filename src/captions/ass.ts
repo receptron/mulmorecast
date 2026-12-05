@@ -20,15 +20,13 @@ export const escapeAss = (text: string): string =>
     .replaceAll("\\", "＼")
     .replaceAll(/[\r\n]+/gu, " ");
 
-// Left and right margins of every style, in script pixels; text is centred between them.
-export const ASS_SIDE_MARGIN = 40;
-
 export const ALIGN_BOTTOM_CENTRE = 2;
 export const ALIGN_TOP_LEFT = 7;
 export const ALIGN_TOP_CENTRE = 8;
 const ASS_TRUE = -1;
 
-export const styleLine = (name: string, style: TextStyle, alignment: number): string =>
+// Text is centred between the left and right margins, sideMargin in script pixels from each edge.
+export const styleLine = (name: string, style: TextStyle, alignment: number, sideMargin: number): string =>
   [
     `Style: ${name}`,
     style.font,
@@ -42,7 +40,7 @@ export const styleLine = (name: string, style: TextStyle, alignment: number): st
     String(style.outline),
     "0",
     String(alignment),
-    `${String(ASS_SIDE_MARGIN)},${String(ASS_SIDE_MARGIN)}`,
+    `${String(sideMargin)},${String(sideMargin)}`,
     String(style.margin),
     "1",
   ].join(",");
@@ -65,6 +63,8 @@ export interface AssStyle {
 export interface AssDocument {
   width: number;
   height: number;
+  // Left and right margin of every style.
+  sideMargin: number;
   styles: readonly AssStyle[];
   // Dialogue lines, already built.
   events: readonly string[];
@@ -82,7 +82,7 @@ export const buildAssDocument = (document: AssDocument): string =>
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    ...document.styles.map((entry) => styleLine(entry.name, entry.style, entry.alignment)),
+    ...document.styles.map((entry) => styleLine(entry.name, entry.style, entry.alignment, document.sideMargin)),
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",

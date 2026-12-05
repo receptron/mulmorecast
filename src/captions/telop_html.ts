@@ -1,9 +1,10 @@
 import type { FrameSize } from "./frame_size.js";
+import { percentSafeArea, roomBetweenSides } from "./safe_area.js";
 import type { CaptionStyle } from "./style.js";
 
 // Style sizes are in pixels of a 1920-wide frame, like the ASS captions; the page is zoomed to the real width.
 const DESIGN_WIDTH_PX = 1920;
-const MAX_BAND_WIDTH_PX = 1720;
+const DESIGN_HEIGHT_PX = 1080;
 const STROKE_PER_OUTLINE = 2;
 const LABEL_SIZE_RATIO = 0.4;
 
@@ -29,9 +30,10 @@ const pageHead = (size: FrameSize, css: string): string =>
 const telopCss = (style: CaptionStyle): string => {
   const { telop, htmlTelop } = style;
   const labelSize_px = Math.round(telop.size * LABEL_SIZE_RATIO);
+  const area = percentSafeArea(DESIGN_WIDTH_PX, DESIGN_HEIGHT_PX, style.safeArea_pct);
   return [
-    `.wrap{position:absolute;top:${String(telop.margin)}px;left:0;right:0;display:flex;justify-content:center}`,
-    `.band{position:relative;max-width:${String(MAX_BAND_WIDTH_PX)}px;padding:0.2em 0.6em 0.25em;transform:skewX(-8deg);font-size:${String(telop.size)}px;`,
+    `.wrap{position:absolute;top:${String(Math.max(telop.margin, area.vertical))}px;left:0;right:0;display:flex;justify-content:center}`,
+    `.band{position:relative;max-width:${String(roomBetweenSides(DESIGN_WIDTH_PX, area.side))}px;padding:0.2em 0.6em 0.25em;transform:skewX(-8deg);font-size:${String(telop.size)}px;`,
     `background:linear-gradient(180deg,${htmlTelop.band} 0%,color-mix(in srgb,${htmlTelop.band} 78%,#000) 100%);`,
     `border:0.07em solid ${htmlTelop.border};border-radius:0.16em;box-shadow:0 0.11em 0 ${htmlTelop.bandShade},0 0.2em 0.34em rgba(0,0,0,.45)}`,
     `.text{display:block;transform:skewX(8deg);font-family:"${telop.font}",sans-serif;font-weight:${telop.bold ? "900" : "500"};line-height:1.15;`,

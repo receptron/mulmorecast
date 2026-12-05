@@ -35,11 +35,11 @@ describe("buildAss", () => {
 
   it("declares a 1080p canvas and the caption, speaker and telop styles with ASS colours", () => {
     expect(ass).toContain("PlayResX: 1920\nPlayResY: 1080");
-    expect(ass).toContain("Style: Caption,Hiragino Sans,160,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,40,40,50,1");
-    expect(ass).toContain("Style: Caption-host,Hiragino Sans,160,&H00FFD88F,&H00FFD88F,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,40,40,50,1");
-    expect(ass).toContain("Style: Caption-other,Hiragino Sans,160,&H00A0F5B9,&H00A0F5B9,&H00000000,");
+    expect(ass).toContain("Style: Caption,Hiragino Sans,148,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,96,96,54,1");
+    expect(ass).toContain("Style: Caption-host,Hiragino Sans,148,&H00FFD88F,&H00FFD88F,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,96,96,54,1");
+    expect(ass).toContain("Style: Caption-other,Hiragino Sans,148,&H00A0F5B9,&H00A0F5B9,&H00000000,");
     expect(ass).not.toContain("Caption-guest");
-    expect(ass).toContain("Style: Telop,Hiragino Sans,92,&H0000E6FF,&H0000E6FF,&H001A1A1A,&H80000000,-1,0,0,0,100,100,0,0,1,7,0,8,40,40,200,1");
+    expect(ass).toContain("Style: Telop,Hiragino Sans,92,&H0000E6FF,&H0000E6FF,&H001A1A1A,&H80000000,-1,0,0,0,100,100,0,0,1,7,0,8,96,96,200,1");
   });
 
   it("shows each caption in its speaker's style; the guest and an unknown speaker take the caption style", () => {
@@ -66,9 +66,9 @@ describe("buildAss", () => {
   it("follows caption.color for the guest and the speaker colours for the others", () => {
     const style = parseCaptionStyle(JSON.stringify({ caption: { color: "#00FF00" }, speakerColors: { host: "#FF0000" } }));
     const coloured = buildAss({ cues: [], telops: [], topics: [] }, style, DEFAULT_CAPTION_RULES);
-    expect(coloured).toContain("Style: Caption,Hiragino Sans,160,&H0000FF00,");
-    expect(coloured).toContain("Style: Caption-host,Hiragino Sans,160,&H000000FF,");
-    expect(coloured).toContain("Style: Caption-other,Hiragino Sans,160,&H00A0F5B9,");
+    expect(coloured).toContain("Style: Caption,Hiragino Sans,148,&H0000FF00,");
+    expect(coloured).toContain("Style: Caption-host,Hiragino Sans,148,&H000000FF,");
+    expect(coloured).toContain("Style: Caption-other,Hiragino Sans,148,&H00A0F5B9,");
   });
 
   it("writes captions with h:mm:ss.cc times and \\N line breaks", () => {
@@ -86,7 +86,7 @@ describe("buildAss", () => {
       { start_s: 30, text: "最初の会社" },
     ];
     const labelled = buildAss({ cues, telops: [], topics }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES);
-    expect(labelled).toContain("Style: Topic,Hiragino Sans,144,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,0,7,40,40,36,1");
+    expect(labelled).toContain("Style: Topic,Hiragino Sans,144,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,0,7,96,96,54,1");
     expect(labelled).toContain("Dialogue: 0,0:00:00.00,0:00:30.00,Topic,,0,0,0,,{\\fad(300,0)}学生｛時代｝");
     expect(labelled).toContain("Dialogue: 0,0:00:30.00,1:01:03.00,Topic,,0,0,0,,{\\fad(300,0)}最初の会社");
   });

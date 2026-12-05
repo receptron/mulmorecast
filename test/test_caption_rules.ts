@@ -87,7 +87,7 @@ describe("cues and burned captions under the rules", () => {
     const text = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆ";
     const lineCount = (ass: string): number => ass.split(",Caption,,0,0,0,,").at(1)?.split("\\N").length ?? 0;
     const compact = buildAss({ cues: [cue(0, 1, text)], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, CAPTION_RULES.compact);
-    expect(compact).toContain("Style: Caption,Hiragino Sans,128,");
+    expect(compact).toContain("Style: Caption,Hiragino Sans,118,");
     expect(lineCount(compact)).toBe(2);
     expect(lineCount(buildAss({ cues: [cue(0, 1, text)], telops: [], topics: [] }, DEFAULT_CAPTION_STYLE, DEFAULT_CAPTION_RULES))).toBe(3);
   });

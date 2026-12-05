@@ -1,14 +1,13 @@
-import { ALIGN_TOP_CENTRE, ASS_LINE_BREAK, ASS_SIDE_MARGIN, assColor, buildAssDocument, dialogue, escapeAss, rawDialogue } from "../captions/ass.js";
+import { ALIGN_TOP_CENTRE, ASS_LINE_BREAK, assColor, buildAssDocument, dialogue, escapeAss, rawDialogue } from "../captions/ass.js";
 import type { CaptionsData } from "../captions/captions_file.js";
 import { type Cue, DEFAULT_CUE_OPTIONS } from "../captions/cues.js";
 import { breakLines } from "../captions/line_breaks.js";
 import type { CaptionStyle } from "../captions/style.js";
-import { CAPTION_WIDTH, captionAssStyles, speakerStyleName, type Telop } from "../captions/subtitle_files.js";
+import { roomBetweenSides } from "../captions/safe_area.js";
+import { CAPTION_WIDTH, captionAssStyles, speakerStyleName, type Telop, wideSafeArea } from "../captions/subtitle_files.js";
 import type { ShortClip } from "./clip_plan.js";
 import { type EmphasisTags, emphasise } from "./emphasis.js";
-
-export const SHORT_WIDTH = 1080;
-export const SHORT_HEIGHT = 1920;
+import { SHORT_HEIGHT, SHORT_WIDTH } from "./short_frame.js";
 
 export interface ShortLayout {
   // Above the bottom edge, clear of the title, channel name and buttons Shorts players draw there.
@@ -19,7 +18,7 @@ export interface ShortLayout {
   hookLineChars: number;
 }
 
-// The 1080-wide frame fits fewer characters per line than 1920; margins keep text out of the players' overlays.
+// The 1080-wide frame fits fewer characters per line than 1920; margins keep text out of the players' overlays at the bottom.
 export const DEFAULT_SHORT_LAYOUT: ShortLayout = { captionMargin: 420, titleMargin: 230, captionLineChars: 12, titleLineChars: 10, hookLineChars: 8 };
 
 // Captions inside the clip, on the clip's own clock; one that runs over an edge is cut at it.
@@ -59,13 +58,12 @@ export const telopsInClip = (telops: readonly Telop[], clip: ShortClip, style: C
     return end_s > start_s ? [{ start_s, end_s, text: telop.text }] : [];
   });
 
-const widthPerCharacter = (frameWidth: number, lineChars: number): number => (frameWidth - 2 * ASS_SIDE_MARGIN) / lineChars;
-
-// A caption line fills the narrow frame as much as a full line fills the wide one, at the same proportion of the style's size.
-export const shortCaptionSize = (style: CaptionStyle, layout: ShortLayout): number =>
-  Math.round(
-    (style.caption.size * widthPerCharacter(SHORT_WIDTH, layout.captionLineChars)) / widthPerCharacter(CAPTION_WIDTH, DEFAULT_CUE_OPTIONS.maxLineChars),
-  );
+// A full short caption line fills the room between the short's side margins as a full wide line fills the wide safe area.
+export const shortCaptionSize = (style: CaptionStyle, layout: ShortLayout): number => {
+  const shortPerCharacter = roomBetweenSides(SHORT_WIDTH, style.shorts.sideMargin) / layout.captionLineChars;
+  const widePerCharacter = roomBetweenSides(CAPTION_WIDTH, wideSafeArea(style).side) / DEFAULT_CUE_OPTIONS.maxLineChars;
+  return Math.round((style.caption.size * shortPerCharacter) / widePerCharacter);
+};
 
 const shortStyles = (style: CaptionStyle, layout: ShortLayout): ReturnType<typeof captionAssStyles> => [
   ...captionAssStyles({ ...style, caption: { ...style.caption, size: shortCaptionSize(style, layout), margin: layout.captionMargin } }),
@@ -80,6 +78,7 @@ export const buildShortAss = (clip: ShortClip, captions: CaptionsData, style: Ca
   buildAssDocument({
     width: SHORT_WIDTH,
     height: SHORT_HEIGHT,
+    sideMargin: style.shorts.sideMargin,
     styles: shortStyles(style, layout),
     events: [
       dialogue("Title", 0, clip.end_s - clip.start_s, breakLines(clip.title, layout.titleLineChars)),

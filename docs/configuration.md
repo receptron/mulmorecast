@@ -46,14 +46,15 @@ Sizes, outlines and margins are in pixels of a 1920x1080 frame and scale with th
 
 ```json
 {
-  "caption": { "font": "Hiragino Sans", "size": 160, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
+  "caption": { "font": "Hiragino Sans", "size": 148, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 5, "bold": true, "margin": 50 },
   "speakerColors": { "host": "#8FD8FF", "other": "#B9F5A0" },
   "telop": { "font": "Hiragino Sans", "size": 92, "color": "#FFE600", "outlineColor": "#1A1A1A", "outline": 7, "bold": true, "margin": 200 },
   "telopDuration_s": 4,
   "telopRenderer": "ass",
   "htmlTelop": { "band": "#E8175D", "bandShade": "#7A002C", "border": "#FFFFFF", "label": "" },
   "topic": { "font": "Hiragino Sans", "size": 144, "color": "#FFFFFF", "outlineColor": "#000000", "outline": 7, "bold": true, "margin": 36 },
-  "showTopics": true
+  "showTopics": true,
+  "safeArea_pct": 5
 }
 ```
 
@@ -61,44 +62,46 @@ The block above is the full default. `captions --translate` takes the same file 
 
 ### `caption`, `telop` and `topic` (text style)
 
-| Field          | Default (caption / telop / topic) | Meaning                                                                                                         |
-| -------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `font`         | `Hiragino Sans`                   | font family; may not contain a comma, a line break or `" ' < > \ ; { }`                                         |
-| `size`         | `160` / `92` / `144`              | font size; at `160` a full caption line spans about nine tenths of the frame width, so captions read on a phone |
-| `color`        | `#FFFFFF` / `#FFE600` / `#FFFFFF` | text colour; for captions, the guest's colour                                                                   |
-| `outlineColor` | `#000000` / `#1A1A1A` / `#000000` | outline colour                                                                                                  |
-| `outline`      | `5` / `7` / `7`                   | outline width                                                                                                   |
-| `bold`         | `true` / `true` / `true`          | bold text                                                                                                       |
-| `margin`       | `50` / `200` / `36`               | distance from the frame edge: bottom for captions, top for telops and the topic label                           |
+| Field          | Default (caption / telop / topic) | Meaning                                                                                                                    |
+| -------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `font`         | `Hiragino Sans`                   | font family; may not contain a comma, a line break or `" ' < > \ ; { }`                                                    |
+| `size`         | `148` / `92` / `144`              | font size; at `148` a full caption line just fits inside the 5% safe area, so captions read on a phone                     |
+| `color`        | `#FFFFFF` / `#FFE600` / `#FFFFFF` | text colour; for captions, the guest's colour                                                                              |
+| `outlineColor` | `#000000` / `#1A1A1A` / `#000000` | outline colour                                                                                                             |
+| `outline`      | `5` / `7` / `7`                   | outline width                                                                                                              |
+| `bold`         | `true` / `true` / `true`          | bold text                                                                                                                  |
+| `margin`       | `50` / `200` / `36`               | distance from the frame edge: bottom for captions, top for telops and the topic label; raised to the safe area when closer |
 
 `topic` is the topic label at the top left: a few words on what is being talked about, shown all the time so a viewer joining midway has context. The telops' default `margin` leaves room for it, so the longest telop and the longest label do not overlap.
 
 ### Other fields
 
-| Field                 | Default   | Meaning                                                                                    |
-| --------------------- | --------- | ------------------------------------------------------------------------------------------ |
-| `speakerColors.host`  | `#8FD8FF` | caption colour for the interviewer                                                         |
-| `speakerColors.other` | `#B9F5A0` | caption colour for anyone else; the guest takes `caption.color` (other keys are errors)    |
-| `telopDuration_s`     | `4`       | seconds a telop stays on screen                                                            |
-| `telopRenderer`       | `ass`     | `ass`: outlined text with the captions; `html`: designed banners (needs headless Chromium) |
-| `htmlTelop.band`      | `#E8175D` | banner colour                                                                              |
-| `htmlTelop.bandShade` | `#7A002C` | the drop shade under the banner                                                            |
-| `htmlTelop.border`    | `#FFFFFF` | banner border                                                                              |
-| `htmlTelop.label`     | `""`      | a small corner tag such as `POINT`; empty for none                                         |
-| `showTopics`          | `true`    | `false` leaves the topic labels out and does not ask the text model for them               |
+| Field                 | Default   | Meaning                                                                                                                                                                                                                                                                   |
+| --------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `speakerColors.host`  | `#8FD8FF` | caption colour for the interviewer                                                                                                                                                                                                                                        |
+| `speakerColors.other` | `#B9F5A0` | caption colour for anyone else; the guest takes `caption.color` (other keys are errors)                                                                                                                                                                                   |
+| `telopDuration_s`     | `4`       | seconds a telop stays on screen                                                                                                                                                                                                                                           |
+| `telopRenderer`       | `ass`     | `ass`: outlined text with the captions; `html`: designed banners (needs headless Chromium)                                                                                                                                                                                |
+| `htmlTelop.band`      | `#E8175D` | banner colour                                                                                                                                                                                                                                                             |
+| `htmlTelop.bandShade` | `#7A002C` | the drop shade under the banner                                                                                                                                                                                                                                           |
+| `htmlTelop.border`    | `#FFFFFF` | banner border                                                                                                                                                                                                                                                             |
+| `htmlTelop.label`     | `""`      | a small corner tag such as `POINT`; empty for none                                                                                                                                                                                                                        |
+| `showTopics`          | `true`    | `false` leaves the topic labels out and does not ask the text model for them                                                                                                                                                                                              |
+| `safeArea_pct`        | `5`       | the safe area: how far in from each edge all text stays, in percent of the frame (below `50`). Captions, telops and the topic label are centred or placed between its sides, and a `margin` closer to the edge is raised to it; the HTML telop banner is no wider than it |
 
 With `"telopRenderer": "html"`, the telop text still takes `telop.font`, `size`, `color` and `outlineColor`. Other keys in `htmlTelop` are errors.
 
 ### Shorts
 
-`shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; the caption size is scaled so a full line fills the narrow frame as a full line fills the wide one, and their margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). Telops inside a clip use `telop` and `telopDuration_s`; `telopRenderer` and `htmlTelop` do not apply (they are always drawn as outlined text). Shorts have a title of their own and draw no topic label. What only shorts draw is under `shorts`:
+`shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; the caption size is scaled so a full line fills the room between `shorts.sideMargin` as a full line fills the wide frame's safe area, and their top and bottom margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). Telops inside a clip use `telop` and `telopDuration_s`; `telopRenderer` and `htmlTelop` do not apply (they are always drawn as outlined text). Shorts have a title of their own and draw no topic label. What only shorts draw is under `shorts`:
 
-| Field                      | Default                                                                                                                               | Meaning                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `shorts.hook`              | `{ "font": "Hiragino Sans", "size": 120, "color": "#FFFFFF", "outlineColor": "#E8175D", "outline": 10, "bold": true, "margin": 560 }` | the opening line; `margin` is from the top, and the clip's telops take the same place once it has gone |
-| `shorts.hookDuration_s`    | `2.5`                                                                                                                                 | how long the opening line stays                                                                        |
-| `shorts.emphasisColor`     | `"#FFE600"`                                                                                                                           | colour of the emphasised words in the captions                                                         |
-| `shorts.emphasisScale_pct` | `120`                                                                                                                                 | their size, in percent of the caption size                                                             |
+| Field                      | Default                                                                                                                               | Meaning                                                                                                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shorts.hook`              | `{ "font": "Hiragino Sans", "size": 120, "color": "#FFFFFF", "outlineColor": "#E8175D", "outline": 10, "bold": true, "margin": 560 }` | the opening line; `margin` is from the top, and the clip's telops take the same place once it has gone                                                                                                                                                                                                          |
+| `shorts.hookDuration_s`    | `2.5`                                                                                                                                 | how long the opening line stays                                                                                                                                                                                                                                                                                 |
+| `shorts.emphasisColor`     | `"#FFE600"`                                                                                                                           | colour of the emphasised words in the captions                                                                                                                                                                                                                                                                  |
+| `shorts.emphasisScale_pct` | `120`                                                                                                                                 | their size, in percent of the caption size                                                                                                                                                                                                                                                                      |
+| `shorts.sideMargin`        | `140`                                                                                                                                 | left and right margin of all text, in pixels of the 1080-wide short (below `540`): the same on both sides so text stays centred, and clear of the like / comment / share buttons players draw on the right. Published figures for that column vary (roughly 96 to 192), so widen it if your platform needs more |
 
 Other keys in `shorts` are errors. The rest is set on the command line:
 

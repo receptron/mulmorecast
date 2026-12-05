@@ -7,6 +7,8 @@ import type { ThumbnailStyle } from "./thumbnail_style.js";
 export const THUMBNAIL_WIDTH = 1280;
 export const THUMBNAIL_HEIGHT = 720;
 
+const THUMBNAIL_SIDE_MARGIN = 40;
+
 // One still picture: the text is shown for the whole of its single frame.
 const STILL_END_S = 1;
 
@@ -14,6 +16,7 @@ export const buildThumbnailAss = (catchLine: string, style: ThumbnailStyle, text
   buildAssDocument({
     width: THUMBNAIL_WIDTH,
     height: THUMBNAIL_HEIGHT,
+    sideMargin: THUMBNAIL_SIDE_MARGIN,
     styles: [{ name: "Catch", style: style.text, alignment: textAtTop ? ALIGN_TOP_CENTRE : ALIGN_BOTTOM_CENTRE }],
     events: [dialogue("Catch", 0, STILL_END_S, breakLines(catchLine, style.maxLineChars))],
   });
