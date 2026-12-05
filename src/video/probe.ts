@@ -83,10 +83,10 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
 });
 
 // Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream.
-export const parsePacketCount = (text: string): number => {
+export const parsePacketCount = (text: string, inputPath: string): number => {
   const count = Number(text.trim());
   if (!Number.isInteger(count) || count <= 0) {
-    throw new Error(`ffprobe counted no video packets: "${text.trim()}"`);
+    throw new Error(`ffprobe counted no video packets in ${inputPath}: "${text.trim()}"`);
   }
   return count;
 };

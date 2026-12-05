@@ -98,11 +98,11 @@ describe("parsePacketCount", () => {
     ["150\n", 150],
     [" 1 ", 1],
   ])("reads %j", (text, count) => {
-    expect(parsePacketCount(text)).toBe(count);
+    expect(parsePacketCount(text, "talk.mkv")).toBe(count);
   });
 
   it.each(["", "N/A", "0", "-3", "2.5", "12\n13"])("rejects %j", (text) => {
-    expect(() => parsePacketCount(text)).toThrow(/counted no video packets/);
+    expect(() => parsePacketCount(text, "talk.mkv")).toThrow(/counted no video packets in talk\.mkv/);
   });
 });
 

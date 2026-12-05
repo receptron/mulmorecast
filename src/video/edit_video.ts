@@ -30,7 +30,7 @@ const probeVideo = async (inputPath: string): Promise<ProbeResult> => {
   const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(inputPath)));
   return probe.videoDurationFromStream
     ? probe
-    : withCountedVideoDuration(probe, parsePacketCount(await runCommand("ffprobe", buildVideoPacketCountArgs(inputPath))));
+    : withCountedVideoDuration(probe, parsePacketCount(await runCommand("ffprobe", buildVideoPacketCountArgs(inputPath)), inputPath));
 };
 
 const analyze = async (inputPath: string, options: CutOptions): Promise<Analysis> => {
