@@ -39,6 +39,7 @@ import { totalDuration_s } from "./video/plan_cuts.js";
 import { readIfPresent, writeEditedTelops } from "./side_files.js";
 import { renderWithEditMap } from "./review/edit_map.js";
 import { listenForReview, loadReviewSession } from "./review/review_session.js";
+import { spawnCliStep } from "./review/spawn_step.js";
 
 const readTranscriptIfPresent = (transcriptPath: string): Promise<Transcript | undefined> => readIfPresent(transcriptPath, parseTranscriptJson, "read");
 
@@ -215,8 +216,10 @@ const runShorts = async (command: ShortsCommand, tools: Toolkit): Promise<void> 
   console.log(outputPaths.shorts);
 };
 
-const runReview = async (command: ReviewCommand): Promise<void> => {
-  const session = await loadReviewSession(command.inputPath, command.outputDir);
+const runReview = async (command: ReviewCommand, configPath: string | undefined): Promise<void> => {
+  const cliPath = process.argv.at(1);
+  const runStep = cliPath === undefined ? undefined : spawnCliStep(process.execPath, cliPath);
+  const session = await loadReviewSession(command.inputPath, command.outputDir, runStep, configPath);
   const server = await listenForReview(session, command.port);
   console.log(`review ${session.editedVideoPath} at http://127.0.0.1:${String(command.port)}/ (Ctrl-C to stop)`);
   console.log(`saves add to ${session.editsPath}`);
@@ -228,7 +231,7 @@ const runCommand = async (command: Command, configPath: string | undefined): Pro
     return runVideo(command);
   }
   if (command.kind === "review") {
-    return runReview(command);
+    return runReview(command, configPath);
   }
   const tools = await loadToolkit(toolkitChoiceFor(command, configPath));
   switch (command.kind) {

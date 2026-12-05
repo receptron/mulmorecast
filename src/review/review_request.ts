@@ -88,3 +88,11 @@ export const parseReviewRequest = (jsonText: string, map: EditMap): ReviewReques
     },
   };
 };
+
+// The render takes no settings yet; an object keeps the body open to them and rejects what is not JSON.
+export const parseRenderRequest = (jsonText: string): void => {
+  const json: unknown = JSON.parse(jsonText);
+  if (!isRecord(json)) {
+    throw new Error("expected a JSON object such as {}");
+  }
+};

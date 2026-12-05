@@ -7,7 +7,9 @@ import { readIfPresent } from "../side_files.js";
 import { applyCorrections } from "../transcript/corrections.js";
 import { parseTranscriptJson } from "../transcript/transcript.js";
 import { parseHandEdits } from "../video/hand_edits.js";
-import { parseEditMap } from "./edit_map.js";
+import { type EditMap, parseEditMap } from "./edit_map.js";
+import { createRenderJob, type StepRunner } from "./render_job.js";
+import { renderSteps } from "./render_status.js";
 import type { ReviewData } from "./review_page.js";
 import { buildRecordingLines } from "./recording_lines.js";
 import { createReviewServer, type ReviewSession } from "./review_server.js";
@@ -22,28 +24,50 @@ const requireFile = async (filePath: string, hint: string): Promise<void> => {
   }
 };
 
-// The session for one input: its edited video, the map back to the recording, and the files the page shows.
-export const loadReviewSession = async (inputPath: string, outputDir: string): Promise<ReviewSession> => {
+const readMap = async (mapPath: string, runVideoFirst: string): Promise<EditMap> => {
+  const map = await readIfPresent(mapPath, parseEditMap);
+  if (map === undefined) {
+    throw new Error(`no ${mapPath}: ${runVideoFirst} (this version writes it)`);
+  }
+  return map;
+};
+
+// The session for one input: its edited video, the map back to the recording, and the files the page shows. With a
+// step runner the page can also render the final version, after which the map is read again.
+export const loadReviewSession = async (inputPath: string, outputDir: string, runStep?: StepRunner, configPath?: string): Promise<ReviewSession> => {
   const outputPaths = buildOutputPaths(inputPath, outputDir);
   const editedPaths = buildOutputPaths(outputPaths.video, outputDir);
   const runVideoFirst = `run "mulmorecast video ${inputPath} ${outputDir}" first`;
   await requireFile(outputPaths.video, runVideoFirst);
-  const map = await readIfPresent(editedPaths.editMap, parseEditMap);
-  if (map === undefined) {
-    throw new Error(`no ${editedPaths.editMap}: ${runVideoFirst} (this version writes it)`);
-  }
+  let map: EditMap | undefined = await readMap(editedPaths.editMap, runVideoFirst);
+  let renderCount = 0;
   const loadData = async (): Promise<ReviewData> => {
+    const shownRender = renderCount;
     const transcript = await readIfPresent(outputPaths.transcript, parseTranscriptJson, "read");
     const edits = await readIfPresent(outputPaths.edits, parseHandEdits);
     const handCuts = edits?.cuts ?? [];
     const corrections = edits?.corrections ?? [];
     const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
-    const lines = transcript === undefined ? [] : buildRecordingLines(applyCorrections(transcript, corrections), map, handCuts);
-    return { title: path.basename(outputPaths.video), lines, handCuts, corrections, telops, editsPath: outputPaths.edits };
+    const problem = map === undefined ? `no ${editedPaths.editMap}: the last render failed before writing it; render again` : undefined;
+    const lines = transcript === undefined || map === undefined ? [] : buildRecordingLines(applyCorrections(transcript, corrections), map, handCuts);
+    return { title: path.basename(outputPaths.video), lines, handCuts, corrections, telops, editsPath: outputPaths.edits, problem, renderCount: shownRender };
+  };
+  const steps = renderSteps(inputPath, outputDir, outputPaths.video, configPath);
+  // A failed video step removes the map before writing a new one; keeping the old one would place saves wrongly.
+  const rereadMap = async (): Promise<void> => {
+    renderCount += 1;
+    map = undefined;
+    map = await readMap(editedPaths.editMap, runVideoFirst);
   };
   return {
     loadData,
-    map,
+    get map() {
+      return map;
+    },
+    get renderCount() {
+      return renderCount;
+    },
+    render: runStep === undefined ? undefined : createRenderJob(steps, runStep, rereadMap),
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,
     nextSteps: {

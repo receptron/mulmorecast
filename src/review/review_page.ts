@@ -14,6 +14,10 @@ export interface ReviewData {
   corrections: readonly Correction[];
   telops: readonly Telop[];
   editsPath: string;
+  // Why there is nothing to review, such as a render that failed before writing the edit map.
+  problem?: string | undefined;
+  // Which render the page shows; a save carries it back, so a page from before the last render is refused.
+  renderCount: number;
 }
 
 // JSON inside a <script> element ends at "</script>", so "<" is written as its escape.
@@ -44,6 +48,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .run.cut-auto { text-decoration: line-through; color: #666; }
 .run.cut-hand { text-decoration: line-through; color: #d77; }
 .segment.undone .run.cut-hand { text-decoration: none; color: #8fd8ff; }
+#render-log { white-space: pre-wrap; color: #aaa; font-size: 12px; max-height: 200px; overflow: auto; background: #161616; padding: 8px; border-radius: 6px; margin: 0; }
+#render-log:empty { display: none; }
 .legend { padding: 8px 10px; border-bottom: 1px solid #333; color: #999; font-size: 13px; }
 .legend .run { margin-right: 12px; }
 .segment .time { color: #8fd8ff; font-variant-numeric: tabular-nums; }
@@ -60,6 +66,7 @@ const data = JSON.parse(document.getElementById("review-data").textContent);
 const video = document.getElementById("video");
 const pending = { cuts: [], telops: [], corrections: [], removeCuts: [], removeCorrections: [] };
 let cutStart = undefined;
+let renderBusy = false;
 
 const pad = (value) => String(value).padStart(2, "0");
 const format = (time) => {
@@ -77,6 +84,14 @@ const status = (text, isError) => {
   node.className = isError ? "status error" : "status";
 };
 
+// A render reloads the page when it ends, so a change made while it runs would be lost unsaved.
+const canEdit = () => {
+  if (renderBusy) {
+    status("書き出し中は変更できません。終わってから指定してください", true);
+  }
+  return !renderBusy;
+};
+
 const isPendingCut = (line) => line.edited !== undefined && pending.cuts.some((cut) => line.edited.start_s < cut.end_s && line.edited.end_s > cut.start_s);
 const isRemovingCorrection = (index) => pending.removeCorrections.some((removal) => removal.index === index);
 const lineText = (line) => line.runs.map((run) => run.text).join("");
@@ -87,12 +102,18 @@ const runClass = (run) => (run.cut === undefined ? "run" : "run cut-" + run.cut)
 
 const cutButton = (line) => element("button", { title: "この行をカット", textContent: "✂", onclick: (event) => {
   event.stopPropagation();
+  if (!canEdit()) {
+    return;
+  }
   pending.cuts.push({ start_s: line.edited.start_s, end_s: line.edited.end_s });
   render();
 } });
 
 const undoButton = (line) => element("button", { title: "この行にかかる手でのカットを戻す", textContent: "戻す", onclick: (event) => {
   event.stopPropagation();
+  if (!canEdit()) {
+    return;
+  }
   line.handCuts.filter((index) => !isRemoving(index)).forEach((index) => {
     pending.removeCuts.push({ index, start_s: data.handCuts[index].start_s, end_s: data.handCuts[index].end_s });
   });
@@ -136,13 +157,16 @@ const renderPending = () => {
   document.getElementById("pending").replaceChildren(...[...items, ...unplaced].map((item) => element("li", {}, [
     element("span", { className: "kind", textContent: item.kind }),
     element("span", { textContent: item.text, onclick: () => { if (item.at !== undefined) { video.currentTime = item.at; } } }),
-    element("button", { textContent: "取り消し", onclick: () => { item.remove(); render(); } }),
+    element("button", { textContent: "取り消し", onclick: () => { if (canEdit()) { item.remove(); render(); } } }),
   ])));
   document.getElementById("save").disabled = items.length + unplaced.length === 0;
   document.getElementById("cut-start-label").textContent = cutStart === undefined ? "" : "開始 " + format(cutStart);
 };
 
 const removeCorrectionButton = (correction, index) => element("button", { textContent: "消す", onclick: () => {
+  if (!canEdit()) {
+    return;
+  }
   pending.removeCorrections.push({ index, from: correction.from, to: correction.to });
   render();
 } });
@@ -174,6 +198,9 @@ document.getElementById("cut-start").onclick = () => {
   render();
 };
 document.getElementById("cut-end").onclick = () => {
+  if (!canEdit()) {
+    return;
+  }
   if (cutStart === undefined || video.currentTime <= cutStart) {
     status("先に「カット開始」を押して、それより後で「カット終了」を押してください", true);
     return;
@@ -184,6 +211,9 @@ document.getElementById("cut-end").onclick = () => {
 };
 document.getElementById("add-telop").onclick = () => {
   const input = document.getElementById("telop-text");
+  if (!canEdit()) {
+    return;
+  }
   if (input.value.trim() === "") {
     status("テロップの文字を入れてください", true);
     return;
@@ -201,6 +231,9 @@ document.getElementById("segments").addEventListener("mouseup", () => {
   }
 });
 document.getElementById("add-fix").onclick = () => {
+  if (!canEdit()) {
+    return;
+  }
   const from = document.getElementById("fix-from");
   const to = document.getElementById("fix-to");
   if (from.value.trim() === "") {
@@ -221,7 +254,7 @@ document.getElementById("save").onclick = async () => {
   }
   button.disabled = true;
   try {
-    const response = await fetch("/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending) });
+    const response = await fetch("/edits", { method: "POST", headers: { "Content-Type": "application/json", "X-Review-Render": String(data.renderCount) }, body: JSON.stringify(pending) });
     const result = await response.json();
     if (!response.ok) {
       status(result.error || "保存できませんでした", true);
@@ -246,12 +279,97 @@ video.addEventListener("timeupdate", () => {
   }
 });
 
+// The file keeps its name across renders, so the address changes to make the browser fetch the new one.
+video.src = "/video?t=" + Date.now();
+
+const RENDER_POLL_MS = 2000;
+let sawRendering = false;
+
+const setRenderBusy = (busy) => {
+  renderBusy = busy;
+  document.getElementById("render").disabled = busy;
+};
+
+const showRender = (state) => {
+  const labels = { idle: "", running: "書き出し中: " + (state.step || ""), done: "書き出しが終わりました", failed: "書き出せませんでした: " + (state.error || "") };
+  const node = document.getElementById("render-status");
+  node.textContent = labels[state.state] || "";
+  node.className = state.state === "failed" ? "status error" : "status";
+  document.getElementById("render-log").textContent = state.log.join("\\n");
+  setRenderBusy(state.state === "running");
+};
+
+// Only a render this page watched reloads it, so opening the page after one finished does not reload in a loop.
+const pollRender = async () => {
+  try {
+    const state = await (await fetch("/render")).json();
+    showRender(state);
+    if (state.state === "running") {
+      sawRendering = true;
+      setTimeout(pollRender, RENDER_POLL_MS);
+      return;
+    }
+    // A failed render may still have replaced the video and its map, so the page reloads after either end.
+    if (sawRendering) {
+      const message = state.state === "done" ? "書き出しが終わりました。新しい動画と一覧を読み込みました。" : "書き出せませんでした。今の動画と一覧を読み込み直しました。";
+      sessionStorage.setItem("review-status", message);
+      location.reload();
+    }
+  } catch (error) {
+    status("書き出しの様子を読めませんでした: " + error, true);
+    // One missed answer must not leave a watched render without its reload.
+    if (sawRendering) {
+      setTimeout(pollRender, RENDER_POLL_MS);
+    }
+  }
+};
+
+const RENDER_RUNNING = 409;
+
+document.getElementById("render").onclick = async () => {
+  if (renderBusy) {
+    return;
+  }
+  if (Object.values(pending).some((list) => list.length > 0)) {
+    status("保存前の変更があります。先に「edits.json に保存」を押してください", true);
+    return;
+  }
+  if (!confirm("edits.json のとおりに動画と字幕を書き出します。長い動画では数十分かかります。始めますか？")) {
+    return;
+  }
+  setRenderBusy(true);
+  try {
+    const response = await fetch("/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const result = await response.json();
+    if (!response.ok) {
+      status(result.error || "書き出しを始められませんでした", true);
+      // A render started elsewhere replaces the files too, so this page watches it and reloads after it.
+      sawRendering = response.status === RENDER_RUNNING;
+      setRenderBusy(sawRendering);
+      if (sawRendering) {
+        setTimeout(pollRender, RENDER_POLL_MS);
+      }
+      return;
+    }
+    sawRendering = true;
+    showRender(result);
+    setTimeout(pollRender, RENDER_POLL_MS);
+  } catch (error) {
+    setRenderBusy(false);
+    status("書き出しを始められませんでした: " + error, true);
+  }
+};
+
 const saved = sessionStorage.getItem("review-status");
 if (saved !== null) {
   sessionStorage.removeItem("review-status");
   status(saved, false);
 }
+if (data.problem) {
+  status(data.problem, true);
+}
 render();
+pollRender();
 `;
 
 const BODY = `
@@ -283,6 +401,12 @@ const BODY = `
   <div class="status" id="status"></div>
   <h1>いまの置き換え（書き起こしは反映済み）</h1>
   <ul class="corrections" id="corrections"></ul>
+  <h1>書き出し</h1>
+  <div class="controls">
+    <button id="render">書き出す（動画→字幕）</button>
+    <span class="status" id="render-status"></span>
+  </div>
+  <pre id="render-log"></pre>
   <h1>いまのテロップ（手動）</h1>
   <ul class="existing" id="existing"></ul>
 </main>
