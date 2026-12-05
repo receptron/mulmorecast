@@ -12,6 +12,8 @@ export interface VideoStepRequest {
   inputPath: string;
   outputDir: string;
   cutOptions?: CutOptions;
+  // Called for each hand telop that falls in a cut, as it is found and before the telops file is written.
+  onDroppedTelop?: (message: string) => void;
 }
 
 export interface VideoStepResult {
@@ -52,7 +54,10 @@ export const makeEditedVideo = async (request: VideoStepRequest): Promise<VideoS
   const editedTranscriptPath = transcript === undefined ? undefined : await writeEditedTranscript(transcript, edit, editedPaths.transcript);
   const droppedTelopMessages: string[] = [];
   const clock = { frameRanges: edit.frameRanges, frameRate: edit.timeline.frameRate };
-  await writeEditedTelops(handEdits, clock, editedPaths.telops, (message) => droppedTelopMessages.push(message));
+  await writeEditedTelops(handEdits, clock, editedPaths.telops, (message) => {
+    droppedTelopMessages.push(message);
+    request.onDroppedTelop?.(message);
+  });
   return {
     edit,
     handEdits,

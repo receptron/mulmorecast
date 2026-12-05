@@ -27,7 +27,12 @@ import { listenForReview, loadReviewSession } from "./review/review_session.js";
 import { spawnCliStep } from "./review/spawn_step.js";
 
 const runVideo = async (command: VideoCommand): Promise<void> => {
-  const step = await makeEditedVideo(command);
+  const step = await makeEditedVideo({
+    ...command,
+    onDroppedTelop: (message) => {
+      console.warn(message);
+    },
+  });
   const { edit, handEdits } = step;
   const handCuts = handEdits.cuts;
   if (handCuts.length > 0) {
@@ -46,9 +51,6 @@ const runVideo = async (command: VideoCommand): Promise<void> => {
   if (step.editedTranscriptPath !== undefined) {
     console.log(step.editedTranscriptPath);
   }
-  step.droppedTelopMessages.forEach((message) => {
-    console.warn(message);
-  });
   console.log(step.telopsPath);
   console.log(step.editMapPath);
 };

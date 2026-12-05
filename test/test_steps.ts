@@ -72,6 +72,20 @@ describe.skipIf(!ffmpegReady)("makeEditedVideo", () => {
   );
 
   it(
+    "reports a telop in a cut before writing the telops file, so a failed write still reports it",
+    async () => {
+      const { inputPath, outputDir } = scratch("telop-write-fails");
+      await makeVideo(inputPath);
+      writeFileSync(path.join(outputDir, "talk.edits.json"), '{"telops": [{"at": "0:02.8", "text": "in a cut"}]}');
+      mkdirSync(path.join(outputDir, "talk.edited.telops.json"));
+      const reported: string[] = [];
+      await expect(makeEditedVideo({ inputPath, outputDir, onDroppedTelop: (message) => reported.push(message) })).rejects.toThrow();
+      expect(reported).toEqual(["telop at 0:02 falls in a cut, not shown: in a cut"]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
     "writes no edited transcript when the recording has none",
     async () => {
       const { inputPath, outputDir } = scratch("no-transcript");

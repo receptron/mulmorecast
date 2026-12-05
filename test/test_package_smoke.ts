@@ -33,6 +33,29 @@ const PUBLIC_FUNCTIONS = [
   "buildRecordingLines",
 ];
 
+// Runs the two steps that need an optional peer as far as the peer, with ffprobe and the text model faked, and prints why each stopped, one line each.
+const MISSING_PEERS_SCRIPT = `
+import { mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { builtinToolkit, makeCaptionsFor, makeThumbnailFor } from "mulmorecast";
+const dir = mkdtempSync(path.join(process.cwd(), "peers-"));
+const word = (start_s, text) => ({ start_s, end_s: start_s + 0.4, text, probability: 0.9 });
+const transcript = { language: "ja", segments: [{ start_s: 0.5, end_s: 2.5, text: "今日は晴れ", words: [word(0.5, "今日"), word(0.9, "は"), word(1.3, "晴れ")] }] };
+writeFileSync(path.join(dir, "talk.transcript.json"), JSON.stringify(transcript));
+writeFileSync(path.join(dir, "html.json"), JSON.stringify({ telopRenderer: "html" }));
+const probe = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6", width: 1280, height: 720 }], format: { duration: "6" } });
+const reply = (input) => {
+  if (input.includes('"catch"')) return JSON.stringify({ catch: "晴れ", moments: ["0:02"] });
+  if (input.includes('{"topics"')) return JSON.stringify({ topics: [{ start: "0:00", label: "天気" }] });
+  return JSON.stringify({ captions: [{ id: 1, text: "今日は晴れ" }], telops: [{ id: 1, text: "天気の話" }] });
+};
+const tools = builtinToolkit(async (command, args, input) => (command === "claude" ? reply(input ?? "") : command === "ffprobe" ? probe : ""));
+const request = { inputPath: path.join(dir, "talk.mp4"), outputDir: dir };
+const why = async (step) => step.then(() => "finished", (error) => error.message);
+console.log(await why(makeThumbnailFor(request, tools)));
+console.log(await why(makeCaptionsFor({ ...request, stylePath: path.join(dir, "html.json") }, tools)));
+`;
+
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-package-"));
 afterAll(() => {
@@ -64,6 +87,13 @@ describe.skipIf(!enabled)("the packed package, installed without its optional pe
       const script = `const m = await import("mulmorecast"); console.log(JSON.stringify(Object.keys(m).filter((k) => typeof m[k] === "function")));`;
       const exported: unknown = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: project, encoding: "utf8" }));
       expect(exported).toEqual(expect.arrayContaining(PUBLIC_FUNCTIONS));
+      const [thumbnail, captions] = execFileSync(process.execPath, ["--input-type=module", "-e", MISSING_PEERS_SCRIPT], { cwd: project, encoding: "utf8" })
+        .trim()
+        .split("\n");
+      expect(thumbnail).toContain(
+        `finding the speaker's face (thumbnail and shorts) needs packages that are not installed: ${FACE_DETECTION_PACKAGES.join(", ")}`,
+      );
+      expect(captions).toContain(`HTML telops needs packages that are not installed: ${HTML_TELOP_PACKAGES.join(", ")}`);
     },
     INSTALL_TIMEOUT_MS,
   );
