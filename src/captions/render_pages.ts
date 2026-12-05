@@ -1,11 +1,19 @@
 import path from "node:path";
-import { type Browser, chromium } from "playwright-core";
+import type { Browser } from "playwright-core";
+import { isRecord } from "../is_record.js";
+import { HTML_TELOP_PACKAGES, importOptional, requireOptionalPackages } from "../optional_packages.js";
 import type { FrameSize } from "./frame_size.js";
 
 // Renders each HTML page to a PNG of exactly the frame size, keeping the transparent background.
 export type RenderPages = (pages: readonly string[], size: FrameSize, outputDir: string) => Promise<string[]>;
 
+type Playwright = typeof import("playwright-core");
+
+const isPlaywright = (loaded: unknown): loaded is Playwright => isRecord(loaded) && isRecord(loaded["chromium"]);
+
 const launchBrowser = async (): Promise<Browser> => {
+  requireOptionalPackages(HTML_TELOP_PACKAGES, "HTML telops");
+  const { chromium } = await importOptional("playwright-core", isPlaywright);
   try {
     return await chromium.launch();
   } catch (error) {

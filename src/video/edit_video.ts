@@ -19,7 +19,8 @@ interface Analysis {
   timeline: RenderTimeline;
 }
 
-export interface EditVideoResult extends Omit<Analysis, "windows"> {
+// What the edit keeps (frame ranges on the input's grid) and why the rest is cut.
+export interface EditPlan extends Omit<Analysis, "windows"> {
   fillerCuts: TimeRange[];
   frameRanges: FrameRange[];
 }
@@ -43,6 +44,9 @@ const inPass = async (pass: string, command: Promise<string>): Promise<void> => 
 };
 
 // Audio first, on its own: in the video's graph the join filters stall a long render.
+// The rendered edit is its plan.
+export type EditVideoResult = EditPlan;
+
 export const renderInPasses = async (
   inputPath: string,
   outputPath: string,
@@ -66,7 +70,26 @@ export const renderInPasses = async (
 };
 
 // With a transcript of the input (on the video's clock), fillers are cut as well as quiet parts;
-// hand cuts (same clock) are taken out on top of both.
+// hand cuts (same clock) are taken out on top of both. Decides the edit without rendering it.
+export const planEdit = async (
+  inputPath: string,
+  options: CutOptions = DEFAULT_CUT_OPTIONS,
+  transcript?: Transcript,
+  handCuts: readonly TimeRange[] = [],
+): Promise<EditPlan> => {
+  const { windows, ...analysis } = await analyze(inputPath, options);
+  const fillerCuts = transcript === undefined ? [] : findFillerCuts(transcript, windows, analysis.originalDuration_s);
+  const frameRanges = toFrameRanges(subtractRanges(analysis.plan.keep, [...fillerCuts, ...handCuts]), analysis.timeline.frameRate);
+  if (frameRanges.length === 0) {
+    throw new Error(`nothing audible in ${inputPath}: every part would be cut`);
+  }
+  return { ...analysis, fillerCuts, frameRanges };
+};
+
+// Renders a plan from planEdit, so a host can show the plan first and render it once it is agreed.
+export const renderPlan = (inputPath: string, outputPath: string, plan: EditPlan, run: CommandRunner = runCommand): Promise<void> =>
+  renderInPasses(inputPath, outputPath, plan.frameRanges, plan.timeline, run);
+
 export const editVideo = async (
   inputPath: string,
   outputPath: string,
@@ -74,12 +97,7 @@ export const editVideo = async (
   transcript?: Transcript,
   handCuts: readonly TimeRange[] = [],
 ): Promise<EditVideoResult> => {
-  const { windows, ...analysis } = await analyze(inputPath, options);
-  const fillerCuts = transcript === undefined ? [] : findFillerCuts(transcript, windows, analysis.originalDuration_s);
-  const frameRanges = toFrameRanges(subtractRanges(analysis.plan.keep, [...fillerCuts, ...handCuts]), analysis.timeline.frameRate);
-  if (frameRanges.length === 0) {
-    throw new Error(`nothing audible in ${inputPath}: every part would be cut`);
-  }
-  await renderInPasses(inputPath, outputPath, frameRanges, analysis.timeline);
-  return { ...analysis, fillerCuts, frameRanges };
+  const plan = await planEdit(inputPath, options, transcript, handCuts);
+  await renderPlan(inputPath, outputPath, plan);
+  return plan;
 };
