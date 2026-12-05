@@ -1,5 +1,5 @@
 import { isRecord } from "../is_record.js";
-import { CLAUDE_CODE, WHISPER_CLI } from "./builtin.js";
+import { CLAUDE_CODE, WHISPER_CPP } from "./builtin.js";
 import type { ProviderOptions } from "./types.js";
 
 interface ProviderChoice {
@@ -17,7 +17,7 @@ export interface MulmorecastConfig {
 export const DEFAULT_CONFIG: MulmorecastConfig = {
   plugins: [],
   text: { provider: CLAUDE_CODE, options: {} },
-  transcriber: { provider: WHISPER_CLI, options: {} },
+  transcriber: { provider: WHISPER_CPP, options: {} },
 };
 
 const TOP_LEVEL_KEYS: readonly string[] = ["plugins", "text", "transcriber"];

@@ -15,9 +15,11 @@ recording ──transcribe──▶ transcript ──┐
 
 ## transcribe
 
-Whisper runs locally (`whisper` of openai-whisper) and returns segments and words with start and end times in seconds.
+Whisper runs locally (whisper.cpp's `whisper-cli`; openai-whisper's `whisper` when configured) and returns segments and words with start and end times in seconds.
 
-- **Fillers are kept on purpose.** Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript where `video` can find and cut them. The prompt is given to every 30-second window (`--carry_initial_prompt`): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file.
+- **Word times come from DTW.** whisper.cpp's own token timestamps are coarse (on one recording the first word came out at 0.04 s while speech started at 7.6 s). With `--dtw <preset>` it aligns each token to the audio as openai-whisper does, and that alignment needs flash attention off (`-nfa`). A token's DTW time is its start; it ends at the next token's start or after its own length, whichever comes first, so a pause after it is not counted as the word. Punctuation tokens are joined to the word before them, as openai-whisper writes them.
+
+- **Fillers are kept on purpose.** Whisper imitates the style of its initial prompt. For Japanese the default prompt is a line of fillers (えー、あのー、まあ…), so fillers stay in the transcript where `video` can find and cut them. The prompt is given to every 30-second window (`--carry-initial-prompt`; `--carry_initial_prompt` for openai-whisper): given only to the first, one window that came out without fillers or punctuation set that style for the rest of the file.
 - **Skipped speech is refilled.** Whisper sometimes skips whole windows. After transcribing, the audio level is measured as `video` does it, and every stretch between words that holds enough speech-level audio is cut out and transcribed again on its own; the words it returns replace whatever was there (stray words left between skipped windows are usually a line from elsewhere said again). This repeats a limited number of times; anything still missing is printed with its times. `check` runs the same detection on an existing transcript, and `check --fill` the same repair.
 
 ## video

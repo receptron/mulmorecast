@@ -203,25 +203,39 @@ Read from the working directory, or from the file given with `--config <file>` (
 {
   "plugins": ["./examples/plugins/openai_compatible.ts"],
   "text": { "provider": "openai-compatible", "options": { "baseUrl": "http://localhost:11434/v1", "model": "llama3.1" } },
-  "transcriber": { "provider": "whisper-cli", "options": { "model": "turbo", "language": "ja" } }
+  "transcriber": { "provider": "whisper-cpp", "options": { "model": "large-v3-turbo", "language": "ja" } }
 }
 ```
 
-| Field                  | Default       | Meaning                                                                                                                      |
-| ---------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `plugins`              | `[]`          | modules to load; a path is resolved from the config file's directory, anything else is imported as a package installed there |
-| `text.provider`        | `claude-code` | the text provider: blog, podcast chapters, caption wording and speakers, thumbnail line                                      |
-| `text.options`         | `{}`          | passed to that provider                                                                                                      |
-| `transcriber.provider` | `whisper-cli` | the transcriber: `transcribe`, `check --fill`                                                                                |
-| `transcriber.options`  | `{}`          | passed to that provider                                                                                                      |
+| Field                  | Default       | Meaning                                                                                                                                      |
+| ---------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`              | `[]`          | modules to load; a path is resolved from the config file's directory, anything else is imported as a package installed there                 |
+| `text.provider`        | `claude-code` | the text provider: blog, podcast chapters, caption wording and speakers, thumbnail line                                                      |
+| `text.options`         | `{}`          | passed to that provider                                                                                                                      |
+| `transcriber.provider` | `whisper-cpp` | the transcriber: `transcribe`, `check --fill`. `whisper-cpp` runs whisper.cpp's `whisper-cli`; `whisper-cli` runs openai-whisper's `whisper` |
+| `transcriber.options`  | `{}`          | passed to that provider                                                                                                                      |
 
 Other keys, at the top level or inside `text` / `transcriber`, are errors.
 
-### `whisper-cli` options
+### `whisper-cpp` options
+
+| Option          | Default                                    | Meaning                                                                                                                      |
+| --------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `model`         | `turbo` (= `large-v3-turbo`)               | a model name, looked up as `ggml-<name>.bin` in `modelDir`, or a path to a `.bin` file                                       |
+| `modelDir`      | `~/mulmoclaude/models`                     | where model names are looked up                                                                                              |
+| `dtw`           | from the model name                        | whisper.cpp's `--dtw` preset (`large.v3.turbo`, `small`, ...); needed only for a model file whose name is not a standard one |
+| `language`      | `ja`                                       | spoken language                                                                                                              |
+| `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off                                                            |
+
+Word times come from whisper.cpp's DTW alignment (`--dtw`, which needs `-nfa`); without it they are too coarse to cut fillers by. A missing model stops the command with the `curl` line that downloads it.
+
+### `whisper-cli` options (openai-whisper)
+
+Choose it with `"transcriber": { "provider": "whisper-cli" }`. It needs the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (`pipx install openai-whisper`; on Windows pip/pipx, which provides `whisper.exe`).
 
 | Option          | Default                                    | Meaning                                                           |
 | --------------- | ------------------------------------------ | ----------------------------------------------------------------- |
-| `model`         | `turbo`                                    | Whisper model                                                     |
+| `model`         | `turbo`                                    | Whisper model (downloaded on first use)                           |
 | `language`      | `ja`                                       | spoken language                                                   |
 | `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off |
 

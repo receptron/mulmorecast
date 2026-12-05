@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { WHISPER_CLI } from "../src/providers/builtin.js";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { afterAll, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/run_command.js";
@@ -58,7 +59,7 @@ describe("transcribe", () => {
   it("extracts audio, runs Whisper on it, writes the parsed transcript and removes its work dir", async () => {
     const fake = fakeRunner(WHISPER_JSON);
     const outputPath = path.join(testDir, "nested", "talk.transcript.json");
-    const { transcript, filled, remaining } = await transcribe("talk.mp4", outputPath, builtinToolkit(fake.run));
+    const { transcript, filled, remaining } = await transcribe("talk.mp4", outputPath, builtinToolkit(fake.run, {}, WHISPER_CLI));
     expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
     expect(fake.calls[3]?.args[0]).toBe(fake.calls[1]?.args.at(-1));
     expect(filled).toEqual([]);
@@ -72,7 +73,7 @@ describe("transcribe", () => {
   it.each(["ffmpeg", "whisper"])("removes its work dir and writes nothing when %s fails", async (failing) => {
     const fake = fakeRunner(WHISPER_JSON, failing);
     const outputPath = path.join(testDir, `${failing}-fails.json`);
-    await expect(transcribe("talk.mp4", outputPath, builtinToolkit(fake.run))).rejects.toThrow(`${failing} failed`);
+    await expect(transcribe("talk.mp4", outputPath, builtinToolkit(fake.run, {}, WHISPER_CLI))).rejects.toThrow(`${failing} failed`);
     expect(existsSync(outputPath)).toBe(false);
     expect(workDirOf(fake)).toContain("mulmorecast-whisper-");
     expect(existsSync(workDirOf(fake))).toBe(false);
@@ -83,7 +84,7 @@ describe("transcribe", () => {
     ["writes malformed JSON", "{"],
   ])("names the input when Whisper %s", async (_label, output) => {
     const fake = fakeRunner(output);
-    await expect(transcribe("talk.mp4", path.join(testDir, "bad.json"), builtinToolkit(fake.run))).rejects.toThrow(
+    await expect(transcribe("talk.mp4", path.join(testDir, "bad.json"), builtinToolkit(fake.run, {}, WHISPER_CLI))).rejects.toThrow(
       /cannot read the transcript whisper wrote for talk\.mp4/,
     );
     expect(existsSync(workDirOf(fake))).toBe(false);
@@ -91,7 +92,9 @@ describe("transcribe", () => {
 
   it("refuses a video without audio before extracting anything", async () => {
     const fake = fakeRunner(WHISPER_JSON, undefined, SILENT_PROBE_JSON);
-    await expect(transcribe("silent.mp4", path.join(testDir, "silent.json"), builtinToolkit(fake.run))).rejects.toThrow(/no audio track in silent\.mp4/);
+    await expect(transcribe("silent.mp4", path.join(testDir, "silent.json"), builtinToolkit(fake.run, {}, WHISPER_CLI))).rejects.toThrow(
+      /no audio track in silent\.mp4/,
+    );
     expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe"]);
   });
 });

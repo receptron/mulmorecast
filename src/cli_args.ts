@@ -46,7 +46,7 @@ const USAGE = [
   "",
   "  output-dir   defaults to ./output",
   "  --config     JSON file choosing the text model and transcriber and loading plugins (default ./mulmorecast.config.json if present)",
-  "               the built-in text model is Claude Code (claude -p), the built-in transcriber is whisper-cli",
+  "               the built-in text model is Claude Code (claude -p), the built-in transcriber is whisper.cpp (whisper-cli)",
 ].join("\n");
 
 interface InputAndOutput {
