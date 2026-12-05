@@ -50,6 +50,14 @@ describe("applyCorrections", () => {
     expect(corrected.segments.at(0)?.text).toBe("New York City");
   });
 
+  it("matches Latin words that are not the first word of the segment", () => {
+    const transcript = oneSegment([word(0, "New"), word(1, "York"), word(2, "City")]);
+    const textsAfter = (from: string): string[] => wordsOf(applyCorrections(transcript, [{ from, to: "X" }])).map((entry) => entry.text);
+    expect(textsAfter("York")).toEqual(["New", "X", "City"]);
+    expect(textsAfter("York City")).toEqual(["New", "X"]);
+    expect(textsAfter("City")).toEqual(["New", "York", "X"]);
+  });
+
   it("drops a word a correction empties, and trims the text", () => {
     const corrected = applyCorrections(oneSegment([word(0, "えっと"), word(1, "本題")], "えっと 本題"), [{ from: "えっと", to: "" }]);
     expect(wordsOf(corrected)).toEqual([word(1, "本題")]);
