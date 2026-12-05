@@ -2,18 +2,26 @@ export interface CandidateOptions {
   // Frames are looked for this far either side of each moment Claude picked.
   window_s: number;
   perMoment: number;
-  // Frames spread over the whole video as well, skipping the very start and end, in case no moment has a good face.
+  // Frames spread over the whole video as well, skipping the very start and end, in case no moment has a good face;
+  // 0 keeps to the moments.
   evenCount: number;
   edgeFraction: number;
 }
 
 export const DEFAULT_CANDIDATE_OPTIONS: CandidateOptions = { window_s: 15, perMoment: 8, evenCount: 16, edgeFraction: 0.05 };
 
+// A thumbnail about one topic takes its picture only from around the moments the model found for it.
+export const TOPIC_CANDIDATE_OPTIONS: CandidateOptions = { ...DEFAULT_CANDIDATE_OPTIONS, evenCount: 0 };
+
 // A frame is read with neighbours a fraction of a second either side, so candidates keep clear of both ends.
 const END_MARGIN_S = 0.5;
 
-const spread = (from_s: number, to_s: number, count: number): number[] =>
-  count <= 1 ? [(from_s + to_s) / 2] : Array.from({ length: count }, (_unused, index) => from_s + ((to_s - from_s) * index) / (count - 1));
+const spread = (from_s: number, to_s: number, count: number): number[] => {
+  if (count <= 1) {
+    return count === 1 ? [(from_s + to_s) / 2] : [];
+  }
+  return Array.from({ length: count }, (_unused, index) => from_s + ((to_s - from_s) * index) / (count - 1));
+};
 
 export const candidateTimes = (duration_s: number, moments_s: readonly number[], options: CandidateOptions = DEFAULT_CANDIDATE_OPTIONS): number[] => {
   const first_s = END_MARGIN_S;

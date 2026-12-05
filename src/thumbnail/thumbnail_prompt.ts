@@ -21,10 +21,20 @@ const INSTRUCTIONS = [
   "出力は次の形の JSON だけにしてください。前置きや説明、コードフェンスは付けないでください。",
   '{"catch": "一言", "moments": ["12:34"]}',
   "",
-  "書き起こし:",
 ];
 
-export const buildThumbnailPrompt = (transcript: Transcript): string => [...INSTRUCTIONS, formatTranscriptLines(transcript)].join("\n");
+// With a topic, the catch line and the moments come from where the talk is about it, so the picture shows that part.
+const topicInstructions = (topic: string | undefined): string[] =>
+  topic === undefined
+    ? []
+    : [
+        `今回は、次の話題について話しているところから一言と場面を選んでください:「${topic}」`,
+        "一言はその話題で話していることに限り、場面もその話題を話している時刻にしてください。当てはまる場面がなければ moments は空にしてください。",
+        "",
+      ];
+
+export const buildThumbnailPrompt = (transcript: Transcript, topic?: string): string =>
+  [...INSTRUCTIONS, ...topicInstructions(topic), "書き起こし:", formatTranscriptLines(transcript)].join("\n");
 
 const isThumbnailReply = (value: unknown): boolean => isRecord(value) && typeof value["catch"] === "string";
 
