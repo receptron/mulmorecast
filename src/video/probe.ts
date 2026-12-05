@@ -1,9 +1,11 @@
 import { isRecord } from "../is_record.js";
 import type { RenderTimeline } from "./render_filter.js";
-import { type FrameRate, parseFrameRate } from "./frame_grid.js";
+import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
 
 export interface ProbeResult {
   videoDuration_s: number;
+  // false when the video stream reported none and the container's duration stands in (Matroska).
+  videoDurationFromStream: boolean;
   hasAudio: boolean;
   // undefined when there is no audio track; the container's duration stands in where streams report none.
   audioDuration_s: number | undefined;
@@ -66,6 +68,7 @@ export const parseProbe = (json: string): ProbeResult => {
   const audioStream = streams.find((stream) => stream["codec_type"] === "audio");
   return {
     videoDuration_s: readVideoDuration_s(videoStream, parsed["format"]),
+    videoDurationFromStream: readPositive(videoStream["duration"]) !== undefined,
     hasAudio: audioStream !== undefined,
     audioDuration_s: readAudioDuration_s(audioStream, parsed["format"]),
     frameRate: readFrameRate(videoStream),
@@ -77,4 +80,20 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   frameRate: probe.frameRate,
   videoStart_s: probe.videoStart_s,
   videoDuration_s: probe.videoDuration_s,
+});
+
+// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream.
+export const parsePacketCount = (text: string, inputPath: string): number => {
+  const count = Number(text.trim());
+  if (!Number.isInteger(count) || count <= 0) {
+    throw new Error(`ffprobe counted no video packets in ${inputPath}: "${text.trim()}"`);
+  }
+  return count;
+};
+
+// A longer audio track sets the container's duration, so where the stream gave none the video's own frames measure it.
+export const withCountedVideoDuration = (probe: ProbeResult, packetCount: number): ProbeResult => ({
+  ...probe,
+  videoDuration_s: framesDuration_s(packetCount, probe.frameRate),
+  videoDurationFromStream: true,
 });

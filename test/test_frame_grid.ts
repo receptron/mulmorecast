@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFrameRate, samplesPerFrame, selectionSampleRate, toFrameRanges } from "../src/video/frame_grid.js";
+import { countFrames, framesDuration_s, parseFrameRate, samplesPerFrame, selectionSampleRate, toFrameRanges } from "../src/video/frame_grid.js";
 
 const PAL = { numerator: 25, denominator: 1 };
 const NTSC = { numerator: 30000, denominator: 1001 };
@@ -87,5 +87,24 @@ describe("selectionSampleRate and samplesPerFrame", () => {
       expect(rate_hz).toBeGreaterThanOrEqual(48_000);
       expect(Number.isInteger(samplesPerFrame(rate_hz, frameRate))).toBe(true);
     });
+  });
+});
+
+describe("countFrames and framesDuration_s", () => {
+  it("counts inclusive ranges", () => {
+    expect(countFrames([{ first: 0, last: 0 }])).toBe(1);
+    expect(
+      countFrames([
+        { first: 0, last: 9 },
+        { first: 20, last: 29 },
+      ]),
+    ).toBe(20);
+    expect(countFrames([])).toBe(0);
+  });
+
+  it("gives frames their duration on the frame grid", () => {
+    expect(framesDuration_s(25, { numerator: 25, denominator: 1 })).toBe(1);
+    expect(framesDuration_s(30000, { numerator: 30000, denominator: 1001 })).toBe(1001);
+    expect(framesDuration_s(0, { numerator: 30, denominator: 1 })).toBe(0);
   });
 });

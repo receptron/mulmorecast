@@ -34,7 +34,7 @@ interface FakeRun {
 }
 
 // Stands in for ffmpeg and Whisper: Whisper "writes" its JSON where the real CLI would.
-const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOutput = PROBE_JSON): FakeRun => {
+const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOutput = PROBE_JSON, packetCount = ""): FakeRun => {
   const calls: FakeRun["calls"] = [];
   const run: CommandRunner = (command, args) => {
     calls.push({ command, args });
@@ -42,7 +42,7 @@ const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOut
       return Promise.reject(new Error(`${command} failed`));
     }
     if (command === "ffprobe") {
-      return Promise.resolve(probeOutput);
+      return Promise.resolve(args.includes("-count_packets") ? packetCount : probeOutput);
     }
     if (command === "whisper" && whisperOutput !== undefined) {
       writeFileSync(path.join(valueAfter(args, "--output_dir"), `${path.parse(args[0] ?? "").name}.json`), whisperOutput);
@@ -55,7 +55,18 @@ const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOut
 // The extracted WAV is ffmpeg's last argument and sits in the work dir.
 const workDirOf = (fake: FakeRun): string => path.dirname(fake.calls.find((call) => call.command === "ffmpeg")?.args.at(-1) ?? "");
 
+// Matroska with audio running past the video: the container's 2 s is the audio's, the 25 packets are 1 s of video.
+const MATROSKA_PROBE_JSON = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1" }, { codec_type: "audio" }], format: { duration: "2" } });
+
 describe("transcribe", () => {
+  it("works on the video's length, not a longer audio track's, when the stream reports none", async () => {
+    const fake = fakeRunner(WHISPER_JSON, undefined, MATROSKA_PROBE_JSON, "25");
+    await transcribe("talk.mkv", path.join(testDir, "mkv.transcript.json"), builtinToolkit(fake.run));
+    expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
+    expect(fake.calls[2]?.args.join(" ")).toContain("apad=whole_dur=1,");
+    expect(fake.calls[3]?.args.join(" ")).toContain("atrim=duration=1,");
+  });
+
   it("extracts audio, runs Whisper on it, writes the parsed transcript and removes its work dir", async () => {
     const fake = fakeRunner(WHISPER_JSON);
     const outputPath = path.join(testDir, "nested", "talk.transcript.json");

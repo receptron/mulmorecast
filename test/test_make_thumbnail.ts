@@ -17,6 +17,8 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
+// Matroska with audio running past the video: the container says 6 s, the 50 packets are 2 s of video.
+const MATROSKA_PROBE = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1" }, { codec_type: "audio" }], format: { duration: "6" } });
 const PROBE_SIX_SECONDS = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "6" }], format: { duration: "6" } });
 
 const TRANSCRIPT = { language: "ja", segments: [{ start_s: 1, end_s: 4, text: "仕様書は要らないという話です", words: [] }] };
@@ -134,4 +136,20 @@ describe("face detector loading", () => {
     },
     E2E_TIMEOUT_MS,
   );
+
+  it("only picks moments while there is video, when a longer audio track sets the container's length", async () => {
+    const transcriptPath = path.join(workDir, "mkv.json");
+    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    const calls: string[] = [];
+    const run: CommandRunner = (command, args) => {
+      calls.push(command);
+      if (command === "ffprobe") {
+        return Promise.resolve(args.includes("-count_packets") ? "50" : MATROSKA_PROBE);
+      }
+      return Promise.resolve(JSON.stringify({ catch: "仕様書は要らない", moments: [4.5] }));
+    };
+    const options = { style: DEFAULT_THUMBNAIL_STYLE, topic: "会計" };
+    await expect(makeThumbnail("talk.mkv", transcriptPath, path.join(workDir, "mkv.jpg"), options, builtinToolkit(run))).rejects.toThrow(/no moment/);
+    expect(calls).toEqual(["ffprobe", "ffprobe", "claude"]);
+  });
 });

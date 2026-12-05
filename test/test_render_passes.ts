@@ -37,7 +37,7 @@ describe("renderInPasses", () => {
     expect(calls).toHaveLength(2);
     const audioPath = audio?.args.at(-1) ?? "";
     expect([...(audio?.scripts.values() ?? [])].join("")).toMatch(/^\[0:a:0\].*\[a\]$/s);
-    expect([...(video?.scripts.values() ?? [])].join("")).toMatch(/^\[0:v:0\]select=.*\[v\];\n\[1:a:0\]apad=pad_dur=1\[a\]$/);
+    expect([...(video?.scripts.values() ?? [])].join("")).toMatch(/^\[0:v:0\]select=.*\[v\];\n\[1:a:0\]apad=whole_dur=([\d.]+),atrim=duration=\1\[a\]$/);
     const videoArgs = video?.args ?? [];
     expect(valueAfter(videoArgs, "-i", videoArgs.indexOf("-i") + 1)).toBe(audioPath);
     expect(valueAfter(videoArgs, "-map", videoArgs.indexOf("-map") + 1)).toBe("[a]");
@@ -63,11 +63,11 @@ describe("the render arguments", () => {
     expect(args.at(-1)).toBe("audio.wav");
   });
 
-  it("encodes the selected video with the rendered audio, at the source frame rate, stopping at the last video frame", () => {
+  it("encodes the selected video with the rendered audio at the source frame rate, ending where the plan does", () => {
     const args = buildVideoRenderArgs("in.mp4", "v.txt", "audio.wav", "out.mp4", TIMELINE.frameRate);
     expect(args.slice(args.indexOf("-i"), args.indexOf("-i") + 4)).toStrictEqual(["-i", "in.mp4", "-i", "audio.wav"]);
     expect(valueAfter(args, "-r")).toBe("30000/1001");
-    expect(args).toContain("-shortest");
+    expect(args).not.toContain("-shortest");
     expect(valueAfter(args, "-c:a")).toBe("aac");
   });
 });
