@@ -28,7 +28,7 @@ The file can also be edited by hand. Times are on the **original recording's** c
 
 Any other key is an error. A telop whose moment was cut is reported and left out.
 
-`corrections` fix words the transcriber got wrong (a misheard name, a wrong kanji). Each replaces every occurrence in the transcript that `captions`, `thumbnail`, `podcast`, `blog` and `shorts` read; the transcript files themselves stay as they are. After adding one, run `captions` (and any other output they want) again; `video` does not need to run again.
+`corrections` fix words the transcriber got wrong (a misheard name, a wrong kanji). Each replaces every occurrence in the transcript that `captions`, `thumbnail`, `podcast`, `blog` and `shorts` read; the transcript files themselves stay as they are. After adding one, run `captions` first, then any other output they want (`shorts` takes its caption text from what `captions` wrote); `video` does not need to run again.
 
 ## Explaining the result
 
