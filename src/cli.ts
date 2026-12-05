@@ -216,9 +216,10 @@ const runShorts = async (command: ShortsCommand, tools: Toolkit): Promise<void> 
   console.log(outputPaths.shorts);
 };
 
-const runReview = async (command: ReviewCommand): Promise<void> => {
+const runReview = async (command: ReviewCommand, configPath: string | undefined): Promise<void> => {
   const cliPath = process.argv.at(1);
-  const session = await loadReviewSession(command.inputPath, command.outputDir, cliPath === undefined ? undefined : spawnCliStep(process.execPath, cliPath));
+  const runStep = cliPath === undefined ? undefined : spawnCliStep(process.execPath, cliPath);
+  const session = await loadReviewSession(command.inputPath, command.outputDir, runStep, configPath);
   const server = await listenForReview(session, command.port);
   console.log(`review ${session.editedVideoPath} at http://127.0.0.1:${String(command.port)}/ (Ctrl-C to stop)`);
   console.log(`saves add to ${session.editsPath}`);
@@ -230,7 +231,7 @@ const runCommand = async (command: Command, configPath: string | undefined): Pro
     return runVideo(command);
   }
   if (command.kind === "review") {
-    return runReview(command);
+    return runReview(command, configPath);
   }
   const tools = await loadToolkit(toolkitChoiceFor(command, configPath));
   switch (command.kind) {

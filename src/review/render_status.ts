@@ -20,11 +20,15 @@ export const MAX_LOG_LINES = 20;
 
 export const IDLE_STATUS: RenderStatus = { state: "idle", step: undefined, log: [], error: undefined };
 
-// The page's final version: the edited video, then its captions, the same as the two commands.
-export const renderSteps = (inputPath: string, outputDir: string, editedVideoPath: string): RenderStep[] => [
-  { name: "video", args: ["video", inputPath, outputDir] },
-  { name: "captions", args: ["captions", editedVideoPath, outputDir] },
-];
+// The page's final version: the edited video, then its captions, the same as the two commands, with the config
+// the review page was started with.
+export const renderSteps = (inputPath: string, outputDir: string, editedVideoPath: string, configPath?: string): RenderStep[] => {
+  const configArgs = configPath === undefined ? [] : ["--config", configPath];
+  return [
+    { name: "video", args: ["video", inputPath, outputDir, ...configArgs] },
+    { name: "captions", args: ["captions", editedVideoPath, outputDir, ...configArgs] },
+  ];
+};
 
 export const startStep = (status: RenderStatus, step: RenderStep, isFirst: boolean): RenderStatus => ({
   state: "running",

@@ -463,6 +463,24 @@ describe("loadReviewSession", () => {
     expect(JSON.parse(save.body.toString("utf8"))).toStrictEqual({ error: "there is no edit map: the last render failed before writing it, so render again" });
   });
 
+  it("renders with the config the page was started with", async () => {
+    const dir = prepare("withconfig", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
+    const calls: string[][] = [];
+    const runStep = async (args: readonly string[]): Promise<void> => {
+      calls.push([...args]);
+      await Promise.resolve();
+    };
+    const session = await loadReviewSession("talk.mp4", dir, runStep, "my.json");
+    session.render?.start();
+    await vi.waitFor(() => {
+      expect(session.render?.status().state).toBe("done");
+    });
+    expect(calls.map((args) => args.slice(-2))).toEqual([
+      ["--config", "my.json"],
+      ["--config", "my.json"],
+    ]);
+  });
+
   it("has no render without a step runner", async () => {
     const dir = prepare("norender", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
     expect((await loadReviewSession("talk.mp4", dir)).render).toBeUndefined();

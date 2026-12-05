@@ -2,7 +2,7 @@
 
 ## Change
 
-- `src/review/render_status.ts` (pure): the steps (`video` on the recording, then `captions` on the edited video, into the same output directory) and the status the page shows: state, current step, the last lines of output, the error.
+- `src/review/render_status.ts` (pure): the steps (`video` on the recording, then `captions` on the edited video, into the same output directory, with the same `--config` if `review` was given one) and the status the page shows: state, current step, the last lines of output, the error.
 - `src/review/render_job.ts`: runs the steps in order through an injected runner, one render at a time; after the steps, reads back what they rewrote (the edit map) before reporting done. A failed step stops the render, but the map is still read back before it reports failed, since `video` may have replaced it before `captions` failed; when a failed `video` left no map, the session drops the old one, the page says so and lists nothing, and saves are refused until a render succeeds. Output is split into lines across chunks; a last line without a line break is still shown.
 - `src/review/spawn_step.ts`: the runner used by `review`, which runs each step as this same CLI (`process.execPath` and the CLI's script) in a child process and passes its stdout and stderr to the log.
 - Server: `GET /render` returns the status; `POST /render` (own Origin, JSON) starts a render behind any queued save, 409 when one is running, 404 when the session has no runner. Saves are refused while a render runs. `/video` is served with `Cache-Control: no-store`.

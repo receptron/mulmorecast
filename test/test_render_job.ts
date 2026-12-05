@@ -14,6 +14,13 @@ afterAll(() => {
 const STEPS = renderSteps("talk.mp4", "out", "out/talk.edited.mp4");
 
 describe("render status", () => {
+  it("passes the review page's config on to both steps", () => {
+    expect(renderSteps("talk.mp4", "out", "out/talk.edited.mp4", "my.json").map((step) => step.args)).toEqual([
+      ["video", "talk.mp4", "out", "--config", "my.json"],
+      ["captions", "out/talk.edited.mp4", "out", "--config", "my.json"],
+    ]);
+  });
+
   it("runs video on the recording, then captions on the edited video, both into the output directory", () => {
     expect(STEPS).toEqual([
       { name: "video", args: ["video", "talk.mp4", "out"] },

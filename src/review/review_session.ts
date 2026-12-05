@@ -33,7 +33,7 @@ const readMap = async (mapPath: string, runVideoFirst: string): Promise<EditMap>
 
 // The session for one input: its edited video, the map back to the recording, and the files the page shows. With a
 // step runner the page can also render the final version, after which the map is read again.
-export const loadReviewSession = async (inputPath: string, outputDir: string, runStep?: StepRunner): Promise<ReviewSession> => {
+export const loadReviewSession = async (inputPath: string, outputDir: string, runStep?: StepRunner, configPath?: string): Promise<ReviewSession> => {
   const outputPaths = buildOutputPaths(inputPath, outputDir);
   const editedPaths = buildOutputPaths(outputPaths.video, outputDir);
   const runVideoFirst = `run "mulmorecast video ${inputPath} ${outputDir}" first`;
@@ -47,7 +47,7 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     const lines = transcript === undefined || map === undefined ? [] : buildRecordingLines(transcript, map, handCuts);
     return { title: path.basename(outputPaths.video), lines, handCuts, telops, editsPath: outputPaths.edits, problem };
   };
-  const steps = renderSteps(inputPath, outputDir, outputPaths.video);
+  const steps = renderSteps(inputPath, outputDir, outputPaths.video, configPath);
   // A failed video step removes the map before writing a new one; keeping the old one would place saves wrongly.
   const rereadMap = async (): Promise<void> => {
     map = undefined;
