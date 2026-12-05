@@ -29,6 +29,17 @@ const filler: Transcript = {
   language: "ja",
   segments: [{ start_s: 0, end_s: 1, text: "えー", words: [{ text: "えー", start_s: 0.2, end_s: 0.9, probability: 1 }] }],
 };
+const keptFrames = (ranges: readonly { first: number; last: number }[]): number => ranges.reduce((sum, range) => sum + range.last - range.first + 1, 0);
+
+const countVideoFrames = async (videoPath: string): Promise<number> =>
+  Number(
+    (
+      await runCommand("ffprobe", [
+        ...["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", videoPath],
+      ])
+    ).trim(),
+  );
+
 const HAND_CUTS: readonly (readonly TimeRange[])[] = [[], [{ start_s: 0.5, end_s: 1.5 }]];
 
 describe.skipIf(!ffmpegReady)("planEdit", () => {
@@ -53,14 +64,29 @@ describe.skipIf(!ffmpegReady)("planEdit", () => {
   );
 
   it(
+    "renders the plan it is handed, not one decided again",
+    async () => {
+      const videoPath = path.join(workDir, "talk3.mp4");
+      await makeVideo(videoPath);
+      const planned = await planEdit(videoPath);
+      expect(planned.frameRanges.length).toBeGreaterThan(1);
+      const narrowed = { ...planned, frameRanges: planned.frameRanges.slice(0, -1) };
+      const outputPath = path.join(workDir, "narrowed.mp4");
+      await renderPlan(videoPath, outputPath, narrowed);
+      expect(await countVideoFrames(outputPath)).toBe(keptFrames(narrowed.frameRanges));
+      expect(keptFrames(narrowed.frameRanges)).toBeLessThan(keptFrames(planned.frameRanges));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
     "takes the hand cuts out of what it keeps, and refuses when nothing is left",
     async () => {
       const videoPath = path.join(workDir, "talk2.mp4");
       await makeVideo(videoPath);
       const whole = await planEdit(videoPath);
       const cut = await planEdit(videoPath, undefined, undefined, [{ start_s: 0.5, end_s: 1.5 }]);
-      const frames = (ranges: typeof whole.frameRanges): number => ranges.reduce((sum, range) => sum + range.last - range.first + 1, 0);
-      expect(frames(cut.frameRanges)).toBeLessThan(frames(whole.frameRanges));
+      expect(keptFrames(cut.frameRanges)).toBeLessThan(keptFrames(whole.frameRanges));
       await expect(planEdit(videoPath, undefined, undefined, [{ start_s: 0, end_s: 99 }])).rejects.toThrow("every part would be cut");
     },
     E2E_TIMEOUT_MS,

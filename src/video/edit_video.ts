@@ -43,10 +43,10 @@ const inPass = async (pass: string, command: Promise<string>): Promise<void> => 
   }
 };
 
-// Audio first, on its own: in the video's graph the join filters stall a long render.
 // The rendered edit is its plan.
 export type EditVideoResult = EditPlan;
 
+// Audio first, on its own: in the video's graph the join filters stall a long render.
 export const renderInPasses = async (
   inputPath: string,
   outputPath: string,
