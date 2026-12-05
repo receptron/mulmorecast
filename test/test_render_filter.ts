@@ -37,12 +37,28 @@ describe("buildAlignedAudioFilters", () => {
 });
 
 describe("buildVideoFilterScript", () => {
-  it("selects the kept frames and renumbers them", () => {
-    expect(buildVideoFilterScript([{ first: 25, last: 49 }])).toBe("[0:v:0]select='between(n,25,49)',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=pad_dur=1[a]");
+  it("selects the kept frames, renumbers them, and makes the audio exactly as long", () => {
+    expect(buildVideoFilterScript([{ first: 25, last: 49 }], PAL)).toBe(
+      "[0:v:0]select='between(n,25,49)',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=whole_dur=1,atrim=duration=1[a]",
+    );
+  });
+
+  it("ends the audio on the last kept frame at 30000/1001, across every range", () => {
+    const ranges = [
+      { first: 0, last: 9 },
+      { first: 20, last: 29 },
+    ];
+    const ntsc = { numerator: 30000, denominator: 1001 };
+    const audio = buildVideoFilterScript(ranges, ntsc).split("\n")[1];
+    const durations = [...(audio?.matchAll(/(?:whole_dur|duration)=([\d.]+)/g) ?? [])].map((match) => Number(match[1]));
+    expect(durations).toHaveLength(2);
+    durations.forEach((duration_s) => {
+      expect(duration_s).toBeCloseTo((20 * 1001) / 30000, 12);
+    });
   });
 
   it("refuses to build a graph that keeps nothing", () => {
-    expect(() => buildVideoFilterScript([])).toThrow(/nothing to keep/);
+    expect(() => buildVideoFilterScript([], PAL)).toThrow(/nothing to keep/);
   });
 });
 

@@ -13,6 +13,11 @@ export const buildProbeArgs = (inputPath: string): string[] => [
   inputPath,
 ];
 
+// Matroska reports no per-stream duration; counting the video's packets measures it without decoding.
+export const buildVideoPacketCountArgs = (inputPath: string): string[] => [
+  ...["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", inputPath],
+];
+
 export const buildLoudnessArgs = (inputPath: string, window_s: number, timeline: RenderTimeline): string[] => {
   const samplesPerWindow = Math.max(1, Math.round(ANALYSIS_SAMPLE_RATE_HZ * window_s));
   const filters = [
@@ -27,8 +32,8 @@ export const buildLoudnessArgs = (inputPath: string, window_s: number, timeline:
 
 // `-/filter_complex <file>` (ffmpeg 7+) reads the graph from a file: hundreds of ranges overflow a
 // Windows command line. `-r` gives the last frame a duration again after setpts renumbers it; without one
-// the mp4 edit list hides that frame. `-shortest` stops at the last video frame when the audio runs longer
-// and the container does not say by how much (Matroska has no per-stream duration).
+// the mp4 edit list hides that frame. The audio arrives already as long as the kept frames, so the output
+// ends where the plan does; `-shortest` would race the last, partial AAC frame and vary between runs.
 // 32-bit float carries loudnorm's output to the AAC encoder as it was in one pass; RF64 lifts WAV's 4 GB limit.
 export const buildAudioRenderArgs = (inputPath: string, filterScriptPath: string, audioPath: string): string[] => [
   ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath],
@@ -37,7 +42,7 @@ export const buildAudioRenderArgs = (inputPath: string, filterScriptPath: string
 
 export const buildVideoRenderArgs = (inputPath: string, filterScriptPath: string, audioPath: string, outputPath: string, frameRate: FrameRate): string[] => [
   ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath, "-i", audioPath],
-  ...["-/filter_complex", filterScriptPath, "-map", "[v]", "-map", "[a]", "-r", `${frameRate.numerator}/${frameRate.denominator}`, "-shortest"],
+  ...["-/filter_complex", filterScriptPath, "-map", "[v]", "-map", "[a]", "-r", `${frameRate.numerator}/${frameRate.denominator}`],
   ...["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"],
   outputPath,
 ];
