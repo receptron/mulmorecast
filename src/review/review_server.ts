@@ -16,6 +16,8 @@ export interface ReviewSession {
   loadData: () => Promise<ReviewData>;
   // Undefined when a render failed after removing the map, so nothing can be placed by it.
   map: EditMap | undefined;
+  // Renders finished since the server started; the page's marks are placed by the map of the render it shows.
+  renderCount: number;
   editedVideoPath: string;
   editsPath: string;
   // What to run after saving, shown on the page.
@@ -99,6 +101,9 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   // The render replaces the edit map the save would place its marks by.
   if (isRendering(session)) {
     throw new RequestError(HTTP_CONFLICT, "a render is running: save again when it is done");
+  }
+  if (request.headers["x-review-render"] !== String(session.renderCount)) {
+    throw new RequestError(HTTP_CONFLICT, "the video was rendered again since this page was loaded: reload the page");
   }
   const map = session.map;
   if (map === undefined) {

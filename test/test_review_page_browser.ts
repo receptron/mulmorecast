@@ -44,6 +44,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
             handCuts: [{ start_s: 6, end_s: 7 }],
             telops: [{ start_s: 1, text: "既存のテロップ" }],
             editsPath,
+            renderCount: 3,
           }),
         // Keep 2-4 s and 10-20 s at 25 fps.
         map: {
@@ -53,6 +54,8 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
             { first: 250, last: 499 },
           ],
         },
+        // A page shows the third render since the server started, and its save says so.
+        renderCount: 3,
         editedVideoPath,
         editsPath,
         nextSteps: "Run video.",
@@ -251,9 +254,10 @@ const withRenderPage = async (name: string, job: RenderJob, use: (page: Page, di
       const failed = job.status().state === "failed";
       const line = { start_s: 2, edited: { start_s: 0, end_s: 1 }, runs: [{ text: "はじめに", cut: undefined }], handCuts: [] };
       const problem = failed ? `no ${name}.edited.map.json: the last render failed before writing it; render again` : undefined;
-      return Promise.resolve({ title: `${name}.edited.mp4`, lines: failed ? [] : [line], handCuts: [], telops: [], editsPath, problem });
+      return Promise.resolve({ title: `${name}.edited.mp4`, lines: failed ? [] : [line], handCuts: [], telops: [], editsPath, problem, renderCount: 0 });
     },
     map: { frameRate: { numerator: 25, denominator: 1 }, frameRanges: [{ first: 50, last: 99 }] },
+    renderCount: 0,
     render: job,
     editedVideoPath,
     editsPath,

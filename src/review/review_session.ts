@@ -39,17 +39,20 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
   const runVideoFirst = `run "mulmorecast video ${inputPath} ${outputDir}" first`;
   await requireFile(outputPaths.video, runVideoFirst);
   let map: EditMap | undefined = await readMap(editedPaths.editMap, runVideoFirst);
+  let renderCount = 0;
   const loadData = async (): Promise<ReviewData> => {
+    const shownRender = renderCount;
     const transcript = await readIfPresent(outputPaths.transcript, parseTranscriptJson, "read");
     const handCuts = (await readIfPresent(outputPaths.edits, parseHandEdits))?.cuts ?? [];
     const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
     const problem = map === undefined ? `no ${editedPaths.editMap}: the last render failed before writing it; render again` : undefined;
     const lines = transcript === undefined || map === undefined ? [] : buildRecordingLines(transcript, map, handCuts);
-    return { title: path.basename(outputPaths.video), lines, handCuts, telops, editsPath: outputPaths.edits, problem };
+    return { title: path.basename(outputPaths.video), lines, handCuts, telops, editsPath: outputPaths.edits, problem, renderCount: shownRender };
   };
   const steps = renderSteps(inputPath, outputDir, outputPaths.video, configPath);
   // A failed video step removes the map before writing a new one; keeping the old one would place saves wrongly.
   const rereadMap = async (): Promise<void> => {
+    renderCount += 1;
     map = undefined;
     map = await readMap(editedPaths.editMap, runVideoFirst);
   };
@@ -57,6 +60,9 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     loadData,
     get map() {
       return map;
+    },
+    get renderCount() {
+      return renderCount;
     },
     render: runStep === undefined ? undefined : createRenderJob(steps, runStep, rereadMap),
     editedVideoPath: outputPaths.video,

@@ -13,6 +13,8 @@ export interface ReviewData {
   editsPath: string;
   // Why there is nothing to review, such as a render that failed before writing the edit map.
   problem?: string | undefined;
+  // Which render the page shows; a save carries it back, so a page from before the last render is refused.
+  renderCount: number;
 }
 
 // JSON inside a <script> element ends at "</script>", so "<" is written as its escape.
@@ -192,7 +194,7 @@ document.getElementById("save").onclick = async () => {
   }
   button.disabled = true;
   try {
-    const response = await fetch("/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending) });
+    const response = await fetch("/edits", { method: "POST", headers: { "Content-Type": "application/json", "X-Review-Render": String(data.renderCount) }, body: JSON.stringify(pending) });
     const result = await response.json();
     if (!response.ok) {
       status(result.error || "保存できませんでした", true);

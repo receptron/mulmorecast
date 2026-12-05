@@ -45,8 +45,10 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
         handCuts: [],
         telops: [],
         editsPath,
+        renderCount: 0,
       }),
     map: MAP,
+    renderCount: 0,
     editedVideoPath,
     editsPath,
     nextSteps: "Run video.",
@@ -84,7 +86,7 @@ const postEdits = async (port: number, body: unknown, headers: Record<string, st
     port,
     "POST",
     "/edits",
-    { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, ...headers },
+    { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, "x-review-render": "0", ...headers },
     typeof body === "string" ? body : JSON.stringify(body),
   );
 
@@ -458,7 +460,7 @@ describe("loadReviewSession", () => {
     const data = await session.loadData();
     expect(data.lines).toEqual([]);
     expect(data.problem).toBe(`no ${mapPath}: the last render failed before writing it; render again`);
-    const save = await postEdits(await start(session), { telops: [{ at_s: 1, text: "x" }] });
+    const save = await postEdits(await start(session), { telops: [{ at_s: 1, text: "x" }] }, { "x-review-render": String(data.renderCount) });
     expect(save.status).toBe(409);
     expect(JSON.parse(save.body.toString("utf8"))).toStrictEqual({ error: "there is no edit map: the last render failed before writing it, so render again" });
   });
@@ -479,6 +481,24 @@ describe("loadReviewSession", () => {
       ["--config", "my.json"],
       ["--config", "my.json"],
     ]);
+  });
+
+  it("refuses a save from a page loaded before the last render, and takes one from the page after it", async () => {
+    const dir = prepare("stalepage", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
+    const session = await loadReviewSession("talk.mp4", dir, async () => Promise.resolve());
+    expect((await session.loadData()).renderCount).toBe(0);
+    session.render?.start();
+    await vi.waitFor(() => {
+      expect(session.render?.status().state).toBe("done");
+    });
+    const port = await start(session);
+    const stale = await postEdits(port, { telops: [{ at_s: 0.5, text: "x" }] });
+    expect(stale.status).toBe(409);
+    expect(JSON.parse(stale.body.toString("utf8"))).toStrictEqual({ error: "the video was rendered again since this page was loaded: reload the page" });
+    expect((await postEdits(port, { telops: [{ at_s: 0.5, text: "x" }] }, { "x-review-render": "abc" })).status).toBe(409);
+    const shown = (await session.loadData()).renderCount;
+    expect(shown).toBe(1);
+    expect((await postEdits(port, { telops: [{ at_s: 0.5, text: "x" }] }, { "x-review-render": String(shown) })).status).toBe(200);
   });
 
   it("has no render without a step runner", async () => {
