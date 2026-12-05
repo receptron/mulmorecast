@@ -87,18 +87,18 @@ describe("parseWhisperCppJson", () => {
 
 describe("resolveWhisperCppModel", () => {
   it.each([
-    ["large-v3-turbo", "/m/ggml-large-v3-turbo.bin", "large.v3.turbo"],
-    ["turbo", "/m/ggml-large-v3-turbo.bin", "large.v3.turbo"],
-    ["small", "/m/ggml-small.bin", "small"],
-    ["base.en", "/m/ggml-base.en.bin", "base.en"],
-    ["/x/ggml-large-v3-turbo-q5_0.bin", "/x/ggml-large-v3-turbo-q5_0.bin", "large.v3.turbo"],
+    ["large-v3-turbo", path.join("/m", "ggml-large-v3-turbo.bin"), "large.v3.turbo"],
+    ["turbo", path.join("/m", "ggml-large-v3-turbo.bin"), "large.v3.turbo"],
+    ["small", path.join("/m", "ggml-small.bin"), "small"],
+    ["base.en", path.join("/m", "ggml-base.en.bin"), "base.en"],
+    ["/x/ggml-large-v3-turbo-q5_0.bin", path.resolve("/x/ggml-large-v3-turbo-q5_0.bin"), "large.v3.turbo"],
   ])("resolves %s", (model, modelPath, dtwPreset) => {
     expect(resolveWhisperCppModel(model, "/m")).toEqual({ modelPath, dtwPreset });
   });
 
   it("asks for a dtw preset when the model is not one it knows, and takes the one given", () => {
     expect(() => resolveWhisperCppModel("/x/my-model.bin", "/m")).toThrow('set the "dtw" option');
-    expect(resolveWhisperCppModel("/x/my-model.bin", "/m", "medium")).toEqual({ modelPath: "/x/my-model.bin", dtwPreset: "medium" });
+    expect(resolveWhisperCppModel("/x/my-model.bin", "/m", "medium")).toEqual({ modelPath: path.resolve("/x/my-model.bin"), dtwPreset: "medium" });
   });
 });
 

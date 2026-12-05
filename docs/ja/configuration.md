@@ -203,25 +203,39 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 {
   "plugins": ["./examples/plugins/openai_compatible.ts"],
   "text": { "provider": "openai-compatible", "options": { "baseUrl": "http://localhost:11434/v1", "model": "llama3.1" } },
-  "transcriber": { "provider": "whisper-cli", "options": { "model": "turbo", "language": "ja" } }
+  "transcriber": { "provider": "whisper-cpp", "options": { "model": "large-v3-turbo", "language": "ja" } }
 }
 ```
 
-| 項目                   | 既定値        | 意味                                                                                                               |
-| ---------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `plugins`              | `[]`          | 読み込むモジュール。パスは設定ファイルのディレクトリから解決し、それ以外はそこに入れたパッケージとして読み込みます |
-| `text.provider`        | `claude-code` | 文章モデル。ブログ、ポッドキャストのチャプター、字幕の言い回しと話し手、サムネイルのキャッチコピー                 |
-| `text.options`         | `{}`          | そのモデルに渡す設定                                                                                               |
-| `transcriber.provider` | `whisper-cli` | 文字起こし。`transcribe`、`check --fill`                                                                           |
-| `transcriber.options`  | `{}`          | その文字起こしに渡す設定                                                                                           |
+| 項目                   | 既定値        | 意味                                                                                                                                                  |
+| ---------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`              | `[]`          | 読み込むモジュール。パスは設定ファイルのディレクトリから解決し、それ以外はそこに入れたパッケージとして読み込みます                                    |
+| `text.provider`        | `claude-code` | 文章モデル。ブログ、ポッドキャストのチャプター、字幕の言い回しと話し手、サムネイルのキャッチコピー                                                    |
+| `text.options`         | `{}`          | そのモデルに渡す設定                                                                                                                                  |
+| `transcriber.provider` | `whisper-cpp` | 文字起こし。`transcribe`、`check --fill`。`whisper-cpp` は whisper.cpp の `whisper-cli` を、`whisper-cli` は openai-whisper の `whisper` を動かします |
+| `transcriber.options`  | `{}`          | その文字起こしに渡す設定                                                                                                                              |
 
 一番外側や `text` / `transcriber` の中にほかの項目を書くと誤りになります。
 
-### `whisper-cli` の設定
+### `whisper-cpp` の設定
+
+| 設定            | 既定値                                      | 意味                                                                                                    |
+| --------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `model`         | `turbo`（= `large-v3-turbo`）               | モデルの名前（`modelDir` の中の `ggml-<名前>.bin` を探します）か、`.bin` ファイルのパス                 |
+| `modelDir`      | `~/mulmoclaude/models`                      | モデルの名前を探す場所                                                                                  |
+| `dtw`           | モデルの名前から決めます                    | whisper.cpp の `--dtw` の設定名（`large.v3.turbo`、`small` など）。名前が標準でないモデルにだけ要ります |
+| `language`      | `ja`                                        | 話されている言語                                                                                        |
+| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます                                             |
+
+単語の時刻は whisper.cpp の DTW 位置合わせ（`--dtw`。`-nfa` と組みで使います）で出します。これが無いと時刻が粗く、言いよどみを切れません。モデルが無いときは、取得する `curl` のコマンドを示して止まります。
+
+### `whisper-cli` の設定（openai-whisper）
+
+`"transcriber": { "provider": "whisper-cli" }` で選びます。openai-whisper の `whisper` コマンドが `PATH` にあることが要ります（`pipx install openai-whisper`。Windows では pip か pipx で入れると `whisper.exe` ができます）。
 
 | 設定            | 既定値                                      | 意味                                                        |
 | --------------- | ------------------------------------------- | ----------------------------------------------------------- |
-| `model`         | `turbo`                                     | Whisper のモデル                                            |
+| `model`         | `turbo`                                     | Whisper のモデル（初回に取得されます）                      |
 | `language`      | `ja`                                        | 話されている言語                                            |
 | `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます |
 
