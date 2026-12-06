@@ -30,6 +30,8 @@ const USAGE = [
   "                      or compact (20 x 2, smaller text)",
   "    --translate       a language tag (en, zh-TW, zh-Hant-TW, ...): translate <name>.captions.json from an earlier run into",
   "                      <name>.<tag>.srt, <name>.<tag>.captions.json and <name>.<tag>.captioned.mp4",
+  "    --regenerate      word the captions again even when <name>.captions.json holds hand fixes from review",
+  "                      (they are kept in <name>.captions.old.json)",
   "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
   '    --topic           what the thumbnail should be about, e.g. --topic "Bill Gates": its catch line and frame come from there',
@@ -96,6 +98,7 @@ export interface CaptionsCommand extends StyledCommand {
   // A language tag: translate the worded captions instead of making them.
   translate?: string;
   rules?: CaptionRuleName;
+  regenerate?: boolean;
 }
 
 export interface ThumbnailCommand extends StyledCommand {
@@ -255,16 +258,26 @@ const readCaptionRules = (text: string | undefined, translate: string | undefine
 };
 
 const parseCaptionsCommand = (argv: readonly string[]): ParsedCommand => {
-  const options = { ...CONFIG_OPTION, style: { type: "string" }, translate: { type: "string" }, "caption-rules": { type: "string" } } as const;
+  const options = {
+    ...CONFIG_OPTION,
+    style: { type: "string" },
+    translate: { type: "string" },
+    "caption-rules": { type: "string" },
+    regenerate: { type: "boolean" },
+  } as const;
   const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, options)));
-  const { style: stylePath, translate } = values;
+  const { style: stylePath, translate, regenerate } = values;
   const rules = readCaptionRules(values["caption-rules"], translate);
+  if (regenerate === true && translate !== undefined) {
+    throw new Error("--regenerate is for making captions; --translate translates <name>.captions.json as it is");
+  }
   const command: CaptionsCommand = {
     kind: "captions",
     ...readInputAndOutput(positionals),
     ...(stylePath === undefined ? {} : { stylePath }),
     ...(translate === undefined ? {} : { translate: readLanguageTag(translate) }),
     ...(rules === undefined ? {} : { rules }),
+    ...(regenerate === true ? { regenerate } : {}),
   };
   return { command, configPath };
 };

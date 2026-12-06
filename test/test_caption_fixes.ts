@@ -1,0 +1,232 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { applyCaptionFixes, captionsSource, decideCaptions, parseCaptionFixes } from "../src/captions/caption_fixes.js";
+import { type CaptionsData, parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
+import { DEFAULT_CAPTION_OPTIONS, makeCaptions, setAsidePath } from "../src/captions/make_captions.js";
+import { builtinToolkit } from "../src/providers/load_toolkit.js";
+import type { CommandRunner } from "../src/run_command.js";
+import type { Transcript } from "../src/transcript/transcript.js";
+
+const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-caption-fixes-test-"));
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+const word = (start_s: number, text: string) => ({ start_s, end_s: start_s + 0.4, text, probability: 0.9 });
+
+const TRANSCRIPT: Transcript = {
+  language: "ja",
+  segments: [{ start_s: 0.5, end_s: 2.5, text: "今日は晴れ", words: [word(0.5, "今日"), word(0.9, "は"), word(1.3, "晴れ"), word(1.7, "です。")] }],
+};
+
+const SAVED: CaptionsData = {
+  cues: [
+    { start_s: 0.5, end_s: 1.5, text: "今日は晴れ" },
+    { start_s: 1.5, end_s: 2.5, text: "です", speaker: "guest" },
+  ],
+  telops: [{ start_s: 0.5, text: "天気の話" }],
+  topics: [{ start_s: 0, text: "天気" }],
+  rules: "youtube",
+  madeFrom: "abc",
+};
+
+describe("captionsSource", () => {
+  it("is the same for the same transcript and rules, and changes with either", () => {
+    const changedWord = { ...TRANSCRIPT, segments: TRANSCRIPT.segments.map((segment) => ({ ...segment, text: "明日は雨" })) };
+    expect(captionsSource(TRANSCRIPT, "youtube")).toBe(captionsSource(structuredClone(TRANSCRIPT), "youtube"));
+    expect(captionsSource(TRANSCRIPT, "youtube")).not.toBe(captionsSource(TRANSCRIPT, "film"));
+    expect(captionsSource(TRANSCRIPT, "youtube")).not.toBe(captionsSource(changedWord, "youtube"));
+  });
+});
+
+const NO_ORIGIN_SAVED: CaptionsData = { cues: SAVED.cues, telops: SAVED.telops, topics: SAVED.topics };
+const NO_ORIGIN: CaptionsData = { cues: [], telops: [], topics: [], handFixed: true };
+const DECISIONS: [string, CaptionsData | undefined, boolean, ReturnType<typeof decideCaptions>][] = [
+  ["no file", undefined, false, { plan: "word", setsAsideHandFixes: false }],
+  ["a worded file", SAVED, false, { plan: "word", setsAsideHandFixes: false }],
+  ["hand fixes that match", { ...SAVED, handFixed: true }, false, { plan: "reuse", setsAsideHandFixes: false }],
+  ["hand fixes that match, with --regenerate", { ...SAVED, handFixed: true }, true, { plan: "word", setsAsideHandFixes: true }],
+  ["hand fixes for another transcript", { ...SAVED, handFixed: true, madeFrom: "other" }, false, { plan: "word", setsAsideHandFixes: true }],
+  ["hand fixes without madeFrom", NO_ORIGIN, false, { plan: "word", setsAsideHandFixes: true }],
+  ["handFixed false", { ...SAVED, handFixed: false }, false, { plan: "word", setsAsideHandFixes: false }],
+];
+
+describe("decideCaptions", () => {
+  it.each(DECISIONS)("%s", (_name, saved, regenerate, expected) => {
+    expect(decideCaptions(saved, "abc", regenerate)).toEqual(expected);
+  });
+});
+
+describe("parseCaptionFixes", () => {
+  it("reads the file's origin and every line's text", () => {
+    expect(parseCaptionFixes('{"madeFrom": "abc", "cues": ["a", ""], "telops": []}')).toEqual({ madeFrom: "abc", cues: ["a", ""], telops: [] });
+  });
+
+  it.each([
+    ["[]", "expected {"],
+    ['{"cues": [], "telops": []}', "expected {"],
+    ['{"madeFrom": 1, "cues": [], "telops": []}', "expected {"],
+    ['{"madeFrom": "abc", "telops": []}', '"cues" must be a list of strings'],
+    ['{"madeFrom": "abc", "cues": [1], "telops": []}', '"cues" must be a list of strings'],
+    ['{"madeFrom": "abc", "cues": [], "telops": "x"}', '"telops" must be a list of strings'],
+    ['{"madeFrom": "abc", "cues": [], "telops": [null]}', '"telops" must be a list of strings'],
+  ])("refuses %s", (body, message) => {
+    expect(() => parseCaptionFixes(body)).toThrow(message);
+  });
+
+  it("refuses text that is not JSON", () => {
+    expect(() => parseCaptionFixes("{")).toThrow(SyntaxError);
+  });
+});
+
+describe("applyCaptionFixes", () => {
+  it("replaces each line's words, keeps its times and speaker, and marks the file hand-fixed", () => {
+    const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["今日は 晴天", "です"], telops: ["お天気の話"] });
+    expect(fixed).toEqual({
+      ...SAVED,
+      cues: [
+        { start_s: 0.5, end_s: 1.5, text: "今日は 晴天" },
+        { start_s: 1.5, end_s: 2.5, text: "です", speaker: "guest" },
+      ],
+      telops: [{ start_s: 0.5, text: "お天気の話" }],
+      handFixed: true,
+    });
+  });
+
+  it("removes a blank line and folds line breaks and runs of spaces into one space", () => {
+    const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["  ", " 今日は\n\t晴れ "], telops: [""] });
+    expect(fixed.cues).toEqual([{ start_s: 1.5, end_s: 2.5, text: "今日は 晴れ", speaker: "guest" }]);
+    expect(fixed.telops).toEqual([]);
+    expect(fixed.topics).toEqual(SAVED.topics);
+  });
+
+  it("refuses a page loaded before the captions were made again", () => {
+    expect(() => applyCaptionFixes(SAVED, { madeFrom: "old", cues: ["a", "b"], telops: ["c"] })).toThrow("made again since this page was loaded");
+    expect(() => applyCaptionFixes(NO_ORIGIN_SAVED, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"] })).toThrow("made again");
+  });
+
+  it.each([
+    [["a"], ["c"], "1 captions sent, the file has 2"],
+    [["a", "b", "x"], ["c"], "3 captions sent, the file has 2"],
+    [["a", "b"], [], "0 telops sent, the file has 1"],
+  ])("refuses a different number of lines (%j, %j)", (cues, telops, message) => {
+    expect(() => applyCaptionFixes(SAVED, { madeFrom: "abc", cues, telops })).toThrow(message);
+  });
+});
+
+describe("parseCaptionsData with an origin", () => {
+  it("keeps madeFrom and handFixed through a round trip and reads files without them", () => {
+    const data = { ...SAVED, handFixed: true };
+    expect(parseCaptionsData(serializeCaptions(data))).toEqual(data);
+    expect(parseCaptionsData(JSON.stringify({ cues: [] }))).toEqual({ cues: [], telops: [], topics: [] });
+  });
+
+  it.each([
+    ['{"cues": [], "madeFrom": 1}', '"madeFrom" must be a string'],
+    ['{"cues": [], "handFixed": "yes"}', '"handFixed" must be true or false'],
+  ])("refuses %s", (text, message) => {
+    expect(() => parseCaptionsData(text)).toThrow(message);
+  });
+});
+
+describe("makeCaptions with a saved file", () => {
+  const REPLY = JSON.stringify({ captions: [{ id: 1, text: "今日は晴れです" }], telops: [] });
+  const TOPIC_REPLY = JSON.stringify({ topics: [] });
+
+  const setUp = (name: string) => {
+    const dir = path.join(workDir, name);
+    mkdirSync(dir, { recursive: true });
+    const transcriptPath = path.join(dir, "talk.edited.transcript.json");
+    writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+    const paths = {
+      srtPath: path.join(dir, "talk.edited.srt"),
+      videoPath: path.join(dir, "talk.edited.captioned.mp4"),
+      dataPath: path.join(dir, "talk.edited.captions.json"),
+    };
+    const prompts: string[] = [];
+    const ffmpegCalls: string[][] = [];
+    const run: CommandRunner = (command, args, input) => {
+      if (command === "claude") {
+        prompts.push(input ?? "");
+        return Promise.resolve((input ?? "").includes('{"topics"') ? TOPIC_REPLY : REPLY);
+      }
+      if (command === "ffmpeg") {
+        ffmpegCalls.push([...args]);
+      }
+      return Promise.resolve("");
+    };
+    const make = async (regenerate = false, handTelops: CaptionsData["telops"] = []) =>
+      makeCaptions(
+        "talk.edited.mp4",
+        transcriptPath,
+        paths,
+        { ...DEFAULT_CAPTION_OPTIONS, regenerate, handTelops, warn: (message) => warnings.push(message) },
+        builtinToolkit(run),
+      );
+    const warnings: string[] = [];
+    return { paths, prompts, ffmpegCalls, make, warnings };
+  };
+
+  const handFix = (dataPath: string, cueText: string): void => {
+    const data = parseCaptionsData(readFileSync(dataPath, "utf8"));
+    const fixed = applyCaptionFixes(data, {
+      madeFrom: data.madeFrom ?? "",
+      cues: data.cues.map(() => cueText),
+      telops: data.telops.map((telop) => telop.text),
+    });
+    writeFileSync(dataPath, serializeCaptions(fixed));
+  };
+
+  it("burns hand-fixed words without asking the text model, and keeps them marked", async () => {
+    const run = setUp("reuse");
+    await run.make();
+    const asked = run.prompts.length;
+    handFix(run.paths.dataPath, "今日は快晴です");
+    run.warnings.splice(0);
+    const result = await run.make(false, [{ start_s: 1, text: "手のテロップ" }]);
+    expect(run.prompts).toHaveLength(asked);
+    expect(result.reused).toBe(true);
+    expect(result.cues.map((cue) => cue.text)).toEqual(["今日は快晴です"]);
+    expect(result.telops).toEqual([{ start_s: 1, text: "手のテロップ" }]);
+    expect(readFileSync(run.paths.srtPath, "utf8")).toContain("今日は快晴です");
+    const saved = parseCaptionsData(readFileSync(run.paths.dataPath, "utf8"));
+    expect(saved.handFixed).toBe(true);
+    expect(saved.madeFrom).toBe(captionsSource(TRANSCRIPT, "youtube"));
+    expect(run.ffmpegCalls).toHaveLength(2);
+    expect(run.warnings).toEqual([]);
+    expect(existsSync(setAsidePath(run.paths.dataPath))).toBe(false);
+  });
+
+  it("words again with --regenerate, keeping the hand fixes in the .old.json file", async () => {
+    const run = setUp("regenerate");
+    await run.make();
+    handFix(run.paths.dataPath, "今日は快晴です");
+    const fixedText = readFileSync(run.paths.dataPath, "utf8");
+    const asked = run.prompts.length;
+    const result = await run.make(true);
+    expect(run.prompts.length).toBeGreaterThan(asked);
+    expect(result.reused).toBe(false);
+    expect(result.cues.map((cue) => cue.text)).toEqual(["今日は晴れです"]);
+    expect(readFileSync(setAsidePath(run.paths.dataPath), "utf8")).toBe(fixedText);
+    expect(run.warnings.join("\n")).toContain(setAsidePath(run.paths.dataPath));
+    expect(parseCaptionsData(readFileSync(run.paths.dataPath, "utf8")).handFixed).toBeUndefined();
+  });
+
+  it("words again when the transcript changed since the hand fixes", async () => {
+    const run = setUp("stale");
+    await run.make();
+    handFix(run.paths.dataPath, "今日は快晴です");
+    writeFileSync(path.join(workDir, "stale", "talk.edited.transcript.json"), JSON.stringify({ ...TRANSCRIPT, language: "en" }));
+    const asked = run.prompts.length;
+    const result = await run.make();
+    expect(run.prompts.length).toBeGreaterThan(asked);
+    expect(result.reused).toBe(false);
+    expect(existsSync(setAsidePath(run.paths.dataPath))).toBe(true);
+  });
+
+  it("names the set-aside file next to the captions file", () => {
+    expect(setAsidePath(path.join("out", "talk.edited.captions.json"))).toBe(path.join("out", "talk.edited.captions.old.json"));
+  });
+});

@@ -3,6 +3,8 @@ import { readFile, stat } from "node:fs/promises";
 import { writeFileAtomic } from "../atomic_write.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { applyCaptionFixes, parseCaptionFixes } from "../captions/caption_fixes.js";
+import { parseCaptionsData, serializeCaptions } from "../captions/captions_file.js";
 import { appendToEditsJson, removeFromEditsJson } from "./append_edits.js";
 import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
@@ -20,8 +22,10 @@ export interface ReviewSession {
   renderCount: number;
   editedVideoPath: string;
   editsPath: string;
+  // The worded captions of the edited video, which the page corrects in place.
+  captionsPath: string;
   // What to run after saving, shown on the page: cuts and telops change the edited video, corrections only the outputs.
-  nextSteps: { afterEdit: string; afterCorrections: string };
+  nextSteps: { afterEdit: string; afterCorrections: string; afterCaptionFixes: string };
   // Renders the final version from the page; undefined where the page cannot (the save tests).
   render?: RenderJob | undefined;
 }
@@ -114,15 +118,19 @@ const requireJson = (request: IncomingMessage): void => {
 
 const isRendering = (session: ReviewSession): boolean => session.render?.status().state === "running";
 
-const saveEdits = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+// A render replaces the edit map and the captions a save is placed by, so a save waits for it and matches its page.
+const requireCurrentPage = (session: ReviewSession, request: IncomingMessage): void => {
   requireJson(request);
-  // The render replaces the edit map the save would place its marks by.
   if (isRendering(session)) {
     throw new RequestError(HTTP_CONFLICT, "a render is running: save again when it is done");
   }
   if (request.headers["x-review-render"] !== String(session.renderCount)) {
     throw new RequestError(HTTP_CONFLICT, "the video was rendered again since this page was loaded: reload the page");
   }
+};
+
+const saveEdits = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  requireCurrentPage(session, request);
   const map = session.map;
   if (map === undefined) {
     throw new RequestError(HTTP_CONFLICT, "there is no edit map: the last render failed before writing it, so render again");
@@ -137,16 +145,29 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   });
 };
 
+const saveCaptionFixes = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  requireCurrentPage(session, request);
+  const body = await readBody(request);
+  const fixes = failingWith(HTTP_BAD_REQUEST, () => parseCaptionFixes(body));
+  const existing = await readExisting(session.captionsPath);
+  if (existing === undefined) {
+    throw new RequestError(HTTP_CONFLICT, `no ${session.captionsPath}: run captions first`);
+  }
+  const fixed = failingWith(HTTP_CONFLICT, () => applyCaptionFixes(parseCaptionsData(existing), fixes));
+  await writeFileAtomic(session.captionsPath, serializeCaptions(fixed));
+  sendJson(response, HTTP_OK, {
+    message: `${String(fixed.cues.length)} captions and ${String(fixed.telops.length)} telops saved to ${session.captionsPath}. ${session.nextSteps.afterCaptionFixes}`,
+  });
+};
+
 const startRender = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   requireJson(request);
   const body = await readBody(request);
-  failingWith(HTTP_BAD_REQUEST, () => {
-    parseRenderRequest(body);
-  });
+  const { only } = failingWith(HTTP_BAD_REQUEST, () => parseRenderRequest(body));
   if (session.render === undefined) {
     throw new RequestError(HTTP_NOT_FOUND, "this page cannot render");
   }
-  if (!session.render.start()) {
+  if (!session.render.start(only)) {
     throw new RequestError(HTTP_CONFLICT, "a render is already running");
   }
   sendJson(response, HTTP_ACCEPTED, session.render.status());
@@ -217,17 +238,26 @@ const routeRead = async (session: ReviewSession, path: string, request: Incoming
   return false;
 };
 
+type PostHandler = (session: ReviewSession, request: IncomingMessage, response: ServerResponse) => Promise<void>;
+
+const POSTS: ReadonlyMap<string, PostHandler> = new Map([
+  ["/edits", saveEdits],
+  ["/captions", saveCaptionFixes],
+  ["/render", startRender],
+]);
+
 const route = async (session: ReviewSession, queue: SaveQueue, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   const path = new URL(request.url ?? "/", "http://localhost").pathname;
   if (await routeRead(session, path, request, response)) {
     return;
   }
-  if (request.method === "POST" && (path === "/edits" || path === "/render")) {
+  const post = request.method === "POST" ? POSTS.get(path) : undefined;
+  if (post !== undefined) {
     if (!isOwnOrigin(request)) {
       throw new RequestError(HTTP_FORBIDDEN, "cross-origin request refused");
     }
-    // A render starts behind any save still being written, so it reads the edits file whole.
-    await queueSave(queue, async () => (path === "/edits" ? saveEdits(session, request, response) : startRender(session, request, response)));
+    // A render starts behind any save still being written, so it reads the saved files whole.
+    await queueSave(queue, async () => post(session, request, response));
     return;
   }
   throw new RequestError(HTTP_NOT_FOUND, "not found");

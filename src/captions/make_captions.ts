@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { builtinToolkit } from "../providers/load_toolkit.js";
@@ -7,7 +7,9 @@ import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
-import { serializeCaptions } from "./captions_file.js";
+import { captionsSource, decideCaptions } from "./caption_fixes.js";
+import { type CaptionsData, parseCaptionsData, serializeCaptions } from "./captions_file.js";
+import { readIfPresent } from "../side_files.js";
 import { DEFAULT_CUES_PER_BATCH, splitIntoBatches, transcriptForBatch } from "./caption_batches.js";
 import { buildCaptionPrompt, type CaptionEdit, DEFAULT_CAPTION_REPLY_LIMITS, parseCaptionReply, spaceOutTelops } from "./caption_prompt.js";
 import { type CaptionRules, cueOptionsFor, DEFAULT_CAPTION_RULES } from "./caption_rules.js";
@@ -41,6 +43,8 @@ export interface CaptionOptions {
   // Telops written by hand, already on the edited video's clock.
   handTelops: readonly Telop[];
   rules: CaptionRules;
+  // Word the captions again even when the saved file holds hand fixes that still match.
+  regenerate: boolean;
   warn: (message: string) => void;
 }
 
@@ -49,6 +53,7 @@ export const DEFAULT_CAPTION_OPTIONS: CaptionOptions = {
   cuesPerBatch: DEFAULT_CUES_PER_BATCH,
   handTelops: [],
   rules: DEFAULT_CAPTION_RULES,
+  regenerate: false,
   warn: console.warn,
 };
 
@@ -190,7 +195,41 @@ export const burnIn = async (job: BurnJob, run: CommandRunner, renderPages: Rend
 
 export interface CaptionResult extends CaptionEdit {
   topics: TopicLabel[];
+  // True when the hand-fixed words were burned as saved, without the text model.
+  reused: boolean;
 }
+
+// Where hand fixes go when this run words the captions again: <name>.captions.old.json beside the file.
+export const setAsidePath = (dataPath: string): string => dataPath.replace(/\.json$/u, "") + ".old.json";
+
+const wordCaptions = async (transcript: Transcript, cues: readonly Cue[], options: CaptionOptions, text: TextModel): Promise<CaptionResult> => {
+  const generated = await editCaptions(cues, transcript, options, text);
+  const topics = await askTopics(transcript, options, text);
+  return { ...generated, topics, reused: false };
+};
+
+const reuseCaptions = (saved: CaptionsData): CaptionResult => ({ cues: saved.cues, telops: saved.telops, topics: saved.topics, unchanged: 0, reused: true });
+
+// Hand-fixed words are burned again while the transcript and rules they were made from are unchanged.
+const captionsFor = async (transcript: Transcript, transcriptPath: string, paths: CaptionPaths, options: CaptionOptions, text: TextModel) => {
+  const source = captionsSource(transcript, options.rules.name);
+  const saved = await readIfPresent(paths.dataPath, parseCaptionsData);
+  const decision = decideCaptions(saved, source, options.regenerate);
+  if (decision.setsAsideHandFixes) {
+    await copyFile(paths.dataPath, setAsidePath(paths.dataPath));
+    options.warn(
+      `the hand fixes in ${paths.dataPath} were made for another transcript or rules, or --regenerate was given: kept in ${setAsidePath(paths.dataPath)}, captions worded again`,
+    );
+  }
+  if (saved !== undefined && decision.plan === "reuse") {
+    return { result: reuseCaptions(saved), source, handFixed: true };
+  }
+  const cues = buildCues(transcript, cueOptionsFor(options.rules));
+  if (cues.length === 0) {
+    throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
+  }
+  return { result: await wordCaptions(transcript, cues, options, text), source, handFixed: false };
+};
 
 export const makeCaptions = async (
   inputPath: string,
@@ -202,17 +241,12 @@ export const makeCaptions = async (
 ): Promise<CaptionResult> => {
   await requireCaptionStyleFiles(options.style);
   const transcript = await readSpeechTranscript(transcriptPath);
-  const cues = buildCues(transcript, cueOptionsFor(options.rules));
-  if (cues.length === 0) {
-    throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
-  }
-  const generated = await editCaptions(cues, transcript, options, tools.text);
-  const topics = await askTopics(transcript, options, tools.text);
-  const edit = { ...generated, telops: mergeTelops(generated.telops, options.handTelops, DEFAULT_CAPTION_REPLY_LIMITS.minTelopGap_s), topics };
+  const { result, source, handFixed } = await captionsFor(transcript, transcriptPath, paths, options, tools.text);
+  const edit = { ...result, telops: mergeTelops(result.telops, options.handTelops, DEFAULT_CAPTION_REPLY_LIMITS.minTelopGap_s) };
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, options.rules.maxLineChars));
-  const data = { cues: edit.cues, telops: edit.telops, topics };
-  await writeFile(paths.dataPath, serializeCaptions({ ...data, rules: options.rules.name }));
+  const data = { cues: edit.cues, telops: edit.telops, topics: edit.topics };
+  await writeFile(paths.dataPath, serializeCaptions({ ...data, rules: options.rules.name, madeFrom: source, ...(handFixed ? { handFixed } : {}) }));
   await burnIn({ inputPath, outputPath: paths.videoPath, ...data, style: options.style, rules: options.rules }, tools.run, renderPages);
   return edit;
 };

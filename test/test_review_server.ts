@@ -3,6 +3,7 @@ import { request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { parseCaptionsData } from "../src/captions/captions_file.js";
 import { isRecord } from "../src/is_record.js";
 import { serializeEditMap } from "../src/review/edit_map.js";
 import { createRenderJob } from "../src/review/render_job.js";
@@ -53,7 +54,8 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
     renderCount: 0,
     editedVideoPath,
     editsPath,
-    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions." },
+    captionsPath: path.join(dir, "talk.edited.captions.json"),
+    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions.", afterCaptionFixes: "Burn captions." },
   };
 };
 
@@ -82,6 +84,11 @@ const send = async (port: number, method: string, urlPath: string, headers: Reco
     outgoing.on("error", reject);
     outgoing.end(body);
   });
+
+const errorOf = (reply: Reply): string => {
+  const json: unknown = JSON.parse(reply.body.toString("utf8"));
+  return isRecord(json) && typeof json["error"] === "string" ? json["error"] : "";
+};
 
 const postEdits = async (port: number, body: unknown, headers: Record<string, string> = {}): Promise<Reply> =>
   send(
@@ -432,6 +439,94 @@ describe("review server rendering", () => {
   });
 });
 
+describe("review server caption fixes", () => {
+  const CAPTIONS = {
+    cues: [
+      { start_s: 0, end_s: 1, text: "今日は晴れ" },
+      { start_s: 1, end_s: 2, text: "です" },
+    ],
+    telops: [{ start_s: 0.5, text: "天気" }],
+    topics: [],
+    rules: "youtube",
+    madeFrom: "abc",
+  };
+
+  const sessionWithCaptions = (name: string, captions?: unknown): ReviewSession => {
+    const session = newSession(name);
+    if (captions !== undefined) {
+      writeFileSync(session.captionsPath, JSON.stringify(captions));
+    }
+    return session;
+  };
+
+  const postFixes = async (port: number, body: unknown, headers: Record<string, string> = {}): Promise<Reply> =>
+    send(
+      port,
+      "POST",
+      "/captions",
+      { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, "x-review-render": "0", ...headers },
+      typeof body === "string" ? body : JSON.stringify(body),
+    );
+
+  it("writes the fixed words into the captions file, marked hand-fixed, and says how to apply them", async () => {
+    const session = sessionWithCaptions("fix", CAPTIONS);
+    const port = await start(session);
+    const reply = await postFixes(port, { madeFrom: "abc", cues: ["今日は快晴", ""], telops: ["お天気"] });
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.body.toString("utf8"))).toEqual({ message: `1 captions and 1 telops saved to ${session.captionsPath}. Burn captions.` });
+    expect(parseCaptionsData(readFileSync(session.captionsPath, "utf8"))).toEqual({
+      ...CAPTIONS,
+      cues: [{ start_s: 0, end_s: 1, text: "今日は快晴" }],
+      telops: [{ start_s: 0.5, text: "お天気" }],
+      handFixed: true,
+    });
+  });
+
+  it.each([
+    ["captions made again since the page loaded", { madeFrom: "old", cues: ["a", "b"], telops: ["c"] }, 409, "made again since this page was loaded"],
+    ["a different number of lines", { madeFrom: "abc", cues: ["a"], telops: ["c"] }, 409, "1 captions sent, the file has 2"],
+    ["a body of the wrong shape", { madeFrom: "abc", cues: "a", telops: [] }, 400, '"cues" must be a list of strings'],
+    ["text that is not JSON", "{", 400, "JSON"],
+  ])("refuses %s and leaves the file as it was", async (_name, body, status, message) => {
+    const session = sessionWithCaptions(`refuse-${String(status)}-${String(message.length)}`, CAPTIONS);
+    const before = readFileSync(session.captionsPath, "utf8");
+    const port = await start(session);
+    const reply = await postFixes(port, body);
+    expect(reply.status).toBe(status);
+    expect(errorOf(reply)).toContain(message);
+    expect(readFileSync(session.captionsPath, "utf8")).toBe(before);
+  });
+
+  it("refuses a save before captions ran, from another page, from an older render, or as another type", async () => {
+    const port = await start(sessionWithCaptions("no-captions"));
+    const missing = await postFixes(port, { madeFrom: "abc", cues: [], telops: [] });
+    expect(missing.status).toBe(409);
+    expect(errorOf(missing)).toContain("run captions first");
+    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [] }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [] }, { "x-review-render": "1" })).status).toBe(409);
+    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [] }, { "content-type": "text/plain" })).status).toBe(400);
+  });
+
+  it("refuses a fix while a render runs", async () => {
+    const gate = { open: (): void => undefined };
+    const held = new Promise<void>((resolve) => {
+      gate.open = resolve;
+    });
+    const job = createRenderJob(
+      [{ name: "captions", args: ["captions"] }],
+      () => held,
+      () => Promise.resolve(),
+    );
+    const session = { ...sessionWithCaptions("busy-fix", CAPTIONS), render: job };
+    const port = await start(session);
+    job.start();
+    const reply = await postFixes(port, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"] });
+    expect(reply.status).toBe(409);
+    expect(errorOf(reply)).toContain("a render is running");
+    gate.open();
+  });
+});
+
 describe("loadReviewSession", () => {
   const prepare = (name: string, files: Record<string, string>): string => {
     const dir = path.join(workDir, name);
@@ -475,6 +570,46 @@ describe("loadReviewSession", () => {
     const data = await (await loadReviewSession("talk.mp4", dir)).loadData();
     expect(data.lines.at(0)?.runs).toEqual([{ text: "半生です", cut: undefined }]);
     expect(data.corrections).toEqual([{ from: "反省", to: "半生" }]);
+  });
+
+  it("burns the captions alone when the page asks for only them, and refuses another step name", async () => {
+    const dir = prepare("captions-only", { "talk.edited.mp4": "x", "talk.edited.map.json": serializeEditMap(MAP) });
+    const calls: string[][] = [];
+    const session = await loadReviewSession("talk.mp4", dir, (args) => {
+      calls.push([...args]);
+      return Promise.resolve();
+    });
+    const port = await start(session);
+    const post = async (body: string): Promise<Reply> =>
+      send(port, "POST", "/render", { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}` }, body);
+    const refused = await post('{"only": "video"}');
+    expect(refused.status).toBe(400);
+    expect(errorOf(refused)).toContain('"only" may be "captions"');
+    expect((await post('{"only": "captions"}')).status).toBe(202);
+    await vi.waitFor(() => {
+      expect(session.render?.status().state).toBe("done");
+    });
+    expect(calls).toEqual([["captions", path.join(dir, "talk.edited.mp4"), dir]]);
+    expect(session.renderCount).toBe(1);
+  });
+
+  it("offers the captions file for fixing only once it records what it was made from", async () => {
+    const captions = { cues: [{ start_s: 0, end_s: 1, text: "はい" }], telops: [], topics: [] };
+    const dir = prepare("page-captions", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.edited.captions.json": JSON.stringify(captions),
+    });
+    const session = await loadReviewSession("talk.mp4", dir);
+    expect((await session.loadData()).captions).toBeUndefined();
+    writeFileSync(path.join(dir, "talk.edited.captions.json"), JSON.stringify({ ...captions, madeFrom: "abc" }));
+    expect((await session.loadData()).captions).toEqual({
+      cues: captions.cues,
+      telops: [],
+      madeFrom: "abc",
+      path: path.join(dir, "talk.edited.captions.json"),
+    });
+    expect(session.captionsPath).toBe(path.join(dir, "talk.edited.captions.json"));
   });
 
   it("reads the edit map again after a render from the page, so later saves and loads use the new one", async () => {
