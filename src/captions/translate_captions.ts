@@ -8,6 +8,7 @@ import { type CaptionRules, DEFAULT_CAPTION_RULES, findCaptionRules } from "./ca
 import type { Cue } from "./cues.js";
 import { burnIn, type CaptionPaths } from "./make_captions.js";
 import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
+import { requireFontFiles } from "./stage_fonts.js";
 import type { CaptionStyle } from "./style.js";
 import { buildSrt, type Telop } from "./subtitle_files.js";
 import type { TopicLabel } from "./topic_labels.js";
@@ -139,6 +140,7 @@ export const makeTranslatedCaptions = async (
   tools: Toolkit = builtinToolkit(),
   renderPages: RenderPages = renderPagesInBrowser,
 ): Promise<CaptionsData> => {
+  await requireFontFiles(job.style.fonts);
   const source = parseCaptionsData(await readFile(job.sourceDataPath, "utf8"));
   if (source.cues.length === 0) {
     throw new Error(`${job.sourceDataPath} has no captions to translate`);

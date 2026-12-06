@@ -1,7 +1,10 @@
-import { NO_BOX, readFraction, readNumber, readTextStyle, type TextStyle } from "../captions/style.js";
+import type { FontFile } from "../captions/font_files.js";
+import { NO_BOX, readFontFiles, readFraction, readNumber, readTextStyle, type TextStyle } from "../captions/style.js";
 import { isRecord } from "../is_record.js";
 
 export interface ThumbnailStyle {
+  // Font files to use by family name in text.font, besides the installed fonts.
+  fonts: FontFile[];
   text: TextStyle;
   // Characters per line before the catch line breaks.
   maxLineChars: number;
@@ -14,6 +17,7 @@ export interface ThumbnailStyle {
 
 // Sizes are in pixels of the 1280x720 thumbnail.
 export const DEFAULT_THUMBNAIL_STYLE: ThumbnailStyle = {
+  fonts: [],
   text: { font: "Hiragino Sans", size: 118, color: "#FFE600", outlineColor: "#000000", outline: 9, bold: true, margin: 36, ...NO_BOX },
   maxLineChars: 10,
   bandOpacity: 0.45,
@@ -38,12 +42,13 @@ const readZoom = (value: unknown, fallback: number): number => {
 };
 
 // Every field is optional; what the file leaves out keeps the default.
-export const parseThumbnailStyle = (jsonText: string): ThumbnailStyle => {
+export const parseThumbnailStyle = (jsonText: string, styleDir = ""): ThumbnailStyle => {
   const json: unknown = JSON.parse(jsonText);
   if (!isRecord(json)) {
     throw new Error("style: the file must hold a JSON object");
   }
   return {
+    fonts: readFontFiles(json["fonts"], styleDir),
     text: readTextStyle(json["text"], DEFAULT_THUMBNAIL_STYLE.text, "text"),
     maxLineChars: readLineChars(json["maxLineChars"], DEFAULT_THUMBNAIL_STYLE.maxLineChars),
     bandOpacity: readFraction(json["bandOpacity"], DEFAULT_THUMBNAIL_STYLE.bandOpacity, "bandOpacity"),

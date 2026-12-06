@@ -1,5 +1,5 @@
 import { ALIGN_BOTTOM_CENTRE, ALIGN_TOP_CENTRE, buildAssDocument, dialogue } from "../captions/ass.js";
-import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn_args.js";
+import { type AssLayer, assFilter, hostPathStyle, type PathStyle } from "../captions/burn_args.js";
 import { breakLines } from "../captions/line_breaks.js";
 import type { Composition } from "./composition.js";
 import type { ThumbnailStyle } from "./thumbnail_style.js";
@@ -37,14 +37,14 @@ const bandFilter = (style: ThumbnailStyle, textAtTop: boolean): string[] =>
     : [];
 
 // Cut towards the face, fill the frame (cropping rather than letterboxing), lift the colour, darken the band, draw the text.
-export const buildThumbnailFilter = (style: ThumbnailStyle, composition: Composition, assPath: string, pathStyle: PathStyle = hostPathStyle()): string =>
+export const buildThumbnailFilter = (style: ThumbnailStyle, composition: Composition, ass: AssLayer, pathStyle: PathStyle = hostPathStyle()): string =>
   [
     cropFilter(composition),
     `scale=${String(THUMBNAIL_WIDTH)}:${String(THUMBNAIL_HEIGHT)}:force_original_aspect_ratio=increase`,
     `crop=${String(THUMBNAIL_WIDTH)}:${String(THUMBNAIL_HEIGHT)}`,
     "eq=contrast=1.06:saturation=1.15",
     ...bandFilter(style, composition.textAtTop),
-    `ass=filename=${quoteFilterPath(assPath, pathStyle)}`,
+    assFilter(ass, pathStyle),
   ].join(",");
 
 const JPEG_QUALITY = "2";

@@ -9,6 +9,7 @@ import { makeThumbnail } from "../src/thumbnail/make_thumbnail.js";
 import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
 import { DEFAULT_THUMBNAIL_STYLE } from "../src/thumbnail/thumbnail_style.js";
 import { libassReady } from "./ffmpeg_ready.js";
+import { firstFontStaged } from "./staged_font.js";
 
 const E2E_TIMEOUT_MS = 180_000;
 
@@ -78,6 +79,36 @@ describe.skipIf(!libassReady)("makeThumbnail end to end (needs ffmpeg 7+ with li
       expect(result.time_s).toBeGreaterThan(0);
       expect(result.time_s).toBeLessThan(6);
       expect((await probeImage(outputPath)).trim()).toBe("mjpeg,1280,720");
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(!libassReady)("makeThumbnail with the style's fonts (needs ffmpeg 7+ with libass)", () => {
+  it(
+    "gives libass a copy of the style's fonts while it draws the catch line",
+    async () => {
+      const inputPath = path.join(workDir, "fonted.mp4");
+      const transcriptPath = path.join(workDir, "fonted.transcript.json");
+      await runCommand("ffmpeg", [
+        ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=6"],
+        ...["-c:v", "libx264", "-pix_fmt", "yuv420p", inputPath],
+      ]);
+      writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
+      const fontFile = path.join(workDir, "Mine.ttf");
+      writeFileSync(fontFile, "stand-in for a font file");
+      const staged: boolean[] = [];
+      const claude = withFakeClaude([]);
+      const recording: CommandRunner = async (command, args, input) => {
+        const filter = args.at(args.indexOf("-vf") + 1) ?? "";
+        if (command === "ffmpeg" && filter.includes("ass=")) {
+          staged.push(firstFontStaged(filter));
+        }
+        return claude(command, args, input);
+      };
+      const style = { ...DEFAULT_THUMBNAIL_STYLE, fonts: [{ family: "Mine", file: fontFile }] };
+      await makeThumbnail(inputPath, transcriptPath, path.join(workDir, "fonted.jpg"), { style, topic: undefined }, builtinToolkit(recording));
+      expect(staged).toEqual([true]);
     },
     E2E_TIMEOUT_MS,
   );

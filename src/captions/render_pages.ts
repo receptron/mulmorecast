@@ -1,10 +1,13 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { Browser } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { isRecord } from "../is_record.js";
 import { HTML_TELOP_PACKAGES, importOptional, requireOptionalPackages } from "../optional_packages.js";
+import { FONT_ORIGIN, STAGED_FONTS_DIR } from "./font_files.js";
 import type { FrameSize } from "./frame_size.js";
 
 // Renders each HTML page to a PNG of exactly the frame size, keeping the transparent background.
+// The pages' fonts are read from the staged fonts folder in outputDir.
 export type RenderPages = (pages: readonly string[], size: FrameSize, outputDir: string) => Promise<string[]>;
 
 type Playwright = typeof import("playwright-core");
@@ -24,10 +27,35 @@ const launchBrowser = async (): Promise<Browser> => {
   }
 };
 
+const NOT_FOUND = 404;
+const SERVED_TO_ANY_PAGE = { "Access-Control-Allow-Origin": "*" };
+
+const readStagedFont = async (outputDir: string, url: string): Promise<Buffer | undefined> => {
+  const prefix = `${FONT_ORIGIN}/${STAGED_FONTS_DIR}/`;
+  const name = url.startsWith(prefix) ? url.slice(prefix.length) : "";
+  if (!/^[\w.-]+$/u.test(name) || name.startsWith(".")) {
+    return undefined;
+  }
+  try {
+    return await readFile(path.join(outputDir, STAGED_FONTS_DIR, name));
+  } catch {
+    return undefined;
+  }
+};
+
+// Every request to the fonts origin is answered here, from the staged fonts folder only; none reaches the network.
+export const serveStagedFonts = async (page: Page, outputDir: string): Promise<void> => {
+  await page.route(`${FONT_ORIGIN}/**`, async (route) => {
+    const body = await readStagedFont(outputDir, route.request().url());
+    await route.fulfill(body === undefined ? { status: NOT_FOUND, headers: SERVED_TO_ANY_PAGE } : { body, headers: SERVED_TO_ANY_PAGE });
+  });
+};
+
 export const renderPagesInBrowser: RenderPages = async (pages, size, outputDir) => {
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: size });
+    await serveStagedFonts(page, outputDir);
     const imagePaths: string[] = [];
     for (const [index, html] of pages.entries()) {
       const imagePath = path.join(outputDir, `page-${String(index)}.png`);

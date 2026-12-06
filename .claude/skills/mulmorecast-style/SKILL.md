@@ -1,6 +1,6 @@
 ---
 name: mulmorecast-style
-description: Change the look of mulmorecast's captions, telops, shorts and thumbnail with a style JSON file (fonts, sizes, colours, outlines, margins, HTML telop banners).
+description: Change the look of mulmorecast's captions, telops, shorts and thumbnail with a style JSON file (fonts, font files, sizes, colours, outlines, margins, HTML telop banners).
 ---
 
 # Styles
@@ -8,7 +8,7 @@ description: Change the look of mulmorecast's captions, telops, shorts and thumb
 ## Ask first
 
 - What they want to change, and for which output: captions / telops (`captions --style`, also used by `shorts --style` and `captions --translate`) or the thumbnail (`thumbnail --style`).
-- Fonts must be installed on this machine. On macOS `fc-list : family | sort -u` or Font Book shows the names.
+- A font is either installed on this machine (on macOS `fc-list : family | sort -u` or Font Book shows the names) or listed as a `.ttf`/`.otf` file under `fonts` in the style, with the family name stored in the file (see below).
 
 ## Writing the file
 
@@ -36,6 +36,12 @@ When the video shows slides or other text, captions over it are hard to read: gi
 The topic label at the top left takes `topic` (a text style like `telop`); `"showTopics": false` leaves the labels out.
 
 `"telopRenderer": "html"` needs `npx playwright-core install chromium-headless-shell` once.
+
+A font that is not installed: list its `.ttf` or `.otf` file under `fonts`, with the font's own family name, and use that name in any `font` field (the thumbnail style takes `fonts` too). The path is relative to the style file:
+
+```json
+{ "fonts": [{ "family": "Dela Gothic One", "file": "fonts/DelaGothicOne-Regular.ttf" }], "telop": { "font": "Dela Gothic One" } }
+```
 
 Thumbnail example (pixels of the 1280x720 thumbnail):
 

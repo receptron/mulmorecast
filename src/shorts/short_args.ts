@@ -1,4 +1,4 @@
-import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn_args.js";
+import { type AssLayer, assFilter, hostPathStyle, type PathStyle } from "../captions/burn_args.js";
 import type { ShortClip } from "./clip_plan.js";
 import { SHORT_HEIGHT, SHORT_WIDTH } from "./short_frame.js";
 import type { CropBox } from "./vertical_crop.js";
@@ -14,15 +14,15 @@ export interface ShortRender {
   inputPath: string;
   clip: ShortClip;
   crop: CropBox;
-  assPath: string;
+  ass: AssLayer;
   outputPath: string;
   hasAudio: boolean;
 }
 
 export const buildShortArgs = (render: ShortRender, pathStyle: PathStyle = hostPathStyle()): string[] => {
-  const { inputPath, clip, crop, assPath, outputPath, hasAudio } = render;
+  const { inputPath, clip, crop, ass, outputPath, hasAudio } = render;
   const length_s = clip.end_s - clip.start_s;
-  const video = `[0:v:0]crop=${String(crop.width)}:${String(crop.height)}:${String(crop.left)}:${String(crop.top)},scale=${String(SHORT_WIDTH)}:${String(SHORT_HEIGHT)},setsar=1,ass=filename=${quoteFilterPath(assPath, pathStyle)}[v]`;
+  const video = `[0:v:0]crop=${String(crop.width)}:${String(crop.height)}:${String(crop.left)}:${String(crop.top)},scale=${String(SHORT_WIDTH)}:${String(SHORT_HEIGHT)},setsar=1,${assFilter(ass, pathStyle)}[v]`;
   const audio = `[0:a:0]afade=t=in:d=${seconds(AUDIO_FADE_S)},afade=t=out:st=${seconds(Math.max(0, length_s - AUDIO_FADE_S))}:d=${seconds(AUDIO_FADE_S)}[a]`;
   const streams = hasAudio ? ["-filter_complex", `${video};${audio}`, "-map", "[v]", "-map", "[a]"] : ["-filter_complex", video, "-map", "[v]", "-an"];
   const audioCodec = hasAudio ? ["-c:a", "aac", "-b:a", "192k"] : [];

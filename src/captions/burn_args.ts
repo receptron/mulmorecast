@@ -13,10 +13,21 @@ export const quoteFilterPath = (filePath: string, pathStyle: PathStyle): string 
   return `'${optionEscaped.replaceAll("'", QUOTE_INSIDE_QUOTES)}'`;
 };
 
+// The subtitle file libass draws, and the folder of the style's own font files (none: only the installed fonts).
+export interface AssLayer {
+  assPath: string;
+  fontsDir?: string | undefined;
+}
+
+export const assFilter = (ass: AssLayer, pathStyle: PathStyle): string => {
+  const fonts = ass.fontsDir === undefined ? "" : `:fontsdir=${quoteFilterPath(ass.fontsDir, pathStyle)}`;
+  return `ass=filename=${quoteFilterPath(ass.assPath, pathStyle)}${fonts}`;
+};
+
 // Captions change only the picture, so the audio is copied as it is.
-export const buildBurnArgs = (inputPath: string, assPath: string, outputPath: string, pathStyle: PathStyle = hostPathStyle()): string[] => [
+export const buildBurnArgs = (inputPath: string, ass: AssLayer, outputPath: string, pathStyle: PathStyle = hostPathStyle()): string[] => [
   ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath],
-  ...["-vf", `ass=filename=${quoteFilterPath(assPath, pathStyle)}`, "-map", "0:v:0", "-map", "0:a:0?"],
+  ...["-vf", assFilter(ass, pathStyle), "-map", "0:v:0", "-map", "0:a:0?"],
   ...["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "copy", "-movflags", "+faststart"],
   outputPath,
 ];

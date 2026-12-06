@@ -1,4 +1,5 @@
 import { isRecord } from "../is_record.js";
+import { FONT_EXTENSIONS, type FontFile, resolveFontFile } from "./font_files.js";
 import { SHORT_WIDTH } from "../shorts/short_frame.js";
 import { SAFE_AREA_PCT_LIMIT } from "./safe_area.js";
 import type { Speaker } from "./speaker.js";
@@ -46,6 +47,8 @@ export interface ShortsStyle {
 }
 
 export interface CaptionStyle {
+  // Font files to use by family name in the font fields, besides the installed fonts.
+  fonts: FontFile[];
   caption: TextStyle;
   speakerColors: SpeakerColors;
   telop: TextStyle;
@@ -66,6 +69,7 @@ export interface CaptionStyle {
 // At caption.size 148 a full caption line (16 Japanese characters) just fits inside the 5% safe area of the 1920-wide frame,
 // so captions stay readable on a phone.
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
+  fonts: [],
   caption: { font: "Hiragino Sans", size: 148, color: "#FFFFFF", outlineColor: "#000000", outline: 5, bold: true, margin: 50, ...NO_BOX },
   speakerColors: { host: "#8FD8FF", other: "#B9F5A0" },
   telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 200, ...NO_BOX },
@@ -265,13 +269,43 @@ const readShortsStyle = (value: unknown, fallback: ShortsStyle): ShortsStyle => 
   };
 };
 
+const FONT_FILE_KEYS: readonly string[] = ["family", "file"];
+
+const readFontFile = (value: unknown, index: number, styleDir: string): FontFile => {
+  const name = `fonts[${String(index)}]`;
+  if (!isRecord(value)) {
+    throw new Error(`style: ${name} must be an object with family and file`);
+  }
+  rejectUnknownKeys(value, FONT_FILE_KEYS, name);
+  if (value["family"] === undefined || value["file"] === undefined) {
+    throw new Error(`style: ${name} needs both family and file`);
+  }
+  const file = readString(value["file"], "", `${name}.file`);
+  if (!FONT_EXTENSIONS.some((extension) => file.toLowerCase().endsWith(extension))) {
+    throw new Error(`style: ${name}.file must be a ${FONT_EXTENSIONS.join(" or ")} file, got ${JSON.stringify(file)}`);
+  }
+  return { family: readFont(value["family"], "", `${name}.family`), file: resolveFontFile(file, styleDir) };
+};
+
+// styleDir is the style file's folder: a relative font file is found next to the style file.
+export const readFontFiles = (value: unknown, styleDir: string): FontFile[] => {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("style: fonts must be a list");
+  }
+  return value.map((font: unknown, index) => readFontFile(font, index, styleDir));
+};
+
 // Every field is optional; what the file leaves out keeps the default.
-export const parseCaptionStyle = (jsonText: string): CaptionStyle => {
+export const parseCaptionStyle = (jsonText: string, styleDir = ""): CaptionStyle => {
   const json: unknown = JSON.parse(jsonText);
   if (!isRecord(json)) {
     throw new Error("style: the file must hold a JSON object");
   }
   return {
+    fonts: readFontFiles(json["fonts"], styleDir),
     caption: readTextStyle(json["caption"], DEFAULT_CAPTION_STYLE.caption, "caption"),
     speakerColors: readSpeakerColors(json["speakerColors"], DEFAULT_CAPTION_STYLE.speakerColors),
     telop: readTextStyle(json["telop"], DEFAULT_CAPTION_STYLE.telop, "telop"),

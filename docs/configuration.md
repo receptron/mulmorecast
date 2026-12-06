@@ -46,6 +46,7 @@ Sizes, outlines and margins are in pixels of a 1920x1080 frame and scale with th
 
 ```json
 {
+  "fonts": [],
   "caption": {
     "font": "Hiragino Sans",
     "size": 148,
@@ -125,6 +126,24 @@ Other keys in a text style (`caption`, `telop`, `topic`, `shorts.hook`, the thum
 
 With `"telopRenderer": "html"`, the telop text still takes `telop.font`, `size`, `color` and `outlineColor`; the banner stands in for `telop.boxColor` and `boxOpacity`. Other keys in `htmlTelop` are errors.
 
+### Font files: `fonts`
+
+Every `font` field takes an installed font by its family name. To use a font that is not installed, list its file:
+
+```json
+{
+  "fonts": [{ "family": "Dela Gothic One", "file": "fonts/DelaGothicOne-Regular.ttf" }],
+  "telop": { "font": "Dela Gothic One" }
+}
+```
+
+| Field    | Meaning                                                                                                                                                  |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `family` | the name the `font` fields use for it; write the font's own family name, since libass finds the font by the name stored in the file                      |
+| `file`   | a `.ttf` or `.otf` file, relative to the style file's folder (or an absolute path). A file that cannot be read stops the command before it does anything |
+
+Both keys are needed and other keys are errors. The listed fonts are used by the captions, the telops (outlined text and HTML banners), the topic label and shorts; the thumbnail style takes the same `fonts` list.
+
 ### Shorts
 
 `shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; the caption size is scaled so a full line fills the room between `shorts.sideMargin` as a full line fills the wide frame's safe area, and their top and bottom margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). Telops inside a clip use `telop` and `telopDuration_s`; `telopRenderer` and `htmlTelop` do not apply (they are always drawn as outlined text). A caption line holding emphasised words is broken shorter, so the larger words still fit between the side margins; telops are broken at the title's line length, as they take its size. Shorts have a title of their own and draw no topic label. What only shorts draw is under `shorts`:
@@ -163,6 +182,7 @@ Sizes are in pixels of the 1280x720 thumbnail. Full default:
 
 ```json
 {
+  "fonts": [],
   "text": {
     "font": "Hiragino Sans",
     "size": 118,
@@ -181,13 +201,14 @@ Sizes are in pixels of the 1280x720 thumbnail. Full default:
 }
 ```
 
-| Field          | Default | Meaning                                                                         |
-| -------------- | ------- | ------------------------------------------------------------------------------- |
-| `text`         | above   | the catch line's text style; same fields as `caption` above                     |
-| `maxLineChars` | `10`    | characters per line before the catch line breaks; a whole number, 1+            |
-| `bandOpacity`  | `0.45`  | darkness of the band behind the text, from 0 (none) to 1 (black)                |
-| `bandHeight`   | `300`   | height of that band                                                             |
-| `maxZoom`      | `1.3`   | how far the picture may be enlarged towards the face; `1` keeps the whole frame |
+| Field          | Default | Meaning                                                                                |
+| -------------- | ------- | -------------------------------------------------------------------------------------- |
+| `fonts`        | `[]`    | font files to use by family name in `text.font`; as in [Font files](#font-files-fonts) |
+| `text`         | above   | the catch line's text style; same fields as `caption` above                            |
+| `maxLineChars` | `10`    | characters per line before the catch line breaks; a whole number, 1+                   |
+| `bandOpacity`  | `0.45`  | darkness of the band behind the text, from 0 (none) to 1 (black)                       |
+| `bandHeight`   | `300`   | height of that band                                                                    |
+| `maxZoom`      | `1.3`   | how far the picture may be enlarged towards the face; `1` keeps the whole frame        |
 
 The rest is set on the command line:
 

@@ -140,7 +140,7 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
         ].join("\n"),
       );
       const outputPath = path.join(workDir, "odd.mp4");
-      await runCommand("ffmpeg", buildBurnArgs(inputPath, assPath, outputPath));
+      await runCommand("ffmpeg", buildBurnArgs(inputPath, { assPath }, outputPath));
       expect(await maxLuma(outputPath, 1, "bottom")).toBeGreaterThan(BLACK_LUMA_MAX);
     },
     E2E_TIMEOUT_MS,

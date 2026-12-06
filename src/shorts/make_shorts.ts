@@ -14,6 +14,7 @@ import type { FrameBox } from "../thumbnail/face_measure.js";
 import { buildFaceGrabArgs, FACE_HEIGHT, FACE_WIDTH } from "../thumbnail/thumbnail_render.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import { type ClipPlan, planClips, type ShortClip } from "./clip_plan.js";
+import { requireFontFiles, stageFonts } from "../captions/stage_fonts.js";
 import { buildShortArgs } from "./short_args.js";
 import { buildShortAss, DEFAULT_SHORT_LAYOUT, type ShortLayout } from "./short_subtitles.js";
 import { buildShortsPrompt, DEFAULT_SHORT_LIMITS, parseShortsReply, type ShortLimits } from "./shorts_prompt.js";
@@ -63,6 +64,7 @@ interface ClipRenderer {
   options: ShortsOptions;
   detectFace: FaceDetector;
   run: CommandRunner;
+  fontsDir: string | undefined;
 }
 
 const faceAt = async (renderer: ClipRenderer, time_s: number): Promise<FrameBox | undefined> => {
@@ -87,7 +89,10 @@ const renderClip = async (renderer: ClipRenderer, clip: ShortClip, outputPath: s
   const crop = verticalCrop(renderer.size, faceCentre(await facesIn(renderer, clip)));
   const assPath = path.join(renderer.workDir, "short.ass");
   await writeFile(assPath, buildShortAss(clip, renderer.captions, renderer.options.style, renderer.options.layout));
-  await renderer.run("ffmpeg", buildShortArgs({ inputPath: renderer.inputPath, clip, crop, assPath, outputPath, hasAudio: renderer.hasAudio }));
+  await renderer.run(
+    "ffmpeg",
+    buildShortArgs({ inputPath: renderer.inputPath, clip, crop, ass: { assPath, fontsDir: renderer.fontsDir }, outputPath, hasAudio: renderer.hasAudio }),
+  );
 };
 
 const readCaptions = async (paths: ShortsPaths, fallback: () => CaptionsData): Promise<{ captions: CaptionsData; worded: boolean }> => {
@@ -120,6 +125,7 @@ export const makeShorts = async (
   tools: Toolkit = builtinToolkit(),
   detectFace?: FaceDetector,
 ): Promise<ShortsResult> => {
+  await requireFontFiles(options.style.fonts);
   const transcript = await readCorrectedTranscript(paths.transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${paths.transcriptPath} has no speech to cut shorts from`);
@@ -134,7 +140,9 @@ export const makeShorts = async (
     const size = parseFrameSize(await tools.run("ffprobe", buildFrameSizeArgs(inputPath)));
     const { hasAudio } = parseProbe(await tools.run("ffprobe", buildProbeArgs(inputPath)));
     const detector = plan.clips.length === 0 ? () => Promise.resolve(undefined) : (detectFace ?? (await createFaceDetector()));
-    const shorts = await renderAll({ inputPath, workDir, size, hasAudio, captions, options, detectFace: detector, run: tools.run }, plan.clips, paths);
+    const fontsDir = await stageFonts(options.style.fonts, workDir);
+    const renderer = { inputPath, workDir, size, hasAudio, captions, options, detectFace: detector, run: tools.run, fontsDir };
+    const shorts = await renderAll(renderer, plan.clips, paths);
     await writeFile(paths.listPath, serializeShortsList(shorts, options.topics));
     return { shorts, rejected: plan.rejected, unreadable: reply.unreadable, wordedCaptions: worded };
   } finally {
