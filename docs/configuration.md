@@ -186,11 +186,12 @@ The talk starts `duration_s - fade_s` seconds into the captioned video, so that 
 
 Other keys in `shorts` are errors. The rest is set on the command line:
 
-| Option         | Default | Meaning                                                                          |
-| -------------- | ------- | -------------------------------------------------------------------------------- |
-| `--min-length` | `30`    | shortest short, in seconds                                                       |
-| `--max-length` | `90`    | longest short, in seconds                                                        |
-| `--topic`      | none    | what the shorts should be about; repeat it for several topics (none: any moment) |
+| Option         | Default | Meaning                                                                                                                                                      |
+| -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--min-length` | `30`    | shortest short, in seconds                                                                                                                                   |
+| `--max-length` | `90`    | longest short, in seconds                                                                                                                                    |
+| `--topic`      | none    | what the shorts should be about; repeat it for several topics (none: any moment)                                                                             |
+| `--regenerate` | off     | ask the text model again even when `<name>.shorts.json` holds titles and hooks fixed in review (kept in `<name>.shorts.old.json`, then `.old-2.json` and on) |
 
 ## Caption rules: `captions --caption-rules`
 

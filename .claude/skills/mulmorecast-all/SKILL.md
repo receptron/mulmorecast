@@ -26,7 +26,7 @@ Below, `talk.mp4` is their video and `out` their output folder. After each comma
    - `node lib/cli.js thumbnail out/talk.edited.mp4 out` → `talk.edited.thumbnail.jpg`, with the catch line and the moment it came from. Ask whether it should be about one part of the talk; if so add `--topic "<words>"` (once). The choice is kept in `talk.edited.thumbnail.json`; the catch line can be fixed on the review page and the next `thumbnail` uses it.
    - `node lib/cli.js podcast out/talk.edited.mp4 out` → `talk.edited.podcast.mp3`, with the title and chapter list it printed. The choice is kept in `talk.edited.podcast.json`; the titles can be fixed on the review page and the next `podcast` uses them.
    - `node lib/cli.js blog out/talk.edited.mp4 out` → `talk.edited.blog.md`; its `## チャプター` list can be pasted into the YouTube description.
-   - `node lib/cli.js shorts out/talk.edited.mp4 out` → see `mulmorecast-shorts`. Run it after `captions` so the shorts show the worded captions.
+   - `node lib/cli.js shorts out/talk.edited.mp4 out` → see `mulmorecast-shorts`. Run it after `captions` so the shorts show the worded captions. Each short's title and hook can be fixed on the review page and the next `shorts` uses them.
    - `node lib/cli.js publish out/talk.edited.mp4 out` → `talk.edited.youtube.md` (title candidates, description with chapters, tags) and, after `shorts`, `talk.edited.shorts.md` (each short's title, description and hashtags). Run it last; everything in it is meant to be pasted into YouTube's upload page.
 
 ## Explaining the result

@@ -26,4 +26,5 @@ The text model picks as many stand-alone moments as it finds (no fixed count), o
 - `no short about "<topic>"` means the model found no stand-alone stretch for that topic; suggest other words for it or a wider length range.
 - `left out "<title>" (…): <why>` lines are picks rejected for length, an over-long title or overlap. A wider range keeps more.
 - A new run removes the clips the previous list named, so rename any short they want to keep before running again.
+- To change a title or hook, fix it on the review page (see `mulmorecast-review`) and run `shorts` again with the same `--topic` and lengths: the same clips are rendered with the fixed words, without the text model. `--regenerate` picks the moments again, keeping the fixed list as `talk.edited.shorts.old.json`.
 - Suggest they watch each clip before posting; titles are at most 20 characters and hooks 16. The hook and keywords quote or paraphrase the speaker, but check that the hook says nothing the speaker did not. Their look is under `shorts` in the style file (see the mulmorecast-style skill).
