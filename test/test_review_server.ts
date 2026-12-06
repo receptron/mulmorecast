@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parseCaptionsData } from "../src/captions/captions_file.js";
+import { parsePodcastOutlineFile } from "../src/podcast/podcast_outline_file.js";
 import { parseThumbnailPlanFile } from "../src/thumbnail/thumbnail_plan_file.js";
 import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
 import { isRecord } from "../src/is_record.js";
@@ -58,7 +59,14 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
     editsPath,
     captionsPath: path.join(dir, "talk.edited.captions.json"),
     thumbnailPlanPath: path.join(dir, `talk.edited.thumbnail.json`),
-    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions.", afterCaptionFixes: "Burn captions.", afterCatchLineFix: "Run thumbnail." },
+    podcastOutlinePath: path.join(dir, `talk.edited.podcast.json`),
+    nextSteps: {
+      afterEdit: "Run video.",
+      afterCorrections: "Run captions.",
+      afterCaptionFixes: "Burn captions.",
+      afterCatchLineFix: "Run thumbnail.",
+      afterPodcastFix: "Run podcast.",
+    },
   };
 };
 
@@ -602,6 +610,79 @@ describe("review server catch line fixes", () => {
   });
 });
 
+describe("review server podcast fixes", () => {
+  const OUTLINE = {
+    title: "テスト番組",
+    chapters: [
+      { start_s: 0, title: "はじめ" },
+      { start_s: 70.3, title: "なか" },
+    ],
+    madeFrom: "abc",
+  };
+
+  const sessionWithOutline = (name: string, outline?: unknown): ReviewSession => {
+    const session = newSession(name);
+    if (outline !== undefined) {
+      writeFileSync(session.podcastOutlinePath, JSON.stringify(outline));
+    }
+    return session;
+  };
+
+  const postPodcast = async (port: number, body: unknown, headers: Record<string, string> = {}): Promise<Reply> =>
+    send(
+      port,
+      "POST",
+      "/podcast",
+      { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, "x-review-render": "0", ...headers },
+      typeof body === "string" ? body : JSON.stringify(body),
+    );
+
+  it("writes the fixed titles into the outline file, marked hand-fixed, and says how to apply them", async () => {
+    const session = sessionWithOutline("podcast", OUTLINE);
+    const port = await start(session);
+    const reply = await postPodcast(port, { madeFrom: "abc", title: " 直した 番組 ", chapters: ["序", "本題"] });
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.body.toString("utf8"))).toEqual({
+      message: `title "直した 番組" and 2 chapter titles saved to ${session.podcastOutlinePath}. Run podcast.`,
+    });
+    expect(parsePodcastOutlineFile(readFileSync(session.podcastOutlinePath, "utf8"))).toEqual({
+      title: "直した 番組",
+      chapters: [
+        { start_s: 0, title: "序" },
+        { start_s: 70.3, title: "本題" },
+      ],
+      madeFrom: "abc",
+      handFixed: true,
+    });
+  });
+
+  it.each([
+    ["a podcast made again since the page loaded", { madeFrom: "old", title: "x", chapters: ["一", "二"] }, 409, "made again since this page was loaded"],
+    ["another number of chapters", { madeFrom: "abc", title: "x", chapters: ["一"] }, 409, "1 chapters sent, the file has 2"],
+    ["a blank title", { madeFrom: "abc", title: " ", chapters: ["一", "二"] }, 400, "the title must be some words"],
+    ["a blank chapter title", { madeFrom: "abc", title: "x", chapters: ["一", ""] }, 400, "chapter 2's title must be some words"],
+    ["a body of the wrong shape", { madeFrom: "abc", title: "x" }, 400, "expected {"],
+  ])("refuses %s and leaves the file as it was", async (name, body, status, message) => {
+    const session = sessionWithOutline(`podcast-refuse-${String(name.length)}`, OUTLINE);
+    const before = readFileSync(session.podcastOutlinePath, "utf8");
+    const port = await start(session);
+    const reply = await postPodcast(port, body);
+    expect(reply.status).toBe(status);
+    expect(errorOf(reply)).toContain(message);
+    expect(readFileSync(session.podcastOutlinePath, "utf8")).toBe(before);
+  });
+
+  it("refuses a save before podcast ran, from another page, or from an older render", async () => {
+    const port = await start(sessionWithOutline("no-outline"));
+    const body = { madeFrom: "abc", title: "x", chapters: ["一", "二"] };
+    const missing = await postPodcast(port, body);
+    expect(missing.status).toBe(409);
+    expect(errorOf(missing)).toContain("run podcast first");
+    expect((await postPodcast(port, body, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await postPodcast(port, body, { "x-review-render": "1" })).status).toBe(409);
+  });
+});
+
 describe("loadReviewSession", () => {
   const prepare = (name: string, files: Record<string, string>): string => {
     const dir = path.join(workDir, name);
@@ -702,6 +783,22 @@ describe("loadReviewSession", () => {
     writeFileSync(planPath, JSON.stringify({ ...plan, madeFrom: "abc" }));
     expect((await session.loadData()).thumbnail).toEqual({ catchLine: "仕様書は要らない", madeFrom: "abc", path: planPath, maxChars: MAX_CATCH_CHARS });
     expect(session.nextSteps.afterCatchLineFix).toContain(`mulmorecast thumbnail ${path.join(dir, "talk.edited.mp4")} ${dir}`);
+  });
+
+  it("offers the podcast's titles for fixing only once its outline records what it was made from", async () => {
+    const outline = { title: "テスト番組", chapters: [{ start_s: 0, title: "はじめ" }] };
+    const outlinePath = path.join(workDir, "page-podcast", "talk.edited.podcast.json");
+    const dir = prepare("page-podcast", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.edited.podcast.json": JSON.stringify(outline),
+    });
+    const session = await loadReviewSession("talk.mp4", dir);
+    expect(session.podcastOutlinePath).toBe(outlinePath);
+    expect((await session.loadData()).podcast).toBeUndefined();
+    writeFileSync(outlinePath, JSON.stringify({ ...outline, madeFrom: "abc" }));
+    expect((await session.loadData()).podcast).toEqual({ ...outline, madeFrom: "abc", path: outlinePath });
+    expect(session.nextSteps.afterPodcastFix).toContain(`mulmorecast podcast ${path.join(dir, "talk.edited.mp4")} ${dir}`);
   });
 
   it("reads the edit map again after a render from the page, so later saves and loads use the new one", async () => {

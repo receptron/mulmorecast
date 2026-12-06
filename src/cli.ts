@@ -95,13 +95,15 @@ const runBlog = async (command: BlogCommand, tools: Toolkit): Promise<void> => {
 };
 
 const runPodcast = async (command: PodcastCommand, tools: Toolkit): Promise<void> => {
-  const { podcast, podcastPath } = await makePodcastFor(command, tools);
+  const { podcast, podcastPath, outlinePath } = await makePodcastFor(command, tools);
   const { outline, layout } = podcast;
-  console.log(`${outline.title} (${formatTimestamp(layout.duration_s)})`);
+  const titles = podcast.reused ? ", hand-fixed titles reused, no text model" : "";
+  console.log(`${outline.title} (${formatTimestamp(layout.duration_s)}${titles})`);
   layout.chapterMarks.forEach((mark) => {
     console.log(`${formatTimestamp(mark.start_s)} ${mark.title}`);
   });
   console.log(podcastPath);
+  console.log(outlinePath);
 };
 
 const runPublish = async (command: PublishCommand, tools: Toolkit): Promise<void> => {

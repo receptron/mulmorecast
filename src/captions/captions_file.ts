@@ -1,3 +1,4 @@
+import { readHandFixOrigin } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
 import type { Cue } from "./cues.js";
 import { CAPTION_RULE_NAMES, type CaptionRuleName, findCaptionRules } from "./caption_rules.js";
@@ -69,17 +70,6 @@ const readRuleName = (value: unknown): { rules?: CaptionRuleName } => {
   return { rules: rules.name };
 };
 
-const readOrigin = (record: Record<string, unknown>): Pick<CaptionsData, "madeFrom" | "handFixed"> => {
-  const { madeFrom, handFixed } = record;
-  if (madeFrom !== undefined && typeof madeFrom !== "string") {
-    throw new Error('"madeFrom" must be a string');
-  }
-  if (handFixed !== undefined && typeof handFixed !== "boolean") {
-    throw new Error('"handFixed" must be true or false');
-  }
-  return { ...(madeFrom === undefined ? {} : { madeFrom }), ...(handFixed === undefined ? {} : { handFixed }) };
-};
-
 // A file without "telops" or "topics" (written before they were kept) reads as having none.
 export const parseCaptionsData = (jsonText: string): CaptionsData => {
   const json: unknown = JSON.parse(jsonText);
@@ -89,6 +79,6 @@ export const parseCaptionsData = (jsonText: string): CaptionsData => {
     telops: readOptionalList(record["telops"], "telops"),
     topics: readOptionalList(record["topics"], "topics"),
     ...readRuleName(record["rules"]),
-    ...readOrigin(record),
+    ...readHandFixOrigin(record),
   };
 };

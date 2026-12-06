@@ -1,6 +1,7 @@
 import type { Cue } from "../captions/cues.js";
 import type { Telop } from "../captions/subtitle_files.js";
 import type { TopicLabel } from "../captions/topic_labels.js";
+import type { Chapter } from "../podcast/chapters.js";
 import type { Correction } from "../transcript/corrections.js";
 import type { TimeRange } from "../video/plan_cuts.js";
 import type { RecordingLine } from "./recording_lines.js";
@@ -19,6 +20,8 @@ export interface ReviewData {
   captions?: { cues: readonly Cue[]; telops: readonly Telop[]; topics: readonly TopicLabel[]; madeFrom: string; path: string } | undefined;
   // The thumbnail's catch line, its file, what it was chosen from and how long it may be; absent before thumbnail ran.
   thumbnail?: { catchLine: string; madeFrom: string; path: string; maxChars: number } | undefined;
+  // The podcast's title and chapters (on the edited video's clock), its file and what it was made from; absent before podcast ran.
+  podcast?: { title: string; chapters: readonly Chapter[]; madeFrom: string; path: string } | undefined;
   editsPath: string;
   // Why there is nothing to review, such as a render that failed before writing the edit map.
   problem?: string | undefined;
@@ -67,8 +70,9 @@ ul { list-style: none; margin: 0; padding: 0; }
 .wording .time { color: #8fd8ff; font-variant-numeric: tabular-nums; cursor: pointer; }
 .wording input.changed { border-color: #ffe600; }
 .wording input.removing { border-color: #e8175d; text-decoration: line-through; }
-#catch-line { flex: 1; }
-#catch-line.changed { border-color: #ffe600; }
+#catch-line, #podcast-title { flex: 1; }
+#catch-line.changed, #podcast-title.changed { border-color: #ffe600; }
+#podcast-title.removing { border-color: #e8175d; }
 #catch-count { color: #999; font-size: 13px; }
 #catch-count.over { color: #ff8080; }
 .status { color: #b9f5a0; min-height: 1.4em; }
@@ -198,10 +202,11 @@ const showPlaces = () => {
 };
 
 // Each caption line, telop and topic label as an input; a changed one is marked, a blank one is removed on save.
-const wordingRow = (item, list, index) => {
-  const input = element("input", { type: "text", value: item.text, oninput: () => {
-    input.className = input.value.trim() === "" ? "removing" : input.value === item.text ? "" : "changed";
-    showWordingSave();
+const wordingRow = (item, list, index, onChange = showWordingSave) => {
+  const text = item.text ?? item.title;
+  const input = element("input", { type: "text", value: text, oninput: () => {
+    input.className = input.value.trim() === "" ? "removing" : input.value === text ? "" : "changed";
+    onChange();
   } });
   input.dataset.list = list;
   input.dataset.index = String(index);
@@ -316,16 +321,10 @@ document.getElementById("save").onclick = async () => {
   }
 };
 
-document.getElementById("save-wording").onclick = async () => {
-  const button = document.getElementById("save-wording");
-  if (button.disabled || !canEdit()) {
-    return;
-  }
-  button.disabled = true;
-  const texts = (list) => wordingInputs(list).map((input) => input.value);
-  const body = { madeFrom: data.captions.madeFrom, cues: texts("cues"), telops: texts("telops"), topics: texts("topics") };
+// Every fix is saved the same way: the server checks it against its file, and the reload shows what was written.
+const postFix = async (url, body) => {
   try {
-    const response = await fetch("/captions", { method: "POST", headers: { "Content-Type": "application/json", "X-Review-Render": String(data.renderCount) }, body: JSON.stringify(body) });
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Review-Render": String(data.renderCount) }, body: JSON.stringify(body) });
     const result = await response.json();
     if (!response.ok) {
       status(result.error || "保存できませんでした", true);
@@ -335,9 +334,18 @@ document.getElementById("save-wording").onclick = async () => {
     location.reload();
   } catch (error) {
     status("保存できませんでした: " + error, true);
-  } finally {
-    showWordingSave();
   }
+};
+
+document.getElementById("save-wording").onclick = async () => {
+  const button = document.getElementById("save-wording");
+  if (button.disabled || !canEdit()) {
+    return;
+  }
+  button.disabled = true;
+  const texts = (list) => wordingInputs(list).map((input) => input.value);
+  await postFix("/captions", { madeFrom: data.captions.madeFrom, cues: texts("cues"), telops: texts("telops"), topics: texts("topics") });
+  showWordingSave();
 };
 
 // The thumbnail's catch line in one box; it has to fit on the picture, so the length is shown against the limit.
@@ -374,21 +382,44 @@ document.getElementById("save-catch").onclick = async () => {
     return;
   }
   button.disabled = true;
-  const body = { madeFrom: data.thumbnail.madeFrom, catchLine: catchInput.value };
-  try {
-    const response = await fetch("/thumbnail", { method: "POST", headers: { "Content-Type": "application/json", "X-Review-Render": String(data.renderCount) }, body: JSON.stringify(body) });
-    const result = await response.json();
-    if (!response.ok) {
-      status(result.error || "保存できませんでした", true);
-      return;
-    }
-    sessionStorage.setItem("review-status", result.message);
-    location.reload();
-  } catch (error) {
-    status("保存できませんでした: " + error, true);
-  } finally {
-    showCatchSave();
+  await postFix("/thumbnail", { madeFrom: data.thumbnail.madeFrom, catchLine: catchInput.value });
+  showCatchSave();
+};
+
+// The podcast's title and chapter titles: only the words change, so none may be left blank.
+const podcastTitle = document.getElementById("podcast-title");
+const chapterInputs = () => wordingInputs("chapters");
+const podcastChanged = () =>
+  data.podcast !== undefined && (podcastTitle.value !== data.podcast.title || chapterInputs().some((input) => input.className !== ""));
+const showPodcastSave = () => {
+  if (data.podcast === undefined) {
+    return;
   }
+  const blank = [podcastTitle, ...chapterInputs()].some((input) => input.value.trim() === "");
+  podcastTitle.className = podcastTitle.value.trim() === "" ? "removing" : podcastTitle.value === data.podcast.title ? "" : "changed";
+  document.getElementById("save-podcast").disabled = !podcastChanged() || blank;
+};
+const renderPodcast = () => {
+  if (data.podcast === undefined) {
+    document.getElementById("podcast-note").textContent = "podcast を一度実行すると、ここで番組の題と章の題を直せます";
+    document.getElementById("podcast-actions").style.display = "none";
+    return;
+  }
+  document.getElementById("podcast-note").textContent = data.podcast.path + " を直します。空にはできません。保存した題は、次の podcast で文章モデルに聞き直さずに使われます（文字起こしや置き換えを変えると作り直しになります）";
+  podcastTitle.value = data.podcast.title;
+  podcastTitle.oninput = showPodcastSave;
+  document.getElementById("chapter-wording").replaceChildren(...data.podcast.chapters.map((chapter, index) => wordingRow(chapter, "chapters", index, showPodcastSave)));
+  showPodcastSave();
+};
+
+document.getElementById("save-podcast").onclick = async () => {
+  const button = document.getElementById("save-podcast");
+  if (button.disabled || !canEdit()) {
+    return;
+  }
+  button.disabled = true;
+  await postFix("/podcast", { madeFrom: data.podcast.madeFrom, title: podcastTitle.value, chapters: chapterInputs().map((input) => input.value) });
+  showPodcastSave();
 };
 
 video.addEventListener("timeupdate", () => {
@@ -408,7 +439,7 @@ const RENDER_POLL_MS = 2000;
 let sawRendering = false;
 
 // What is typed while a render runs would be dropped by the reload at its end, so nothing can be typed then.
-const EDIT_CONTROLS = "#cut-start, #cut-end, #add-telop, #add-fix, #telop-text, #fix-from, #fix-to, .wording input, #catch-line";
+const EDIT_CONTROLS = "#cut-start, #cut-end, #add-telop, #add-fix, #telop-text, #fix-from, #fix-to, .wording input, #catch-line, #podcast-title";
 
 const setRenderBusy = (busy) => {
   renderBusy = busy;
@@ -472,6 +503,10 @@ const startRender = async (request, question) => {
     status("保存前の見出しの直しがあります。先に「見出しを保存」を押してください", true);
     return;
   }
+  if (podcastChanged()) {
+    status("保存前の題の直しがあります。先に「題と章を保存」を押してください", true);
+    return;
+  }
   if (!confirm(question)) {
     return;
   }
@@ -512,6 +547,7 @@ if (data.problem) {
 render();
 renderWording();
 renderCatch();
+renderPodcast();
 setRenderBusy(false);
 pollRender();
 `;
@@ -572,6 +608,13 @@ const BODY = `
     <span id="catch-count"></span>
     <button class="primary" id="save-catch" disabled>見出しを保存</button>
   </div>
+  <h1>ポッドキャストの題と章</h1>
+  <p class="legend" id="podcast-note"></p>
+  <div class="controls" id="podcast-actions">
+    <input type="text" id="podcast-title">
+    <button class="primary" id="save-podcast" disabled>題と章を保存</button>
+  </div>
+  <ul class="wording" id="chapter-wording"></ul>
 </main>
 <aside>
   <div class="legend"><span class="run cut-hand">手でカット</span><span class="run cut-auto">自動でカット</span>（取り消し線は書き出しで消える部分）</div>

@@ -183,6 +183,13 @@ describe("parseCli", () => {
     expect(plain.ok && "regenerate" in plain.command).toBe(false);
   });
 
+  it("parses podcast --regenerate", () => {
+    expect(parseCli(["podcast", "talk.edited.mp4", "--regenerate"])).toMatchObject({ ok: true, command: { kind: "podcast", regenerate: true } });
+    const plain = parseCli(["podcast", "talk.edited.mp4"]);
+    expect(plain.ok && "regenerate" in plain.command).toBe(false);
+    expect(failureMessage(["podcast", "talk.mp4", "--regenerate", "--model", "x"])).toContain("--model");
+  });
+
   it("parses captions --regenerate and rejects it with --translate", () => {
     expect(parseCli(["captions", "talk.edited.mp4", "--regenerate"])).toMatchObject({ ok: true, command: { kind: "captions", regenerate: true } });
     const plain = parseCli(["captions", "talk.edited.mp4"]);
