@@ -27,9 +27,18 @@ export const serializeShortsList = (shorts: readonly RenderedShort[], topics: re
     2,
   )}\n`;
 
-// The clip files a previous list names, as bare file names (never a path, so nothing outside its directory is named).
+const parsedOrUndefined = (jsonText: string): unknown => {
+  try {
+    return JSON.parse(jsonText);
+  } catch {
+    return undefined;
+  }
+};
+
+// The clip files a previous list names, as bare file names (never a path, so nothing outside its directory is named);
+// a list that does not read names none, so it is only replaced.
 export const listedClipFiles = (jsonText: string): string[] => {
-  const json: unknown = JSON.parse(jsonText);
+  const json = parsedOrUndefined(jsonText);
   const entries: unknown = isRecord(json) ? json["shorts"] : undefined;
   return (Array.isArray(entries) ? entries : [])
     .map((entry: unknown) => (isRecord(entry) ? entry["file"] : undefined))

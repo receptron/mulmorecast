@@ -257,6 +257,7 @@ describe("shorts files", () => {
     });
     expect(listedClipFiles(list)).toEqual(["talk.short-01.mp4"]);
     expect(listedClipFiles("[]")).toEqual([]);
+    expect(listedClipFiles("{ not json")).toEqual([]);
   });
 
   it("round-trips worded captions with speakers and rejects broken ones", () => {

@@ -267,6 +267,17 @@ describe("makeShorts with a kept list", () => {
     expect(run.prompts).toHaveLength(2);
   });
 
+  it("replaces a list that does not read unless it says it was fixed by hand", async () => {
+    const run = setUp("unreadable");
+    writeFileSync(run.paths.listPath, "{ not json");
+    const made = await run.make();
+    expect(made.shorts.map((short) => short.title)).toEqual(["一本目"]);
+    expect(run.readList().madeFrom).toBe(shortsSource(TRANSCRIPT, DEFAULT_SHORT_LIMITS, []));
+    writeFileSync(run.paths.listPath, '{"shorts": [{"file": "x.mp4"}], "handFixed": true}');
+    await expect(run.make()).rejects.toThrow("shorts[0]");
+    expect(run.prompts).toHaveLength(1);
+  });
+
   it("asks the model again after a list the model wrote, even with the same transcript", async () => {
     const run = setUp("unfixed");
     await run.make();
