@@ -190,6 +190,7 @@ describe("makeShorts with a kept list", () => {
     const prompts: string[] = [];
     const subtitles: string[] = [];
     const runDir = { current: "" };
+    const failRender = { current: false };
     const run: CommandRunner = (command, args, input) => {
       if (command === "claude") {
         prompts.push(input ?? "");
@@ -198,6 +199,10 @@ describe("makeShorts with a kept list", () => {
       if (command === "ffmpeg") {
         // The face grab writes a plain path in the run's work dir, beside the subtitles the clip render burns.
         const outputPath = args.at(-1) ?? "";
+        if (outputPath.endsWith(".mp4") && failRender.current) {
+          writeFileSync(outputPath, "part");
+          return Promise.reject(new Error("render failed"));
+        }
         if (outputPath.endsWith(".mp4")) {
           subtitles.push(readFileSync(path.join(runDir.current, "short.ass"), "utf8"));
         } else {
@@ -214,7 +219,7 @@ describe("makeShorts with a kept list", () => {
       const list = readList();
       writeFileSync(paths.listPath, serializeShortsListFile(applyShortsFix(list, { madeFrom: list.madeFrom ?? "", shorts: [{ title, hook }] })));
     };
-    return { paths, prompts, subtitles, make, readList, handFix };
+    return { paths, prompts, subtitles, make, readList, handFix, failRender };
   };
 
   it("renders the hand-fixed title and hook again without asking the model", async () => {
@@ -253,6 +258,37 @@ describe("makeShorts with a kept list", () => {
     await run.make({ limits: { ...DEFAULT_SHORT_LIMITS, maxTitleChars: DEFAULT_SHORT_LIMITS.maxTitleChars + 1 } });
     expect(run.prompts).toHaveLength(3);
     expect(run.readList().shorts.map((short) => short.title)).toEqual(["一本目"]);
+  });
+
+  it("keeps the saved keywords and topic when it renders a hand-fixed list again", async () => {
+    const run = setUp("kept-fields");
+    await run.make({ topics: ["教育"] });
+    const list = run.readList();
+    const short = {
+      ...SAVED.shorts[0],
+      file: "talk.short-01.mp4",
+      start_s: 5,
+      end_s: 39,
+      title: "一本目",
+      hook: "なぜ?",
+      keywords: ["行目", "話"],
+      topic: "教育",
+      reason: "完結",
+    };
+    writeFileSync(run.paths.listPath, serializeShortsListFile({ ...list, shorts: [short], handFixed: true }));
+    const again = await run.make({ topics: ["教育"] });
+    expect(again.reused).toBe(true);
+    expect(again.shorts.map((made) => [made.keywords, made.topic, made.reason])).toEqual([[["行目", "話"], 0, "完結"]]);
+    expect(run.readList().shorts).toEqual([short]);
+  });
+
+  it("removes the clips a failed run made, since it writes no list naming them", async () => {
+    const run = setUp("failing");
+    await run.make();
+    run.failRender.current = true;
+    await expect(run.make()).rejects.toThrow("render failed");
+    expect(existsSync(run.paths.clipPath(1))).toBe(false);
+    expect(existsSync(run.paths.listPath)).toBe(false);
   });
 
   it("removes every clip the set-aside list named when the new pick has fewer", async () => {

@@ -108,7 +108,7 @@ const readCaptions = async (paths: ShortsPaths, fallback: () => CaptionsData): P
   return worded === undefined ? { captions: fallback(), worded: false } : { captions: worded, worded: true };
 };
 
-const renderAll = async (renderer: ClipRenderer, clips: readonly ShortClip[], paths: ShortsPaths): Promise<RenderedShort[]> => {
+const renderInOrder = async (renderer: ClipRenderer, clips: readonly ShortClip[], paths: ShortsPaths): Promise<RenderedShort[]> => {
   const rendered: RenderedShort[] = [];
   for (const [index, clip] of clips.entries()) {
     const filePath = paths.clipPath(index + 1);
@@ -116,6 +116,16 @@ const renderAll = async (renderer: ClipRenderer, clips: readonly ShortClip[], pa
     rendered.push({ ...clip, filePath });
   }
   return rendered;
+};
+
+// A run that fails part-way writes no list, so the clips it did make are removed: nothing could name them later.
+const renderAll = async (renderer: ClipRenderer, clips: readonly ShortClip[], paths: ShortsPaths): Promise<RenderedShort[]> => {
+  try {
+    return await renderInOrder(renderer, clips, paths);
+  } catch (error) {
+    await Promise.all(clips.map(async (_clip, index) => rm(paths.clipPath(index + 1), { force: true })));
+    throw error;
+  }
 };
 
 // A run replaces the previous one: the clips its list named and the list go first, so a run that fails part-way
