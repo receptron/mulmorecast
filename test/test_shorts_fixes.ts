@@ -260,7 +260,7 @@ describe("makeShorts with a kept list", () => {
     const run = setUp("fewer");
     await run.make();
     const list = run.readList();
-    const second = { ...SAVED.shorts[1], file: "talk.short-02.mp4" };
+    const second = { file: "talk.short-02.mp4", start_s: 40, end_s: 49, title: "二本目", hook: "", keywords: [], reason: "短い" };
     writeFileSync(run.paths.listPath, serializeShortsListFile({ ...list, shorts: [...list.shorts, second], handFixed: true }));
     writeFileSync(run.paths.clipPath(2), "old clip");
     await run.make({ regenerate: true });
