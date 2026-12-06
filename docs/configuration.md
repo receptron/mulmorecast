@@ -156,19 +156,19 @@ An opening puts a title screen at the start of `<name>.captioned.mp4` (and of it
 }
 ```
 
-| Field          | Default         | Meaning                                                                                                                  |
-| -------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `title`        | (needed)        | the title; a line break starts a new line                                                                                |
-| `subtitle`     | `""`            | a smaller line under the title, after a short accent line; empty for none                                                |
-| `duration_s`   | `3`             | how long the title screen is on                                                                                          |
-| `fade_s`       | `0.5`           | how long it crossfades into the talk; above 0 and below `duration_s`                                                     |
-| `background`   | `#101820`       | background colour                                                                                                        |
-| `image`        | none            | a `.png` or `.jpg` covering the frame under a darkening layer, relative to the style file's folder (or an absolute path) |
-| `font`         | `Hiragino Sans` | the font of both lines; fonts listed under `fonts` can be used                                                           |
-| `titleSize`    | `120`           | title size, in pixels of a 1920x1080 frame                                                                               |
-| `subtitleSize` | `64`            | subtitle size                                                                                                            |
-| `color`        | `#FFFFFF`       | text colour                                                                                                              |
-| `accent`       | `#E8175D`       | the short line between the two                                                                                           |
+| Field          | Default         | Meaning                                                                                                                           |
+| -------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `title`        | (needed)        | the title; a line break starts a new line                                                                                         |
+| `subtitle`     | `""`            | a smaller line under the title, after a short accent line; empty for none                                                         |
+| `duration_s`   | `3`             | how long the title screen is on                                                                                                   |
+| `fade_s`       | `0.5`           | how long it crossfades into the talk; above 0 and below `duration_s`                                                              |
+| `background`   | `#101820`       | background colour                                                                                                                 |
+| `image`        | none            | a `.png`, `.jpg` or `.jpeg` covering the frame under a darkening layer, relative to the style file's folder (or an absolute path) |
+| `font`         | `Hiragino Sans` | the font of both lines; fonts listed under `fonts` can be used                                                                    |
+| `titleSize`    | `120`           | title size, in pixels of a 1920x1080 frame                                                                                        |
+| `subtitleSize` | `64`            | subtitle size                                                                                                                     |
+| `color`        | `#FFFFFF`       | text colour                                                                                                                       |
+| `accent`       | `#E8175D`       | the short line between the two                                                                                                    |
 
 The talk starts `duration_s - fade_s` seconds into the captioned video, so that video is that much longer; the captions and telops burned into it move with the picture. The edited video, the SRT, `<name>.captions.json`, the podcast, the shorts and the thumbnail keep the edited video's clock and have no opening. The title screen is drawn by the headless browser, so an opening needs it even with ASS telops. A picture that cannot be read stops the command before it does anything.
 

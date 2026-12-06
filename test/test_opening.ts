@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { hostPathStyle, quoteFilterPath } from "../src/captions/burn_args.js";
 import { DEFAULT_CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { burnIn, DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
-import { buildOpeningBurnArgs, type OpeningRender } from "../src/captions/opening_args.js";
+import { buildOpeningBurnArgs, openingPixelFormat, type OpeningRender } from "../src/captions/opening_args.js";
 import { buildOpeningPage, imageDataUrl } from "../src/captions/opening_page.js";
 import { renderPagesInBrowser, type RenderPages } from "../src/captions/render_pages.js";
 import { DEFAULT_CAPTION_STYLE, DEFAULT_OPENING, type OpeningStyle, parseCaptionStyle } from "../src/captions/style.js";
@@ -125,6 +125,23 @@ describe("buildOpeningBurnArgs", () => {
     expect(graph).toContain("[2:v]scale=");
   });
 
+  it("keeps an odd-sized frame in full chroma, as 4:2:0 needs an even width and height", () => {
+    const args = buildOpeningBurnArgs({ ...render, size: { width: 1281, height: 720 } }, "posix");
+    expect(graphOf(args)).toContain(",format=yuv444p[v]");
+    expect(graphOf(args)).toContain("format=yuv444p,settb=AVTB[o]");
+    expect(args.at(args.indexOf("-pix_fmt") + 1)).toBe("yuv444p");
+  });
+
+  it.each([
+    [1280, 720, "yuv420p"],
+    [1281, 720, "yuv444p"],
+    [1280, 721, "yuv444p"],
+    [1, 1, "yuv444p"],
+    [2, 2, "yuv420p"],
+  ])("picks %ix%i → %s", (width, height, expected) => {
+    expect(openingPixelFormat({ width, height })).toBe(expected);
+  });
+
   it("makes a silent video without a sound graph", () => {
     const args = buildOpeningBurnArgs({ ...render, hasAudio: false }, "posix");
     expect(graphOf(args)).not.toContain("[0:a:0]");
@@ -205,34 +222,92 @@ const brightness = async (videoPath: string, time_s: number): Promise<number> =>
 const loudness_db = async (videoPath: string, time_s: number): Promise<number> =>
   measureAt(`amovie=${quoteFilterPath(videoPath, hostPathStyle())},atrim=start=${String(time_s)},astats=metadata=1:reset=1`, "lavfi.astats.Overall.RMS_level");
 
-describe.skipIf(!libassReady || !browserReady)("an opening, end to end (needs ffmpeg 7+ with libass and Playwright's browser)", () => {
+// Stands in for the browser: each page becomes a flat grey picture, so the timing checks need only ffmpeg.
+const renderGreyPages: RenderPages = async (pages, size, outputDir) =>
+  Promise.all(
+    pages.map(async (_page, index) => {
+      const imagePath = path.join(outputDir, `grey-${String(index)}.png`);
+      const colour = `color=c=#808080:s=${String(size.width)}x${String(size.height)}`;
+      await runCommand("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", colour, "-frames:v", "1", imagePath]);
+      return imagePath;
+    }),
+  );
+
+// One second of black, then two of white, with a tone throughout: the switch shows where the talk's clock is.
+const makeTalk = async (name: string, size: string, pixelFormat: string): Promise<string> => {
+  const inputPath = path.join(workDir, name);
+  await runCommand("ffmpeg", [
+    ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=${size}:r=25:d=1`],
+    ...["-f", "lavfi", "-i", `color=c=white:s=${size}:r=25:d=2`, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3"],
+    ...["-filter_complex", "[0][1]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-pix_fmt", pixelFormat, "-c:a", "aac", inputPath],
+  ]);
+  return inputPath;
+};
+
+const OPENED = { ...OPENING, duration_s: 2, fade_s: 0.5, background: "#808080" };
+const LEAD_S = OPENED.duration_s - OPENED.fade_s;
+const TALK_S = 3;
+
+const burnOpening = async (inputPath: string, outputPath: string, renderPages: RenderPages): Promise<void> => {
+  const style = { ...DEFAULT_CAPTION_STYLE, opening: OPENED };
+  await burnIn({ inputPath, outputPath, cues: [], telops: [], topics: [], style, rules: DEFAULT_CAPTION_RULES }, runCommand, renderPages);
+};
+
+const expectLengthenedByLead = async (outputPath: string): Promise<void> => {
+  const durations = (await runCommand("ffprobe", ["-v", "error", "-show_entries", "stream=duration", "-of", "csv=p=0", outputPath]))
+    .trim()
+    .split("\n")
+    .map(Number);
+  durations.forEach((duration_s) => {
+    expect(Math.abs(duration_s - (LEAD_S + TALK_S))).toBeLessThan(0.05);
+  });
+};
+
+describe.skipIf(!libassReady)("an opening, end to end (needs ffmpeg 7+ with libass)", () => {
   it(
     "starts the talk's picture and sound together after the opening, and lengthens the video by the opening less the fade",
     async () => {
-      // One second of black, then white, with a tone throughout: the switch shows where the talk's clock is.
-      const inputPath = path.join(workDir, "talk.mp4");
-      await runCommand("ffmpeg", [
-        ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:r=25:d=1"],
-        ...["-f", "lavfi", "-i", "color=c=white:s=320x180:r=25:d=2", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3"],
-        ...["-filter_complex", "[0][1]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", inputPath],
-      ]);
       const outputPath = path.join(workDir, "opened.mp4");
-      const opening = { ...OPENING, duration_s: 2, fade_s: 0.5, background: "#808080" };
-      const style = { ...DEFAULT_CAPTION_STYLE, opening };
-      await burnIn({ inputPath, outputPath, cues: [], telops: [], topics: [], style, rules: DEFAULT_CAPTION_RULES }, runCommand, renderPagesInBrowser);
+      await burnOpening(await makeTalk("talk.mp4", "320x180", "yuv420p"), outputPath, renderGreyPages);
+      await expectLengthenedByLead(outputPath);
+      expect(await loudness_db(outputPath, LEAD_S - 0.3)).toBeLessThan(-60);
+      expect(await loudness_db(outputPath, LEAD_S + 0.3)).toBeGreaterThan(-30);
+      expect(await brightness(outputPath, LEAD_S + 0.9)).toBeLessThan(40);
+      expect(await brightness(outputPath, LEAD_S + 1.1)).toBeGreaterThan(200);
+    },
+    E2E_TIMEOUT_MS,
+  );
 
-      const lead_s = opening.duration_s - opening.fade_s;
-      const durations = (await runCommand("ffprobe", ["-v", "error", "-show_entries", "stream=duration", "-of", "csv=p=0", outputPath]))
-        .trim()
-        .split("\n")
-        .map(Number);
-      durations.forEach((duration_s) => {
-        expect(Math.abs(duration_s - (lead_s + 3))).toBeLessThan(0.05);
-      });
-      expect(await loudness_db(outputPath, lead_s - 0.3)).toBeLessThan(-60);
-      expect(await loudness_db(outputPath, lead_s + 0.3)).toBeGreaterThan(-30);
-      expect(await brightness(outputPath, lead_s + 0.9)).toBeLessThan(40);
-      expect(await brightness(outputPath, lead_s + 1.1)).toBeGreaterThan(200);
+  it(
+    "keeps an odd-sized video's size, which 4:2:0 cannot encode",
+    async () => {
+      const outputPath = path.join(workDir, "odd-opened.mp4");
+      await burnOpening(await makeTalk("odd.mp4", "321x181", "yuv444p"), outputPath, renderGreyPages);
+      await expectLengthenedByLead(outputPath);
+      const video = await runCommand("ffprobe", [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=p=0",
+        outputPath,
+      ]);
+      expect(video.trim()).toBe("321,181");
+    },
+    E2E_TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(!libassReady || !browserReady)("an opening drawn by the browser (needs ffmpeg 7+ with libass and Playwright's browser)", () => {
+  it(
+    "renders the title page and joins it to the talk",
+    async () => {
+      const outputPath = path.join(workDir, "browser-opened.mp4");
+      await burnOpening(await makeTalk("browser-talk.mp4", "320x180", "yuv420p"), outputPath, renderPagesInBrowser);
+      await expectLengthenedByLead(outputPath);
     },
     E2E_TIMEOUT_MS,
   );
