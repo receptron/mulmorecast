@@ -16,7 +16,7 @@ import { mergeTelops } from "./hand_telops.js";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "./style.js";
 import { buildFrameSizeArgs, parseFrameSize } from "./frame_size.js";
 import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
-import { stageFonts } from "./stage_fonts.js";
+import { requireFontFiles, stageFonts } from "./stage_fonts.js";
 import { buildAss, buildSrt, type Telop } from "./subtitle_files.js";
 import { buildBlankPage, buildTelopPage } from "./telop_html.js";
 import { buildTopicPrompt, parseTopicReply, type TopicLabel } from "./topic_labels.js";
@@ -146,6 +146,7 @@ export const makeCaptions = async (
   tools: Toolkit = builtinToolkit(),
   renderPages: RenderPages = renderPagesInBrowser,
 ): Promise<CaptionResult> => {
+  await requireFontFiles(options.style.fonts);
   const transcript = await readSpeechTranscript(transcriptPath);
   const cues = buildCues(transcript, cueOptionsFor(options.rules));
   if (cues.length === 0) {

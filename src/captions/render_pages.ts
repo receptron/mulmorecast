@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { isRecord } from "../is_record.js";
@@ -26,15 +27,27 @@ const launchBrowser = async (): Promise<Browser> => {
   }
 };
 
-// Only names of staged fonts are answered; anything else under the origin is not found. No request reaches the network.
-const serveStagedFonts = async (page: Page, outputDir: string): Promise<void> => {
+const NOT_FOUND = 404;
+const SERVED_TO_ANY_PAGE = { "Access-Control-Allow-Origin": "*" };
+
+const readStagedFont = async (outputDir: string, url: string): Promise<Buffer | undefined> => {
+  const prefix = `${FONT_ORIGIN}/${STAGED_FONTS_DIR}/`;
+  const name = url.startsWith(prefix) ? url.slice(prefix.length) : "";
+  if (!/^[\w.-]+$/u.test(name) || name.startsWith(".")) {
+    return undefined;
+  }
+  try {
+    return await readFile(path.join(outputDir, STAGED_FONTS_DIR, name));
+  } catch {
+    return undefined;
+  }
+};
+
+// Every request to the fonts origin is answered here, from the staged fonts folder only; none reaches the network.
+export const serveStagedFonts = async (page: Page, outputDir: string): Promise<void> => {
   await page.route(`${FONT_ORIGIN}/**`, async (route) => {
-    const name = path.posix.basename(new URL(route.request().url()).pathname);
-    const fontPath = path.join(outputDir, STAGED_FONTS_DIR, name);
-    const prefix = `${FONT_ORIGIN}/${STAGED_FONTS_DIR}/`;
-    await (route.request().url() === prefix + name
-      ? route.fulfill({ path: fontPath, headers: { "Access-Control-Allow-Origin": "*" } })
-      : route.fulfill({ status: 404 }));
+    const body = await readStagedFont(outputDir, route.request().url());
+    await route.fulfill(body === undefined ? { status: NOT_FOUND, headers: SERVED_TO_ANY_PAGE } : { body, headers: SERVED_TO_ANY_PAGE });
   });
 };
 

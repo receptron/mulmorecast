@@ -1,19 +1,25 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { chromium } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 import { assFilter, buildBurnArgs } from "../src/captions/burn_args.js";
 import { FONT_ORIGIN, fontFaceCss, stagedFontName } from "../src/captions/font_files.js";
-import { burnIn, DEFAULT_CAPTION_OPTIONS } from "../src/captions/make_captions.js";
-import type { RenderPages } from "../src/captions/render_pages.js";
+import { burnIn, DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
+import { type RenderPages, serveStagedFonts } from "../src/captions/render_pages.js";
 import { requireFontFiles, stageFonts } from "../src/captions/stage_fonts.js";
 import { DEFAULT_CAPTION_STYLE, parseCaptionStyle } from "../src/captions/style.js";
 import { buildTelopPage } from "../src/captions/telop_html.js";
 import { buildOverlayBurnArgs } from "../src/captions/telop_overlay.js";
+import { makeTranslatedCaptions } from "../src/captions/translate_captions.js";
+import { builtinToolkit } from "../src/providers/load_toolkit.js";
+import { DEFAULT_SHORTS_OPTIONS, makeShorts } from "../src/shorts/make_shorts.js";
+import { makeThumbnail } from "../src/thumbnail/make_thumbnail.js";
 import type { CommandRunner } from "../src/run_command.js";
-import { readStyleWithFonts } from "../src/steps/read_style.js";
+import { readStyle } from "../src/steps/read_style.js";
 import { buildThumbnailFilter } from "../src/thumbnail/thumbnail_render.js";
 import { DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle } from "../src/thumbnail/thumbnail_style.js";
+import { browserReady } from "./browser_ready.js";
 import { firstFontStaged } from "./staged_font.js";
 
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-fonts-test-"));
@@ -22,6 +28,7 @@ afterAll(() => {
 });
 
 const FONT_BYTES = "stand-in for a font file";
+const BROWSER_TIMEOUT_MS = 60_000;
 
 const fontAt = (relative: string): string => {
   const filePath = path.join(workDir, relative);
@@ -151,18 +158,110 @@ describe("staging fonts", () => {
 });
 
 describe("reading a style with fonts", () => {
-  it("finds the fonts next to the style file and fails early when one is missing", async () => {
-    fontAt("styles/fonts/Mine.ttf");
+  it("finds the fonts next to the style file", async () => {
     const stylePath = path.join(workDir, "styles", "style.json");
+    mkdirSync(path.dirname(stylePath), { recursive: true });
     writeFileSync(stylePath, styleJson([{ family: "Mine", file: "fonts/Mine.ttf" }]));
-    const style = await readStyleWithFonts(stylePath, DEFAULT_CAPTION_STYLE, parseCaptionStyle);
+    const style = await readStyle(stylePath, DEFAULT_CAPTION_STYLE, parseCaptionStyle);
     expect(style.fonts).toEqual([{ family: "Mine", file: path.join(workDir, "styles", "fonts", "Mine.ttf") }]);
-
-    const brokenPath = path.join(workDir, "styles", "broken.json");
-    writeFileSync(brokenPath, styleJson([{ family: "Gone", file: "fonts/Gone.ttf" }]));
-    await expect(readStyleWithFonts(brokenPath, DEFAULT_CAPTION_STYLE, parseCaptionStyle)).rejects.toThrow("cannot read the font file");
-    await expect(readStyleWithFonts(undefined, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle)).resolves.toBe(DEFAULT_THUMBNAIL_STYLE);
   });
+});
+
+describe("font files are checked before any model call", () => {
+  const missing = [{ family: "Gone", file: path.join(workDir, "nowhere", "Gone.ttf") }];
+  const folder = [{ family: "Folder", file: path.join(workDir, "folder.ttf") }];
+  mkdirSync(folder[0]?.file ?? "", { recursive: true });
+
+  it("refuses a folder named like a font file", async () => {
+    await expect(requireFontFiles(folder)).rejects.toThrow(`cannot read the font file ${folder[0]?.file ?? ""} (for "Folder"): not a file`);
+  });
+
+  // Every command call fails the test: the check has to come first.
+  const noCommands: CommandRunner = (command) => Promise.reject(new Error(`${command} must not run`));
+  const tools = builtinToolkit(noCommands);
+
+  it.each([
+    [
+      "captions",
+      () =>
+        makeCaptions(
+          "talk.mp4",
+          "t.json",
+          { srtPath: "a", videoPath: "b", dataPath: "c" },
+          { ...DEFAULT_CAPTION_OPTIONS, style: { ...DEFAULT_CAPTION_STYLE, fonts: missing } },
+          tools,
+        ),
+    ],
+    [
+      "translation",
+      () =>
+        makeTranslatedCaptions(
+          {
+            inputPath: "talk.mp4",
+            sourceDataPath: "s.json",
+            paths: { srtPath: "a", videoPath: "b", dataPath: "c" },
+            language: "en",
+            style: { ...DEFAULT_CAPTION_STYLE, fonts: missing },
+          },
+          tools,
+        ),
+    ],
+    [
+      "shorts",
+      () =>
+        makeShorts(
+          "talk.mp4",
+          { transcriptPath: "t.json", captionsDataPath: "c.json", listPath: "l.json", clipPath: () => "x.mp4" },
+          { ...DEFAULT_SHORTS_OPTIONS, style: { ...DEFAULT_CAPTION_STYLE, fonts: folder } },
+          tools,
+        ),
+    ],
+    ["thumbnail", () => makeThumbnail("talk.mp4", "t.json", "x.jpg", { style: { ...DEFAULT_THUMBNAIL_STYLE, fonts: missing }, topic: undefined }, tools)],
+  ])("%s", async (_name, run) => {
+    await expect(run()).rejects.toThrow("cannot read the font file");
+  });
+});
+
+describe.skipIf(!browserReady)("the fonts origin in the browser (needs Playwright's browser)", () => {
+  it(
+    "answers staged font names from the work folder and nothing else",
+    async () => {
+      const outputDir = path.join(workDir, "served");
+      mkdirSync(path.join(outputDir, "fonts"), { recursive: true });
+      writeFileSync(path.join(outputDir, "fonts", "font-0.ttf"), FONT_BYTES);
+      writeFileSync(path.join(outputDir, "secret.txt"), "outside the fonts folder");
+      const browser = await chromium.launch();
+      try {
+        const page = await browser.newPage();
+        const network: string[] = [];
+        page.on("requestfinished", (request) => network.push(request.url()));
+        await serveStagedFonts(page, outputDir);
+        const fetched = await page.evaluate(async (origin) => {
+          const answer = async (url: string) => {
+            const response = await fetch(url);
+            return { status: response.status, body: response.ok ? await response.text() : "" };
+          };
+          return Promise.all(
+            ["/fonts/font-0.ttf", "/fonts/font-1.ttf", "/fonts/../secret.txt", "/fonts/%2E%2E%2Fsecret.txt", "/secret.txt", "/fonts/"].map((suffix) =>
+              answer(origin + suffix),
+            ),
+          );
+        }, FONT_ORIGIN);
+        expect(fetched).toEqual([
+          { status: 200, body: FONT_BYTES },
+          { status: 404, body: "" },
+          { status: 404, body: "" },
+          { status: 404, body: "" },
+          { status: 404, body: "" },
+          { status: 404, body: "" },
+        ]);
+        expect(network.every((url) => url.startsWith(FONT_ORIGIN))).toBe(true);
+      } finally {
+        await browser.close();
+      }
+    },
+    BROWSER_TIMEOUT_MS,
+  );
 });
 
 describe("burning captions with the style's fonts", () => {

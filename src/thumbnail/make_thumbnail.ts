@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { stageFonts } from "../captions/stage_fonts.js";
+import { requireFontFiles, stageFonts } from "../captions/stage_fonts.js";
 import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
@@ -104,6 +104,7 @@ export const makeThumbnail = async (
   detectFace?: FaceDetector,
 ): Promise<ThumbnailResult> => {
   const { run } = tools;
+  await requireFontFiles(options.style.fonts);
   const duration_s = (await probeVideo(run, inputPath)).videoDuration_s;
   const transcript = await readCorrectedTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {

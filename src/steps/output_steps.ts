@@ -8,7 +8,7 @@ import { DEFAULT_SHORTS_OPTIONS, makeShorts, type ShortsResult } from "../shorts
 import type { ShortLimits } from "../shorts/shorts_prompt.js";
 import { makeThumbnail, type ThumbnailResult } from "../thumbnail/make_thumbnail.js";
 import { DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle, type ThumbnailStyle } from "../thumbnail/thumbnail_style.js";
-import { readStyleWithFonts } from "./read_style.js";
+import { readStyle } from "./read_style.js";
 import type { InputAndOutputDir } from "./transcribe_step.js";
 
 // A blog post written from the edited video's transcript.
@@ -33,7 +33,7 @@ export interface ThumbnailStepRequest extends InputAndOutputDir {
 // A frame of the speaker with a catch line.
 export const makeThumbnailFor = async (request: ThumbnailStepRequest, tools: Toolkit): Promise<{ thumbnail: ThumbnailResult; thumbnailPath: string }> => {
   const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
-  const style: ThumbnailStyle = await readStyleWithFonts(request.stylePath, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle);
+  const style: ThumbnailStyle = await readStyle(request.stylePath, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle);
   const thumbnail = await makeThumbnail(request.inputPath, outputPaths.transcript, outputPaths.thumbnail, { style, topic: request.topic }, tools);
   return { thumbnail, thumbnailPath: outputPaths.thumbnail };
 };
@@ -50,7 +50,7 @@ export const makeShortsFor = async (
   tools: Toolkit,
 ): Promise<{ shorts: ShortsResult; listPath: string; captionsDataPath: string }> => {
   const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
-  const style: CaptionStyle = await readStyleWithFonts(request.stylePath, DEFAULT_SHORTS_OPTIONS.style, parseCaptionStyle);
+  const style: CaptionStyle = await readStyle(request.stylePath, DEFAULT_SHORTS_OPTIONS.style, parseCaptionStyle);
   const paths = {
     transcriptPath: outputPaths.transcript,
     captionsDataPath: outputPaths.captionsData,

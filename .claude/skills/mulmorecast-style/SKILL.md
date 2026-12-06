@@ -8,7 +8,7 @@ description: Change the look of mulmorecast's captions, telops, shorts and thumb
 ## Ask first
 
 - What they want to change, and for which output: captions / telops (`captions --style`, also used by `shorts --style` and `captions --translate`) or the thumbnail (`thumbnail --style`).
-- Fonts must be installed on this machine. On macOS `fc-list : family | sort -u` or Font Book shows the names.
+- A font is either installed on this machine (on macOS `fc-list : family | sort -u` or Font Book shows the names) or listed as a `.ttf`/`.otf` file under `fonts` in the style, with the family name stored in the file (see below).
 
 ## Writing the file
 
