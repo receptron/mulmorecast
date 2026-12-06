@@ -45,7 +45,7 @@ const extractJson = (reply: string): unknown => {
 
 const readTitle = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
 
-const toChapter = (entry: unknown): Chapter | undefined => {
+export const toChapter = (entry: unknown): Chapter | undefined => {
   if (!isRecord(entry) || typeof entry["start"] !== "string") {
     return undefined;
   }

@@ -4,14 +4,15 @@
 
 収録したトークやインタビューの動画を一本渡すと、次のものを作ります。
 
-| 出力           | できるもの                                                                 |
-| -------------- | -------------------------------------------------------------------------- |
-| 動画           | 無音、聞き取れないほど小さい部分、言いよどみ、手で指定した部分を切った動画 |
-| 字幕           | SRT の字幕ファイルと、字幕、テロップ、話題ラベルを焼き込んだ動画           |
-| ポッドキャスト | 音声だけの番組。チャプター、ジングル、音量の調整つき                       |
-| サムネイル     | 話し手がよく写ったコマにキャッチコピーを載せた画像                         |
-| ショート動画   | 単独で成り立つ場面を切り出した縦長の短い動画。字幕と見出しつき             |
-| ブログ         | 文字起こしから書いた記事。YouTube のチャプター一覧つき                     |
+| 出力           | できるもの                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| 動画           | 無音、聞き取れないほど小さい部分、言いよどみ、手で指定した部分を切った動画                 |
+| 字幕           | SRT の字幕ファイルと、字幕、テロップ、話題ラベルを焼き込んだ動画                           |
+| ポッドキャスト | 音声だけの番組。チャプター、ジングル、音量の調整つき                                       |
+| サムネイル     | 話し手がよく写ったコマにキャッチコピーを載せた画像                                         |
+| ショート動画   | 単独で成り立つ場面を切り出した縦長の短い動画。字幕と見出しつき                             |
+| ブログ         | 文字起こしから書いた記事。YouTube のチャプター一覧つき                                     |
+| 公開用の文章   | YouTube のタイトル案、チャプターつきの概要欄、タグと、ショートごとのタイトルとハッシュタグ |
 
 文字起こし（手元の Whisper）、カット、顔の検出、書き出しはすべてこのマシンの上で動きます。文章を作るモデル（既定は Claude Code）に送るのは文字起こしだけで、映像のコマは外に出ません。
 
@@ -31,7 +32,7 @@
 
 - Node.js 24 以上
 - ffmpeg / ffprobe **7.0 以上**が `PATH` にあること。libass 入りでビルドされたもの（`captions`、`thumbnail`、`shorts` が `ass` フィルタを使います）
-- `blog`、`podcast`、`captions`、`thumbnail`、`shorts` を既定の文章モデルで使うとき: Claude Code（`claude` が `PATH` にあり、ログイン済み）
+- `blog`、`podcast`、`publish`、`captions`、`thumbnail`、`shorts` を既定の文章モデルで使うとき: Claude Code（`claude` が `PATH` にあり、ログイン済み）
 - `transcribe` と `check --fill` を既定の文字起こしで使うとき: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) の `whisper-cli` が `PATH` にあること（Mac では `brew install whisper-cpp`、Windows では公開されている `whisper-cli.exe`）と、そのモデル。標準のモデルは `~/mulmoclaude/models/ggml-large-v3-turbo.bin`（約 1.6 GB。MulmoClaude と MulmoTerminal の音声入力と同じ置き場所）です。モデルが無いときは、取得するコマンドを示して止まります。openai-whisper を使う場合は[設定](docs/configuration.md#providers-and-plugins-mulmorecastconfigjson)を見てください
 - `captions` で `"telopRenderer": "html"` を使うとき: Playwright の画面なし Chromium（`npx playwright-core install chromium-headless-shell`）
 - リポジトリを複製せず npm から入れたとき: 顔の検出（`thumbnail`、`shorts`）、HTML テロップ、ブログの点検に使うパッケージは任意の依存なので、mulmorecast と一緒には入りません。入れた場所に足してください: `npm install @vladmandic/human @tensorflow/tfjs-core @tensorflow/tfjs-backend-wasm @tensorflow/tfjs-converter`、HTML テロップには `npm install playwright-core`、`blog` には `npm install chaffjs`。足りないまま使うと、コマンドはこの入れ方を示して止まります
@@ -49,6 +50,7 @@ node lib/cli.js thumbnail output/talk.edited.mp4    # output/talk.edited.thumbna
 node lib/cli.js shorts output/talk.edited.mp4       # output/talk.edited.short-01.mp4 など と talk.edited.shorts.json
 node lib/cli.js podcast output/talk.edited.mp4      # output/talk.edited.podcast.mp3
 node lib/cli.js blog output/talk.edited.mp4         # output/talk.edited.blog.md
+node lib/cli.js publish output/talk.edited.mp4      # output/talk.edited.youtube.md（shorts の後なら talk.edited.shorts.md も）
 ```
 
 `transcribe` と `video` は元の収録に対して実行し、ほかのコマンドには**編集後の**動画を渡してください。そうすると時刻が編集後の動画と合います。
@@ -153,9 +155,22 @@ node lib/cli.js blog <edited-video> [output-dir]
 
 `<name>.blog.md` を書きます。YouTube がチャプターとして読める `## チャプター` の一覧つきの記事で、[chaff](https://www.npmjs.com/package/chaffjs) が点検し、指摘があれば一度だけ書き直します。
 
+### publish
+
+```bash
+node lib/cli.js publish <edited-video> [output-dir]
+```
+
+動画を公開するときに貼り付ける文章を、文字起こしから書きます（文字起こしにないことは書きません）。
+
+- `<name>.youtube.md`: タイトル案、概要欄（要約、YouTube がチャプターとして読める `m:ss 見出し` の形のチャプター一覧、リンクを入れる場所）、タグ。チャプターはポッドキャストと同じ決め方で選び、YouTube が必要とする 3 つに満たないときは一覧を載せません。
+- `<name>.shorts.md`: `<name>.shorts.json` にショートが載っているとき（先に `shorts` を実行）、ショートごとのタイトル、短い説明、ハッシュタグ。
+
+YouTube の上限（タイトル、概要欄、タグの文字数、`<` と `>` を使わないこと）とショートのタイトルの長さはコードで確かめます。超えた答えは一度だけ聞き直し、それでも超えていれば、超えたところを示して止まります。
+
 ## ライブラリとして使う
 
-`import { … } from "mulmorecast"` で、各コマンドを関数として呼べます。結果は表示せずに値で返し、入力の横に置くファイルの名前はコマンドと同じです: `transcribeVideo`、`checkVideoTranscript`、`makeEditedVideo`、`makeCaptionsFor`、`translateCaptionsFor`、`makeThumbnailFor`、`makeShortsFor`、`makePodcastFor`、`writeBlogFor`。どれも `{ inputPath, outputDir, … }` を受け取り、`makeEditedVideo` 以外は道具一式も受け取ります（`loadToolkit()` はコマンドと同じく `mulmorecast.config.json` を読みます）。
+`import { … } from "mulmorecast"` で、各コマンドを関数として呼べます。結果は表示せずに値で返し、入力の横に置くファイルの名前はコマンドと同じです: `transcribeVideo`、`checkVideoTranscript`、`makeEditedVideo`、`makeCaptionsFor`、`translateCaptionsFor`、`makeThumbnailFor`、`makeShortsFor`、`makePodcastFor`、`writeBlogFor`、`writePublishTextFor`。どれも `{ inputPath, outputDir, … }` を受け取り、`makeEditedVideo` 以外は道具一式も受け取ります（`loadToolkit()` はコマンドと同じく `mulmorecast.config.json` を読みます）。
 
 `planEdit(inputPath, cutOptions?, transcript?, handCuts?)` は、書き出さずに編集を決めます。残すフレームの範囲と、切る静かな部分・言いよどみを返すので、ホストは計画を見せてから、後で `renderPlan(inputPath, outputPath, plan)` で書き出せます。編集ファイルとレビューの書き起こしの行も出しています（`parseHandEdits`、`appendToEditsJson`、`removeFromEditsJson`、`buildRecordingLines`）。
 

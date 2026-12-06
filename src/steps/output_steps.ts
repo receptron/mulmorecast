@@ -3,6 +3,7 @@ import { type CaptionStyle, parseCaptionStyle } from "../captions/style.js";
 import { buildOutputPaths, buildShortClipPath } from "../outputs.js";
 import { DEFAULT_PODCAST_OPTIONS, makePodcast, type PodcastResult } from "../podcast/make_podcast.js";
 import type { Toolkit } from "../providers/types.js";
+import { type PublishTextResult, writePublishText } from "../publish/write_publish_text.js";
 import { DEFAULT_SHORTS_OPTIONS, makeShorts, type ShortsResult } from "../shorts/make_shorts.js";
 import type { ShortLimits } from "../shorts/shorts_prompt.js";
 import { makeThumbnail, type ThumbnailResult } from "../thumbnail/make_thumbnail.js";
@@ -60,4 +61,20 @@ export const makeShortsFor = async (
   const topics = request.topics ?? DEFAULT_SHORTS_OPTIONS.topics;
   const shorts = await makeShorts(request.inputPath, paths, { ...DEFAULT_SHORTS_OPTIONS, style, limits, topics }, tools);
   return { shorts, listPath: outputPaths.shorts, captionsDataPath: outputPaths.captionsData };
+};
+
+// Text to paste when publishing: <name>.youtube.md, and <name>.shorts.md when <name>.shorts.json lists shorts.
+export const writePublishTextFor = async (
+  request: InputAndOutputDir,
+  tools: Toolkit,
+): Promise<{ publish: PublishTextResult; youtubePath: string; shortsTextPath: string; shortsListPath: string }> => {
+  const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
+  const paths = {
+    transcriptPath: outputPaths.transcript,
+    shortsListPath: outputPaths.shorts,
+    youtubePath: outputPaths.youtube,
+    shortsTextPath: outputPaths.shortsText,
+  };
+  const publish = await writePublishText(paths, tools);
+  return { publish, youtubePath: paths.youtubePath, shortsTextPath: paths.shortsTextPath, shortsListPath: paths.shortsListPath };
 };

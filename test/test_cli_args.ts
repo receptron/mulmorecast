@@ -8,7 +8,7 @@ const failureMessage = (argv: readonly string[]): string => {
   return parsed.ok ? "" : parsed.message;
 };
 
-const POSITIONAL_ONLY_KINDS: readonly ("blog" | "podcast")[] = ["blog", "podcast"];
+const POSITIONAL_ONLY_KINDS: readonly ("blog" | "podcast" | "publish")[] = ["blog", "podcast", "publish"];
 
 describe("parseCli", () => {
   it("parses the video command with defaults", () => {

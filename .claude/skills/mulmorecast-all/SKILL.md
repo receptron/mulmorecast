@@ -27,6 +27,7 @@ Below, `talk.mp4` is their video and `out` their output folder. After each comma
    - `node lib/cli.js podcast out/talk.edited.mp4 out` → `talk.edited.podcast.mp3`, with the title and chapter list it printed.
    - `node lib/cli.js blog out/talk.edited.mp4 out` → `talk.edited.blog.md`; its `## チャプター` list can be pasted into the YouTube description.
    - `node lib/cli.js shorts out/talk.edited.mp4 out` → see `mulmorecast-shorts`. Run it after `captions` so the shorts show the worded captions.
+   - `node lib/cli.js publish out/talk.edited.mp4 out` → `talk.edited.youtube.md` (title candidates, description with chapters, tags) and, after `shorts`, `talk.edited.shorts.md` (each short's title, description and hashtags). Run it last; everything in it is meant to be pasted into YouTube's upload page.
 
 ## Explaining the result
 

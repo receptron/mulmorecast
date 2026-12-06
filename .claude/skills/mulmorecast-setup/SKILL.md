@@ -12,13 +12,13 @@ Run each check on its own and report it before moving on. Do not install anythin
 - Which outputs do they want? Only some prerequisites are needed for each (see the table).
 - On which OS? (Install commands differ.)
 
-| Needed for                                           | Prerequisite                                |
-| ---------------------------------------------------- | ------------------------------------------- |
-| everything                                           | Node.js 24+, yarn, ffmpeg / ffprobe 7.0+    |
-| `captions`, `thumbnail`, `shorts`                    | ffmpeg built with libass (the `ass` filter) |
-| `transcribe`, `check --fill`                         | `whisper` (openai-whisper)                  |
-| `captions`, `thumbnail`, `shorts`, `podcast`, `blog` | Claude Code (`claude`, logged in)           |
-| `captions` with `"telopRenderer": "html"`            | Playwright's headless Chromium              |
+| Needed for                                                      | Prerequisite                                |
+| --------------------------------------------------------------- | ------------------------------------------- |
+| everything                                                      | Node.js 24+, yarn, ffmpeg / ffprobe 7.0+    |
+| `captions`, `thumbnail`, `shorts`                               | ffmpeg built with libass (the `ass` filter) |
+| `transcribe`, `check --fill`                                    | `whisper` (openai-whisper)                  |
+| `captions`, `thumbnail`, `shorts`, `podcast`, `blog`, `publish` | Claude Code (`claude`, logged in)           |
+| `captions` with `"telopRenderer": "html"`                       | Playwright's headless Chromium              |
 
 ## Checks
 

@@ -13,6 +13,8 @@ export const OUTPUT_KINDS = [
   "editMap",
   "captionsData",
   "shorts",
+  "youtube",
+  "shortsText",
 ] as const;
 
 export type OutputKind = (typeof OUTPUT_KINDS)[number];
@@ -32,6 +34,8 @@ const OUTPUT_SUFFIXES: OutputPaths = {
   editMap: ".map.json",
   captionsData: ".captions.json",
   shorts: ".shorts.json",
+  youtube: ".youtube.md",
+  shortsText: ".shorts.md",
 };
 
 export const buildOutputPaths = (inputVideoPath: string, outputDir: string): OutputPaths => {
@@ -53,6 +57,8 @@ export const buildOutputPaths = (inputVideoPath: string, outputDir: string): Out
     editMap: outputPathFor(OUTPUT_SUFFIXES.editMap),
     captionsData: outputPathFor(OUTPUT_SUFFIXES.captionsData),
     shorts: outputPathFor(OUTPUT_SUFFIXES.shorts),
+    youtube: outputPathFor(OUTPUT_SUFFIXES.youtube),
+    shortsText: outputPathFor(OUTPUT_SUFFIXES.shortsText),
   };
 };
 

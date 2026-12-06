@@ -40,6 +40,8 @@ const USAGE = [
   `    --max-length      longest short in seconds (default ${String(DEFAULT_SHORT_LIMITS.maxLength_s)})`,
   '    --topic           what the shorts should be about, e.g. --topic "Bill Gates"; give it again for more topics',
   "               each short opens with a hook line, emphasises its keywords in the captions, and pops in its telops",
+  "  publish      write <name>.youtube.md (title candidates, description with chapters, tags) and, when <name>.shorts.json",
+  "               lists shorts, <name>.shorts.md (a title, description and hashtags for each) with the text model",
   "  review       open a local page (127.0.0.1 only) to watch <name>.edited.mp4 with its transcript, mark cuts and telops,",
   "               and add them to <name>.edits.json; give it the same input as video, and run video then captions to apply",
   `    --port            port to listen on (default ${String(DEFAULT_REVIEW_PORT)})`,
@@ -81,6 +83,10 @@ export interface PodcastCommand extends InputAndOutput {
   kind: "podcast";
 }
 
+export interface PublishCommand extends InputAndOutput {
+  kind: "publish";
+}
+
 interface StyledCommand extends InputAndOutput {
   stylePath?: string;
 }
@@ -109,7 +115,16 @@ export interface ReviewCommand extends InputAndOutput {
 }
 
 export type Command =
-  VideoCommand | ReviewCommand | TranscribeCommand | CheckCommand | BlogCommand | PodcastCommand | CaptionsCommand | ThumbnailCommand | ShortsCommand;
+  | VideoCommand
+  | ReviewCommand
+  | TranscribeCommand
+  | CheckCommand
+  | BlogCommand
+  | PodcastCommand
+  | PublishCommand
+  | CaptionsCommand
+  | ThumbnailCommand
+  | ShortsCommand;
 
 export type ParsedCli = { ok: true; command: Command; configPath: string | undefined } | { ok: false; message: string };
 
@@ -211,7 +226,7 @@ const parseCheckCommand = (argv: readonly string[]): ParsedCommand => {
   return { command: { kind: "check", ...readInputAndOutput(positionals), fill, transcriberOptions: readTranscriberFlags(values) }, configPath };
 };
 
-const parsePlainCommand = (kind: "blog" | "podcast", argv: readonly string[]): ParsedCommand => {
+const parsePlainCommand = (kind: "blog" | "podcast" | "publish", argv: readonly string[]): ParsedCommand => {
   const { positionals, configPath } = parseWithConfig(parseArgs(argsFor(argv, CONFIG_OPTION)));
   return { command: { kind, ...readInputAndOutput(positionals) }, configPath };
 };
@@ -309,7 +324,7 @@ const parseShortsCommand = (argv: readonly string[]): ParsedCommand => {
   return { command: { kind: "shorts", ...readInputAndOutput(positionals), limits, topics, ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
 };
 
-const COMMAND_KINDS: readonly Command["kind"][] = ["video", "review", "transcribe", "check", "blog", "podcast", "captions", "thumbnail", "shorts"];
+const COMMAND_KINDS: readonly Command["kind"][] = ["video", "review", "transcribe", "check", "blog", "podcast", "publish", "captions", "thumbnail", "shorts"];
 
 const isCommandKind = (text: string | undefined): text is Command["kind"] => COMMAND_KINDS.some((kind) => kind === text);
 
@@ -325,6 +340,7 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): ParsedCom
       return parseCheckCommand(argv);
     case "blog":
     case "podcast":
+    case "publish":
       return parsePlainCommand(kind, argv);
     case "captions":
       return parseCaptionsCommand(argv);
@@ -388,6 +404,7 @@ export const toolkitChoiceFor = (command: ProviderCommand, configPath: string | 
       return { configPath, transcriberOptions: command.transcriberOptions };
     case "blog":
     case "podcast":
+    case "publish":
     case "captions":
     case "thumbnail":
     case "shorts":
