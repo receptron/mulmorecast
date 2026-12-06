@@ -132,7 +132,8 @@ const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<vo
     return runTranslation(command, command.translate, tools);
   }
   const { captions, paths } = await makeCaptionsFor(command, tools);
-  console.log(`${String(captions.cues.length)} captions (${String(captions.unchanged)} kept as transcribed), ${String(captions.telops.length)} telops`);
+  const wording = captions.reused ? "hand-fixed words reused, no text model" : `${String(captions.unchanged)} kept as transcribed`;
+  console.log(`${String(captions.cues.length)} captions (${wording}), ${String(captions.telops.length)} telops`);
   captions.topics.forEach((topic) => {
     console.log(`topic ${formatTimestamp(topic.start_s)} ${topic.text}`);
   });

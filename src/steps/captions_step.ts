@@ -14,6 +14,7 @@ import type { InputAndOutputDir } from "./transcribe_step.js";
 export interface CaptionsStepRequest extends InputAndOutputDir {
   stylePath?: string;
   rules?: CaptionRuleName;
+  regenerate?: boolean;
 }
 
 export interface CaptionFilePaths {
@@ -29,7 +30,13 @@ export const makeCaptionsFor = async (request: CaptionsStepRequest, tools: Toolk
   const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo, dataPath: outputPaths.captionsData };
   const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
   const rules = findCaptionRules(request.rules) ?? DEFAULT_CAPTION_RULES;
-  const captions = await makeCaptions(request.inputPath, outputPaths.transcript, paths, { ...DEFAULT_CAPTION_OPTIONS, style, handTelops, rules }, tools);
+  const captions = await makeCaptions(
+    request.inputPath,
+    outputPaths.transcript,
+    paths,
+    { ...DEFAULT_CAPTION_OPTIONS, style, handTelops, rules, regenerate: request.regenerate === true },
+    tools,
+  );
   return { captions, paths };
 };
 

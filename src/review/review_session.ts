@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import path from "node:path";
+import { parseCaptionsData } from "../captions/captions_file.js";
 import { parseTelopsFile } from "../captions/hand_telops.js";
 import { buildOutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
@@ -32,6 +33,18 @@ const readMap = async (mapPath: string, runVideoFirst: string): Promise<EditMap>
   return map;
 };
 
+// A file from before captions recorded what it was made from cannot be checked against a save, so it is not offered.
+const captionsForPage = async (captionsPath: string): Promise<ReviewData["captions"]> => {
+  const captions = await readIfPresent(captionsPath, parseCaptionsData, "read");
+  return captions?.madeFrom === undefined ? undefined : { cues: captions.cues, telops: captions.telops, madeFrom: captions.madeFrom, path: captionsPath };
+};
+
+const nextStepsFor = (inputPath: string, outputDir: string, editedVideoPath: string): ReviewSession["nextSteps"] => ({
+  afterEdit: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${editedVideoPath} ${outputDir}`,
+  afterCorrections: `To apply: mulmorecast captions ${editedVideoPath} ${outputDir}, then any other output again (no video run needed)`,
+  afterCaptionFixes: `To apply: press 字幕だけ書き出す, or run mulmorecast captions ${editedVideoPath} ${outputDir} (the text model is not asked again)`,
+});
+
 // The session for one input: its edited video, the map back to the recording, and the files the page shows. With a
 // step runner the page can also render the final version, after which the map is read again.
 export const loadReviewSession = async (inputPath: string, outputDir: string, runStep?: StepRunner, configPath?: string): Promise<ReviewSession> => {
@@ -48,9 +61,20 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     const handCuts = edits?.cuts ?? [];
     const corrections = edits?.corrections ?? [];
     const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
+    const captions = await captionsForPage(editedPaths.captionsData);
     const problem = map === undefined ? `no ${editedPaths.editMap}: the last render failed before writing it; render again` : undefined;
     const lines = transcript === undefined || map === undefined ? [] : buildRecordingLines(applyCorrections(transcript, corrections), map, handCuts);
-    return { title: path.basename(outputPaths.video), lines, handCuts, corrections, telops, editsPath: outputPaths.edits, problem, renderCount: shownRender };
+    return {
+      title: path.basename(outputPaths.video),
+      lines,
+      handCuts,
+      corrections,
+      telops,
+      captions,
+      editsPath: outputPaths.edits,
+      problem,
+      renderCount: shownRender,
+    };
   };
   const steps = renderSteps(inputPath, outputDir, outputPaths.video, configPath);
   // A failed video step removes the map before writing a new one; keeping the old one would place saves wrongly.
@@ -70,10 +94,8 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     render: runStep === undefined ? undefined : createRenderJob(steps, runStep, rereadMap),
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,
-    nextSteps: {
-      afterEdit: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${outputPaths.video} ${outputDir}`,
-      afterCorrections: `To apply: mulmorecast captions ${outputPaths.video} ${outputDir}, then any other output again (no video run needed)`,
-    },
+    captionsPath: editedPaths.captionsData,
+    nextSteps: nextStepsFor(inputPath, outputDir, outputPaths.video),
   };
 };
 

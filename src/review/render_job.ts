@@ -5,8 +5,8 @@ export type StepRunner = (args: readonly string[], onOutput: (text: string) => v
 
 export interface RenderJob {
   status: () => RenderStatus;
-  // False when a render is already running.
-  start: () => boolean;
+  // False when a render is already running. With a step's name, only that step runs.
+  start: (only?: string) => boolean;
 }
 
 type Update = (change: (status: RenderStatus) => RenderStatus) => void;
@@ -50,20 +50,20 @@ export const createRenderJob = (steps: readonly RenderStep[], run: StepRunner, a
   const update: Update = (change) => {
     current = change(current);
   };
-  const work = async (): Promise<void> => {
-    const stepOutcome = await outcomeOf(async () => runSteps(steps, run, update));
+  const work = async (chosen: readonly RenderStep[]): Promise<void> => {
+    const stepOutcome = await outcomeOf(async () => runSteps(chosen, run, update));
     const readOutcome = await outcomeOf(afterAll);
     const failure = stepOutcome.failed ? stepOutcome : readOutcome;
     update((status) => (failure.failed ? fail(status, failure.error) : finish(status)));
   };
   return {
     status: () => current,
-    start: () => {
+    start: (only) => {
       if (current.state === "running") {
         return false;
       }
       update((status) => ({ ...status, state: "running" }));
-      void work();
+      void work(only === undefined ? steps : steps.filter((step) => step.name === only));
       return true;
     },
   };

@@ -177,6 +177,14 @@ describe("parseCli", () => {
     expect(failureMessage(["thumbnail", "talk.mp4", "--topic", " "])).toContain("--topic needs some words");
   });
 
+  it("parses captions --regenerate and rejects it with --translate", () => {
+    expect(parseCli(["captions", "talk.edited.mp4", "--regenerate"])).toMatchObject({ ok: true, command: { kind: "captions", regenerate: true } });
+    const plain = parseCli(["captions", "talk.edited.mp4"]);
+    expect(plain.ok).toBe(true);
+    expect(plain.ok && "regenerate" in plain.command).toBe(false);
+    expect(failureMessage(["captions", "talk.mp4", "--regenerate", "--translate", "en"])).toContain("--regenerate is for making captions");
+  });
+
   it("parses captions --caption-rules and rejects an unknown preset or one given with --translate", () => {
     expect(parseCli(["captions", "talk.edited.mp4", "--caption-rules", "film"])).toMatchObject({ ok: true, command: { kind: "captions", rules: "film" } });
     expect(parseCli(["captions", "talk.edited.mp4"])).not.toHaveProperty("command.rules");
