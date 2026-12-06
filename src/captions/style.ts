@@ -26,8 +26,15 @@ export type SpeakerColors = Record<Exclude<Speaker, "guest">, string>;
 const TELOP_RENDERERS = ["ass", "html"] as const;
 type TelopRenderer = (typeof TELOP_RENDERERS)[number];
 
+export const TELOP_TEMPLATES = ["banner", "bar", "card"] as const;
+export type TelopTemplate = (typeof TELOP_TEMPLATES)[number];
+
 // The banner behind an HTML telop; its text takes telop.font, size, color and outlineColor.
 interface HtmlTelopStyle {
+  // banner: a slanted band that slides in; bar: a flat band with a stripe on its left that wipes in; card: a rounded card that pops in.
+  template: TelopTemplate;
+  // How long the telop takes to come in; 0 shows it at once.
+  entrance_s: number;
   band: string;
   bandShade: string;
   border: string;
@@ -75,7 +82,7 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   telop: { font: "Hiragino Sans", size: 92, color: "#FFE600", outlineColor: "#1A1A1A", outline: 7, bold: true, margin: 200, ...NO_BOX },
   telopDuration_s: 4,
   telopRenderer: "ass",
-  htmlTelop: { band: "#E8175D", bandShade: "#7A002C", border: "#FFFFFF", label: "" },
+  htmlTelop: { template: "banner", entrance_s: 0.3, band: "#E8175D", bandShade: "#7A002C", border: "#FFFFFF", label: "" },
   shorts: {
     hook: { font: "Hiragino Sans", size: 120, color: "#FFFFFF", outlineColor: "#E8175D", outline: 10, bold: true, margin: 560, ...NO_BOX },
     hookDuration_s: 2.5,
@@ -222,7 +229,18 @@ const readRenderer = (value: unknown, fallback: TelopRenderer): TelopRenderer =>
   return renderer;
 };
 
-const HTML_TELOP_KEYS: readonly string[] = ["band", "bandShade", "border", "label"];
+const HTML_TELOP_KEYS: readonly string[] = ["template", "entrance_s", "band", "bandShade", "border", "label"];
+
+const readTemplate = (value: unknown, fallback: TelopTemplate): TelopTemplate => {
+  if (value === undefined) {
+    return fallback;
+  }
+  const template = TELOP_TEMPLATES.find((known) => known === value);
+  if (template === undefined) {
+    throw new Error(`style: htmlTelop.template must be one of ${TELOP_TEMPLATES.join(", ")}, got ${JSON.stringify(value)}`);
+  }
+  return template;
+};
 
 const readLabel = (value: unknown, fallback: string): string => {
   if (value === undefined) {
@@ -243,6 +261,8 @@ const readHtmlTelopStyle = (value: unknown, fallback: HtmlTelopStyle): HtmlTelop
   }
   rejectUnknownKeys(value, HTML_TELOP_KEYS, "htmlTelop");
   return {
+    template: readTemplate(value["template"], fallback.template),
+    entrance_s: readNumber(value["entrance_s"], fallback.entrance_s, "htmlTelop.entrance_s"),
     band: readColor(value["band"], fallback.band, "htmlTelop.band"),
     bandShade: readColor(value["bandShade"], fallback.bandShade, "htmlTelop.bandShade"),
     border: readColor(value["border"], fallback.border, "htmlTelop.border"),

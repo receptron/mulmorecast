@@ -32,15 +32,45 @@ const QUOTE_INSIDE_QUOTES = String.raw`'\''`;
 
 const concatFileLine = (filePath: string): string => `file '${filePath.replaceAll("'", QUOTE_INSIDE_QUOTES)}'`;
 
+// How the entrance frames are played: each is frame_s long; a telop on screen no longer than entrance_s (the
+// configured length) appears at rest at once.
+export interface EntranceTiming {
+  frame_s: number;
+  entrance_s: number;
+}
+
+// One telop's lines: its entrance frames, one frame long each, then the frame at rest for the remaining time.
+const telopLines = (frames: readonly string[], duration_s: number, timing: EntranceTiming): string[] => {
+  const atRest = frames.at(-1);
+  if (atRest === undefined) {
+    return [];
+  }
+  const { frame_s } = timing;
+  const entrance = frames.slice(0, -1);
+  const shown = duration_s > timing.entrance_s && duration_s > entrance.length * frame_s ? entrance : [];
+  const restLines = [concatFileLine(atRest), `duration ${(duration_s - shown.length * frame_s).toFixed(6)}`];
+  return [...shown.flatMap((frame) => [concatFileLine(frame), `duration ${frame_s.toFixed(6)}`]), ...restLines];
+};
+
 // The concat demuxer only honours a duration when another file follows, so the layer ends on a blank frame.
-export const buildTelopConcat = (segments: readonly LayerSegment[], telopImages: readonly string[], blankImage: string): string => {
+// telopFrames holds each telop's images, the last one at rest.
+export const buildTelopConcat = (
+  segments: readonly LayerSegment[],
+  telopFrames: readonly (readonly string[])[],
+  blankImage: string,
+  timing: EntranceTiming,
+): string => {
   const lines = ["ffconcat version 1.0"];
   segments.forEach((segment) => {
-    const image = segment.telopIndex === undefined ? blankImage : telopImages.at(segment.telopIndex);
-    if (image === undefined) {
+    if (segment.telopIndex === undefined) {
+      lines.push(concatFileLine(blankImage), `duration ${segment.duration_s.toFixed(6)}`);
+      return;
+    }
+    const frames = telopFrames.at(segment.telopIndex) ?? [];
+    if (frames.length === 0) {
       throw new Error(`no image for telop ${String(segment.telopIndex)}`);
     }
-    lines.push(concatFileLine(image), `duration ${segment.duration_s.toFixed(6)}`);
+    lines.push(...telopLines(frames, segment.duration_s, timing));
   });
   lines.push(concatFileLine(blankImage), "");
   return lines.join("\n");

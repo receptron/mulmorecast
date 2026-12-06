@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { DEFAULT_CAPTION_REPLY_LIMITS } from "../src/captions/caption_prompt.js";
 import { percentSafeArea } from "../src/captions/safe_area.js";
 import { renderPagesInBrowser } from "../src/captions/render_pages.js";
-import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
+import { DEFAULT_CAPTION_STYLE, TELOP_TEMPLATES } from "../src/captions/style.js";
 import { buildBlankPage, buildTelopPage } from "../src/captions/telop_html.js";
 import { browserReady } from "./browser_ready.js";
 
@@ -54,16 +54,19 @@ describe.skipIf(!browserReady)("HTML telop inside the safe area (needs Playwrigh
   const longest = "見出しの長さを確かめるための十八文字の見出し".slice(0, DEFAULT_CAPTION_REPLY_LIMITS.maxTelopChars);
   const style = { ...DEFAULT_CAPTION_STYLE, htmlTelop: { ...DEFAULT_CAPTION_STYLE.htmlTelop, label: "POINT" } };
 
-  it.each([
+  const sizesAndMargins: readonly (readonly [{ width: number; height: number }, number])[] = [
     [{ width: 1920, height: 1080 }, DEFAULT_CAPTION_STYLE.telop.margin],
     [{ width: 1280, height: 720 }, DEFAULT_CAPTION_STYLE.telop.margin],
     [{ width: 1920, height: 1080 }, 0],
-  ])(
-    "keeps the longest telop the model writes, with its label, inside the safe area at %j with telop.margin %d",
-    async (size, margin) => {
+  ];
+  const cases = TELOP_TEMPLATES.flatMap((template) => sizesAndMargins.map(([size, margin]) => [template, size, margin] as const));
+  it.each(cases)(
+    "keeps the longest telop the model writes, with its label, inside the safe area: %s at %j with telop.margin %d",
+    async (template, size, margin) => {
       const area = percentSafeArea(1920, 1080, style.safeArea_pct);
       const scale = size.width / 1920;
-      const page = buildTelopPage(longest, { ...style, telop: { ...style.telop, margin } }, size);
+      const htmlTelop = { ...style.htmlTelop, template };
+      const page = buildTelopPage(longest, { ...style, htmlTelop, telop: { ...style.telop, margin } }, size);
       const edges = await drawnEdges(page, size);
       expect(edges).toHaveLength(2);
       edges.forEach((edge) => {
