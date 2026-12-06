@@ -506,6 +506,14 @@ describe("review server caption fixes", () => {
     expect(readFileSync(session.captionsPath, "utf8")).toBe(before);
   });
 
+  it("keeps the topic labels when a page opened before they could be fixed saves without them", async () => {
+    const session = sessionWithCaptions("old-page", CAPTIONS);
+    const port = await start(session);
+    const reply = await postFixes(port, { madeFrom: "abc", cues: ["今日は快晴", "です"], telops: ["天気"] });
+    expect(reply.status).toBe(200);
+    expect(parseCaptionsData(readFileSync(session.captionsPath, "utf8")).topics).toEqual(CAPTIONS.topics);
+  });
+
   it("refuses a save before captions ran, from another page, from an older render, or as another type", async () => {
     const port = await start(sessionWithCaptions("no-captions"));
     const missing = await postFixes(port, { madeFrom: "abc", cues: [], telops: [], topics: [] });

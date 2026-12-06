@@ -39,7 +39,8 @@ export interface CaptionFixes {
   madeFrom: string;
   cues: string[];
   telops: string[];
-  topics: string[];
+  // Absent from a page opened before topic labels could be fixed: the saved labels then stay as they are.
+  topics: string[] | undefined;
 }
 
 const readTexts = (value: unknown, name: string): string[] => {
@@ -58,7 +59,7 @@ export const parseCaptionFixes = (jsonText: string): CaptionFixes => {
     madeFrom: json["madeFrom"],
     cues: readTexts(json["cues"], "cues"),
     telops: readTexts(json["telops"], "telops"),
-    topics: readTexts(json["topics"], "topics"),
+    topics: json["topics"] === undefined ? undefined : readTexts(json["topics"], "topics"),
   };
 };
 
@@ -83,7 +84,7 @@ export const applyCaptionFixes = (saved: CaptionsData, fixes: CaptionFixes): Cap
     ...saved,
     cues: keepFixed(saved.cues, fixes.cues, "captions"),
     telops: keepFixed(saved.telops, fixes.telops, "telops"),
-    topics: keepFixed(saved.topics, fixes.topics, "topic labels"),
+    topics: fixes.topics === undefined ? saved.topics : keepFixed(saved.topics, fixes.topics, "topic labels"),
     handFixed: true,
   };
 };

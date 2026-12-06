@@ -89,10 +89,13 @@ describe("parseCaptionFixes", () => {
     ['{"madeFrom": "abc", "cues": [1], "telops": []}', '"cues" must be a list of strings'],
     ['{"madeFrom": "abc", "cues": [], "telops": "x"}', '"telops" must be a list of strings'],
     ['{"madeFrom": "abc", "cues": [], "telops": [null]}', '"telops" must be a list of strings'],
-    ['{"madeFrom": "abc", "cues": [], "telops": []}', '"topics" must be a list of strings'],
     ['{"madeFrom": "abc", "cues": [], "telops": [], "topics": [2]}', '"topics" must be a list of strings'],
   ])("refuses %s", (body, message) => {
     expect(() => parseCaptionFixes(body)).toThrow(message);
+  });
+
+  it("reads a body without topics, from a page opened before they could be fixed", () => {
+    expect(parseCaptionFixes('{"madeFrom": "abc", "cues": [], "telops": []}')).toEqual({ madeFrom: "abc", cues: [], telops: [], topics: undefined });
   });
 
   it("refuses text that is not JSON", () => {
@@ -120,6 +123,12 @@ describe("applyCaptionFixes", () => {
     expect(fixed.cues).toEqual([{ start_s: 1.5, end_s: 2.5, text: "今日は 晴れ", speaker: "guest" }]);
     expect(fixed.telops).toEqual([]);
     expect(fixed.topics).toEqual(SAVED.topics);
+  });
+
+  it("keeps the saved topic labels when the page sent none", () => {
+    const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"], topics: undefined });
+    expect(fixed.topics).toEqual(SAVED.topics);
+    expect(fixed.cues.map((cue) => cue.text)).toEqual(["a", "b"]);
   });
 
   it("removes a blank topic label, so the one before it stays up until the next", () => {
