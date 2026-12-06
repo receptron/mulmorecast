@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { builtinToolkit } from "../providers/load_toolkit.js";
@@ -13,10 +13,15 @@ import { buildCaptionPrompt, type CaptionEdit, DEFAULT_CAPTION_REPLY_LIMITS, par
 import { type CaptionRules, cueOptionsFor, DEFAULT_CAPTION_RULES } from "./caption_rules.js";
 import { buildCues, type Cue } from "./cues.js";
 import { mergeTelops } from "./hand_telops.js";
-import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "./style.js";
-import { buildFrameSizeArgs, parseFrameSize } from "./frame_size.js";
+import { type CaptionStyle, DEFAULT_CAPTION_STYLE, type OpeningStyle } from "./style.js";
+import { buildFrameSizeArgs, type FrameSize, parseFrameSize } from "./frame_size.js";
+import { buildOpeningBurnArgs } from "./opening_args.js";
+import { buildOpeningPage, imageDataUrl } from "./opening_page.js";
+import { requireCaptionStyleFiles } from "./style_files.js";
+import { buildProbeArgs } from "../video/ffmpeg_args.js";
+import { parseProbe } from "../video/probe.js";
 import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
-import { requireFontFiles, stageFonts } from "./stage_fonts.js";
+import { stageFonts } from "./stage_fonts.js";
 import { buildAss, buildSrt, type Telop } from "./subtitle_files.js";
 import { buildBlankPage, buildTelopPage } from "./telop_html.js";
 import { buildTopicPrompt, parseTopicReply, type TopicLabel } from "./topic_labels.js";
@@ -111,28 +116,72 @@ const writeAss = async (job: BurnJob, telops: readonly Telop[], workDir: string)
   return assPath;
 };
 
-// The telops become designed images laid over the captions; the captions themselves stay with libass.
-const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages, workDir: string, fontsDir: string | undefined): Promise<void> => {
-  const ass = { assPath: await writeAss(job, [], workDir), fontsDir };
-  const size = parseFrameSize(await run("ffprobe", buildFrameSizeArgs(job.inputPath)));
+const drawsHtmlTelops = (job: BurnJob): boolean => job.style.telopRenderer === "html" && job.telops.length > 0;
+
+const probeFrameSize = async (job: BurnJob, run: CommandRunner): Promise<FrameSize> => parseFrameSize(await run("ffprobe", buildFrameSizeArgs(job.inputPath)));
+
+// A blank page, then each telop's entrance frames and its frame at rest.
+const telopPages = (job: BurnJob, size: FrameSize): string[] => {
   const progress = entranceProgress(job.style.htmlTelop.entrance_s);
-  const pages = [buildBlankPage(size), ...job.telops.flatMap((telop) => progress.map((step) => buildTelopPage(telop.text, job.style, size, step)))];
-  const [blankImage, ...telopImages] = await renderPages(pages, size, workDir);
+  return [buildBlankPage(size), ...job.telops.flatMap((telop) => progress.map((step) => buildTelopPage(telop.text, job.style, size, step)))];
+};
+
+// Writes the concat list that plays the rendered telop pages on the video's clock; returns its path.
+const writeTelopLayer = async (job: BurnJob, images: readonly string[], workDir: string): Promise<string> => {
+  const [blankImage, ...telopImages] = images;
   if (blankImage === undefined) {
     throw new Error("the browser rendered no telop images");
   }
-  const telopFrames = job.telops.map((_telop, index) => telopImages.slice(index * progress.length, (index + 1) * progress.length));
+  const frameCount = entranceProgress(job.style.htmlTelop.entrance_s).length;
+  const telopFrames = job.telops.map((_telop, index) => telopImages.slice(index * frameCount, (index + 1) * frameCount));
   const concatPath = path.join(workDir, "telops.ffconcat");
   const schedule = buildTelopSchedule(job.telops, job.style.telopDuration_s);
   const timing = { frame_s: 1 / ENTRANCE_FPS, entrance_s: job.style.htmlTelop.entrance_s };
   await writeFile(concatPath, buildTelopConcat(schedule, telopFrames, blankImage, timing));
+  return concatPath;
+};
+
+// The telops become designed images laid over the captions; the captions themselves stay with libass.
+const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages, workDir: string, fontsDir: string | undefined): Promise<void> => {
+  const ass = { assPath: await writeAss(job, [], workDir), fontsDir };
+  const size = await probeFrameSize(job, run);
+  const concatPath = await writeTelopLayer(job, await renderPages(telopPages(job, size), size, workDir), workDir);
   await run("ffmpeg", buildOverlayBurnArgs(job.inputPath, ass, concatPath, job.outputPath));
 };
+
+const openingImageUrl = async (opening: OpeningStyle): Promise<string | undefined> =>
+  opening.image === undefined ? undefined : imageDataUrl(opening.image, await readFile(opening.image));
+
+// The title screen is rendered with any HTML telops in one browser session, then joined in the same ffmpeg pass.
+const burnWithOpening = async (job: BurnJob, opening: OpeningStyle, tools: BurnTools, workDir: string, fontsDir: string | undefined): Promise<void> => {
+  const probe = parseProbe(await tools.run("ffprobe", buildProbeArgs(job.inputPath)));
+  const size = await probeFrameSize(job, tools.run);
+  const html = drawsHtmlTelops(job);
+  const openingPage = buildOpeningPage(opening, job.style.fonts, size, await openingImageUrl(opening));
+  const [openingImagePath, ...telopImages] = await tools.renderPages([openingPage, ...(html ? telopPages(job, size) : [])], size, workDir);
+  if (openingImagePath === undefined) {
+    throw new Error("the browser rendered no opening image");
+  }
+  const telopConcatPath = html ? await writeTelopLayer(job, telopImages, workDir) : undefined;
+  const ass = { assPath: await writeAss(job, html ? [] : job.telops, workDir), fontsDir };
+  const { frameRate, hasAudio } = probe;
+  const render = { inputPath: job.inputPath, ass, telopConcatPath, openingImagePath, ...opening, frameRate, size, hasAudio, outputPath: job.outputPath };
+  await tools.run("ffmpeg", buildOpeningBurnArgs(render));
+};
+
+interface BurnTools {
+  run: CommandRunner;
+  renderPages: RenderPages;
+}
 
 export const burnIn = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages): Promise<void> =>
   withWorkDir(async (workDir) => {
     const fontsDir = await stageFonts(job.style.fonts, workDir);
-    if (job.style.telopRenderer === "html" && job.telops.length > 0) {
+    if (job.style.opening !== undefined) {
+      await burnWithOpening(job, job.style.opening, { run, renderPages }, workDir, fontsDir);
+      return;
+    }
+    if (drawsHtmlTelops(job)) {
       await burnWithHtmlTelops(job, run, renderPages, workDir, fontsDir);
       return;
     }
@@ -151,7 +200,7 @@ export const makeCaptions = async (
   tools: Toolkit = builtinToolkit(),
   renderPages: RenderPages = renderPagesInBrowser,
 ): Promise<CaptionResult> => {
-  await requireFontFiles(options.style.fonts);
+  await requireCaptionStyleFiles(options.style);
   const transcript = await readSpeechTranscript(transcriptPath);
   const cues = buildCues(transcript, cueOptionsFor(options.rules));
   if (cues.length === 0) {

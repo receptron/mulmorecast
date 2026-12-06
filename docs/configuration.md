@@ -146,6 +146,32 @@ Every `font` field takes an installed font by its family name. To use a font tha
 
 Both keys are needed and other keys are errors. The listed fonts are used by the captions, the telops (outlined text and HTML banners), the topic label and shorts; the thumbnail style takes the same `fonts` list.
 
+### Opening: `opening`
+
+An opening puts a title screen at the start of `<name>.captioned.mp4` (and of its translated copies), which then fades into the talk:
+
+```json
+{
+  "opening": { "title": "Why specs are not needed", "subtitle": "A talk with a guest", "image": "pics/cover.jpg" }
+}
+```
+
+| Field          | Default         | Meaning                                                                                                                           |
+| -------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `title`        | (needed)        | the title; a line break starts a new line                                                                                         |
+| `subtitle`     | `""`            | a smaller line under the title, after a short accent line; empty for none                                                         |
+| `duration_s`   | `3`             | how long the title screen is on                                                                                                   |
+| `fade_s`       | `0.5`           | how long it crossfades into the talk; above 0 and below `duration_s`                                                              |
+| `background`   | `#101820`       | background colour                                                                                                                 |
+| `image`        | none            | a `.png`, `.jpg` or `.jpeg` covering the frame under a darkening layer, relative to the style file's folder (or an absolute path) |
+| `font`         | `Hiragino Sans` | the font of both lines; fonts listed under `fonts` can be used                                                                    |
+| `titleSize`    | `120`           | title size, in pixels of a 1920x1080 frame                                                                                        |
+| `subtitleSize` | `64`            | subtitle size                                                                                                                     |
+| `color`        | `#FFFFFF`       | text colour                                                                                                                       |
+| `accent`       | `#E8175D`       | the short line between the two                                                                                                    |
+
+The talk starts `duration_s - fade_s` seconds into the captioned video, so that video is that much longer; the captions and telops burned into it move with the picture. The edited video, the SRT, `<name>.captions.json`, the podcast, the shorts and the thumbnail keep the edited video's clock and have no opening. The title screen is drawn by the headless browser, so an opening needs it even with ASS telops. A picture that cannot be read stops the command before it does anything.
+
 ### Shorts
 
 `shorts --style` takes the same file. The captions use `caption` and `speakerColors`, and the title at the top uses `telop`'s font, size, colours and outline; the caption size is scaled so a full line fills the room between `shorts.sideMargin` as a full line fills the wide frame's safe area, and their top and bottom margins are replaced by the vertical layout's own (captions sit above the players' buttons, the title below the top edge). Telops inside a clip use `telop` and `telopDuration_s`; `telopRenderer` and `htmlTelop` do not apply (they are always drawn as outlined text). A caption line holding emphasised words is broken shorter, so the larger words still fit between the side margins; telops are broken at the title's line length, as they take its size. Shorts have a title of their own and draw no topic label. What only shorts draw is under `shorts`:

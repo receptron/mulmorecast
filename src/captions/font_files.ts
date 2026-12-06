@@ -30,5 +30,5 @@ const fontFace = (font: FontFile, index: number): string => {
 
 export const fontFaceCss = (fonts: readonly FontFile[]): string => fonts.map(fontFace).join("");
 
-// A file named relative to the style file is found next to it, wherever the command runs.
-export const resolveFontFile = (file: string, styleDir: string): string => (path.isAbsolute(file) ? file : path.join(styleDir, file));
+// A file the style names relative to itself is found next to it, wherever the command runs.
+export const resolveStyleFile = (file: string, styleDir: string): string => (path.isAbsolute(file) ? file : path.join(styleDir, file));
