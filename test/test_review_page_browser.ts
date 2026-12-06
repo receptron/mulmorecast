@@ -204,7 +204,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
   );
 
   it(
-    "edits caption and telop wording in place, refuses a render while unsaved, saves the file, then burns the captions alone",
+    "edits caption, telop and topic label wording in place, refuses a render while unsaved, saves the file, then burns the captions alone",
     async () => {
       const calls: string[] = [];
       const gate = { open: (): void => undefined };
@@ -229,7 +229,10 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
           { start_s: 1, end_s: 2, text: "です" },
         ],
         telops: [{ start_s: 0.5, text: "天気" }],
-        topics: [],
+        topics: [
+          { start_s: 0, text: "天気" },
+          { start_s: 1, text: "<i>雑談</i>" },
+        ],
         madeFrom: "abc",
       };
       writeFileSync(captionsPath, JSON.stringify(captions));
@@ -245,6 +248,13 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(cueInputs.first().inputValue()).resolves.toBe("<b>今日</b>は晴れ");
         await expect(page.locator("#caption-wording b").count()).resolves.toBe(0);
         await expect(page.locator("#save-wording").isDisabled()).resolves.toBe(true);
+        const topicInputs = page.locator("#topic-wording input");
+        await expect(page.locator("#topic-heading").isVisible()).resolves.toBe(true);
+        await expect(topicInputs.nth(1).inputValue()).resolves.toBe("<i>雑談</i>");
+        await expect(page.locator("#topic-wording i").count()).resolves.toBe(0);
+        await topicInputs.nth(1).fill("仕事の話");
+        await expect(topicInputs.nth(1).getAttribute("class")).resolves.toBe("changed");
+        await expect(page.locator("#save-wording").isDisabled()).resolves.toBe(false);
         await cueInputs.first().fill("今日は快晴");
         await page.locator("#telop-wording input").fill("");
         await expect(cueInputs.first().getAttribute("class")).resolves.toBe("changed");
@@ -254,10 +264,11 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         expect(dialogs).toEqual([]);
         await page.click("#save-wording");
         await page.waitForSelector("#status:has-text('saved')");
-        await expect(page.locator("#status").textContent()).resolves.toMatch(/^2 captions and 0 telops saved .*Burn captions\.$/u);
+        await expect(page.locator("#status").textContent()).resolves.toMatch(/^2 captions, 0 telops and 2 topic labels saved .*Burn captions\.$/u);
         await page.click("#render-captions");
         await page.waitForSelector("#render-status:has-text('書き出し中: captions')");
         await expect(page.locator("#caption-wording input").first().isDisabled()).resolves.toBe(true);
+        await expect(page.locator("#topic-wording input").first().isDisabled()).resolves.toBe(true);
         await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
         gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");
@@ -268,7 +279,10 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
           { start_s: 1, end_s: 2, text: "です" },
         ],
         telops: [],
-        topics: [],
+        topics: [
+          { start_s: 0, text: "天気" },
+          { start_s: 1, text: "仕事の話" },
+        ],
         madeFrom: "abc",
         handFixed: true,
       });
@@ -284,7 +298,22 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
       await onPage(session, async (page) => {
         await expect(page.locator("#wording-note").textContent()).resolves.toContain("captions を一度実行すると");
         await expect(page.locator("#wording-actions").isHidden()).resolves.toBe(true);
+        await expect(page.locator("#topic-heading").isHidden()).resolves.toBe(true);
         await expect(page.locator("#render-captions").isDisabled()).resolves.toBe(true);
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "hides the topic label list when the captions have none",
+    async () => {
+      const captions = { cues: [{ start_s: 0, end_s: 1, text: "はい" }], telops: [], topics: [], madeFrom: "abc", path: "x.edited.captions.json" };
+      const session = sessionIn("no-topics", { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0, captions }, undefined);
+      await onPage(session, async (page) => {
+        await expect(page.locator("#caption-wording input").count()).resolves.toBe(1);
+        await expect(page.locator("#topic-heading").isHidden()).resolves.toBe(true);
+        await expect(page.locator("#topic-wording input").count()).resolves.toBe(0);
       });
     },
     BROWSER_TIMEOUT_MS,

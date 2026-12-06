@@ -156,7 +156,7 @@ const saveCaptionFixes = async (session: ReviewSession, request: IncomingMessage
   const fixed = failingWith(HTTP_CONFLICT, () => applyCaptionFixes(parseCaptionsData(existing), fixes));
   await writeFileAtomic(session.captionsPath, serializeCaptions(fixed));
   sendJson(response, HTTP_OK, {
-    message: `${String(fixed.cues.length)} captions and ${String(fixed.telops.length)} telops saved to ${session.captionsPath}. ${session.nextSteps.afterCaptionFixes}`,
+    message: `${String(fixed.cues.length)} captions, ${String(fixed.telops.length)} telops and ${String(fixed.topics.length)} topic labels saved to ${session.captionsPath}. ${session.nextSteps.afterCaptionFixes}`,
   });
 };
 

@@ -1,5 +1,6 @@
 import type { Cue } from "../captions/cues.js";
 import type { Telop } from "../captions/subtitle_files.js";
+import type { TopicLabel } from "../captions/topic_labels.js";
 import type { Correction } from "../transcript/corrections.js";
 import type { TimeRange } from "../video/plan_cuts.js";
 import type { RecordingLine } from "./recording_lines.js";
@@ -14,8 +15,8 @@ export interface ReviewData {
   // The edits file's corrections, in its order.
   corrections: readonly Correction[];
   telops: readonly Telop[];
-  // The worded captions and telops on the edited video's clock, their file and what they were made from; absent before captions ran.
-  captions?: { cues: readonly Cue[]; telops: readonly Telop[]; madeFrom: string; path: string } | undefined;
+  // The worded captions, telops and topic labels on the edited video's clock, their file and what they were made from; absent before captions ran.
+  captions?: { cues: readonly Cue[]; telops: readonly Telop[]; topics: readonly TopicLabel[]; madeFrom: string; path: string } | undefined;
   editsPath: string;
   // Why there is nothing to review, such as a render that failed before writing the edit map.
   problem?: string | undefined;
@@ -190,7 +191,7 @@ const showPlaces = () => {
   document.getElementById("fix-count").textContent = from.trim() === "" ? "" : countPlaces(from) + " か所";
 };
 
-// Each caption line and telop as an input; a changed one is marked, a blank one is removed on save.
+// Each caption line, telop and topic label as an input; a changed one is marked, a blank one is removed on save.
 const wordingRow = (item, list, index) => {
   const input = element("input", { type: "text", value: item.text, oninput: () => {
     input.className = input.value.trim() === "" ? "removing" : input.value === item.text ? "" : "changed";
@@ -200,20 +201,23 @@ const wordingRow = (item, list, index) => {
   input.dataset.index = String(index);
   return element("li", {}, [element("span", { className: "time", textContent: format(item.start_s), onclick: () => { video.currentTime = item.start_s; } }), input]);
 };
+const WORDING_LISTS = ["cues", "telops", "topics"];
 const wordingInputs = (list) => [...document.querySelectorAll('.wording input[data-list="' + list + '"]')];
-const wordingChanged = () => data.captions !== undefined && [...wordingInputs("cues"), ...wordingInputs("telops")].some((input) => input.className !== "");
+const wordingChanged = () => data.captions !== undefined && WORDING_LISTS.flatMap(wordingInputs).some((input) => input.className !== "");
 const showWordingSave = () => {
   document.getElementById("save-wording").disabled = !wordingChanged();
 };
 const renderWording = () => {
+  document.getElementById("topic-heading").style.display = (data.captions?.topics.length ?? 0) === 0 ? "none" : "";
   if (data.captions === undefined) {
-    document.getElementById("wording-note").textContent = "captions を一度実行すると、ここで字幕とテロップの文言を直せます";
+    document.getElementById("wording-note").textContent = "captions を一度実行すると、ここで字幕、テロップ、話題ラベルの文言を直せます";
     document.getElementById("wording-actions").style.display = "none";
     return;
   }
   document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります）";
   document.getElementById("caption-wording").replaceChildren(...data.captions.cues.map((cue, index) => wordingRow(cue, "cues", index)));
   document.getElementById("telop-wording").replaceChildren(...data.captions.telops.map((telop, index) => wordingRow(telop, "telops", index)));
+  document.getElementById("topic-wording").replaceChildren(...data.captions.topics.map((topic, index) => wordingRow(topic, "topics", index)));
   showWordingSave();
 };
 
@@ -313,7 +317,7 @@ document.getElementById("save-wording").onclick = async () => {
   }
   button.disabled = true;
   const texts = (list) => wordingInputs(list).map((input) => input.value);
-  const body = { madeFrom: data.captions.madeFrom, cues: texts("cues"), telops: texts("telops") };
+  const body = { madeFrom: data.captions.madeFrom, cues: texts("cues"), telops: texts("telops"), topics: texts("topics") };
   try {
     const response = await fetch("/captions", { method: "POST", headers: { "Content-Type": "application/json", "X-Review-Render": String(data.renderCount) }, body: JSON.stringify(body) });
     const result = await response.json();
@@ -488,7 +492,7 @@ const BODY = `
   <pre id="render-log"></pre>
   <h1>いまのテロップ（手動）</h1>
   <ul class="existing" id="existing"></ul>
-  <h1>字幕とテロップの文言</h1>
+  <h1>字幕、テロップ、話題ラベルの文言</h1>
   <p class="legend" id="wording-note"></p>
   <div class="controls" id="wording-actions">
     <button class="primary" id="save-wording" disabled>文言を保存</button>
@@ -497,6 +501,8 @@ const BODY = `
   <ul class="wording" id="caption-wording"></ul>
   <h1>テロップ</h1>
   <ul class="wording" id="telop-wording"></ul>
+  <h1 id="topic-heading">話題ラベル</h1>
+  <ul class="wording" id="topic-wording"></ul>
 </main>
 <aside>
   <div class="legend"><span class="run cut-hand">手でカット</span><span class="run cut-auto">自動でカット</span>（取り消し線は書き出しで消える部分）</div>

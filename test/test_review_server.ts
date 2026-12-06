@@ -446,7 +446,7 @@ describe("review server caption fixes", () => {
       { start_s: 1, end_s: 2, text: "です" },
     ],
     telops: [{ start_s: 0.5, text: "天気" }],
-    topics: [],
+    topics: [{ start_s: 0, text: "てんき" }],
     rules: "youtube",
     madeFrom: "abc",
   };
@@ -471,21 +471,30 @@ describe("review server caption fixes", () => {
   it("writes the fixed words into the captions file, marked hand-fixed, and says how to apply them", async () => {
     const session = sessionWithCaptions("fix", CAPTIONS);
     const port = await start(session);
-    const reply = await postFixes(port, { madeFrom: "abc", cues: ["今日は快晴", ""], telops: ["お天気"] });
+    const reply = await postFixes(port, { madeFrom: "abc", cues: ["今日は快晴", ""], telops: ["お天気"], topics: ["天気"] });
     expect(reply.status).toBe(200);
-    expect(JSON.parse(reply.body.toString("utf8"))).toEqual({ message: `1 captions and 1 telops saved to ${session.captionsPath}. Burn captions.` });
+    expect(JSON.parse(reply.body.toString("utf8"))).toEqual({
+      message: `1 captions, 1 telops and 1 topic labels saved to ${session.captionsPath}. Burn captions.`,
+    });
     expect(parseCaptionsData(readFileSync(session.captionsPath, "utf8"))).toEqual({
       ...CAPTIONS,
       cues: [{ start_s: 0, end_s: 1, text: "今日は快晴" }],
       telops: [{ start_s: 0.5, text: "お天気" }],
+      topics: [{ start_s: 0, text: "天気" }],
       handFixed: true,
     });
   });
 
   it.each([
-    ["captions made again since the page loaded", { madeFrom: "old", cues: ["a", "b"], telops: ["c"] }, 409, "made again since this page was loaded"],
-    ["a different number of lines", { madeFrom: "abc", cues: ["a"], telops: ["c"] }, 409, "1 captions sent, the file has 2"],
-    ["a body of the wrong shape", { madeFrom: "abc", cues: "a", telops: [] }, 400, '"cues" must be a list of strings'],
+    [
+      "captions made again since the page loaded",
+      { madeFrom: "old", cues: ["a", "b"], telops: ["c"], topics: ["d"] },
+      409,
+      "made again since this page was loaded",
+    ],
+    ["a different number of lines", { madeFrom: "abc", cues: ["a"], telops: ["c"], topics: ["d"] }, 409, "1 captions sent, the file has 2"],
+    ["a different number of topic labels", { madeFrom: "abc", cues: ["a", "b"], telops: ["c"], topics: [] }, 409, "0 topic labels sent, the file has 1"],
+    ["a body of the wrong shape", { madeFrom: "abc", cues: "a", telops: [], topics: [] }, 400, '"cues" must be a list of strings'],
     ["text that is not JSON", "{", 400, "JSON"],
   ])("refuses %s and leaves the file as it was", async (_name, body, status, message) => {
     const session = sessionWithCaptions(`refuse-${String(status)}-${String(message.length)}`, CAPTIONS);
@@ -499,12 +508,12 @@ describe("review server caption fixes", () => {
 
   it("refuses a save before captions ran, from another page, from an older render, or as another type", async () => {
     const port = await start(sessionWithCaptions("no-captions"));
-    const missing = await postFixes(port, { madeFrom: "abc", cues: [], telops: [] });
+    const missing = await postFixes(port, { madeFrom: "abc", cues: [], telops: [], topics: [] });
     expect(missing.status).toBe(409);
     expect(errorOf(missing)).toContain("run captions first");
-    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [] }, { origin: "http://evil.example" })).status).toBe(403);
-    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [] }, { "x-review-render": "1" })).status).toBe(409);
-    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [] }, { "content-type": "text/plain" })).status).toBe(400);
+    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [], topics: [] }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [], topics: [] }, { "x-review-render": "1" })).status).toBe(409);
+    expect((await postFixes(port, { madeFrom: "abc", cues: [], telops: [], topics: [] }, { "content-type": "text/plain" })).status).toBe(400);
   });
 
   it("refuses a fix while a render runs", async () => {
@@ -520,7 +529,7 @@ describe("review server caption fixes", () => {
     const session = { ...sessionWithCaptions("busy-fix", CAPTIONS), render: job };
     const port = await start(session);
     job.start();
-    const reply = await postFixes(port, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"] });
+    const reply = await postFixes(port, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"], topics: ["d"] });
     expect(reply.status).toBe(409);
     expect(errorOf(reply)).toContain("a render is running");
     gate.open();
@@ -594,7 +603,7 @@ describe("loadReviewSession", () => {
   });
 
   it("offers the captions file for fixing only once it records what it was made from", async () => {
-    const captions = { cues: [{ start_s: 0, end_s: 1, text: "はい" }], telops: [], topics: [] };
+    const captions = { cues: [{ start_s: 0, end_s: 1, text: "はい" }], telops: [], topics: [{ start_s: 0, text: "あいさつ" }] };
     const dir = prepare("page-captions", {
       "talk.edited.mp4": "x",
       "talk.edited.map.json": serializeEditMap(MAP),
@@ -606,6 +615,7 @@ describe("loadReviewSession", () => {
     expect((await session.loadData()).captions).toEqual({
       cues: captions.cues,
       telops: [],
+      topics: captions.topics,
       madeFrom: "abc",
       path: path.join(dir, "talk.edited.captions.json"),
     });

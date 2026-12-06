@@ -34,11 +34,12 @@ export const decideCaptions = (saved: CaptionsData | undefined, source: string, 
   return { plan: reuse ? "reuse" : "word", setsAsideHandFixes: handFixed && !reuse };
 };
 
-// The page sends every caption line and telop in the file's order: the text to keep, blank to remove.
+// The page sends every caption line, telop and topic label in the file's order: the text to keep, blank to remove.
 export interface CaptionFixes {
   madeFrom: string;
   cues: string[];
   telops: string[];
+  topics: string[];
 }
 
 const readTexts = (value: unknown, name: string): string[] => {
@@ -51,9 +52,14 @@ const readTexts = (value: unknown, name: string): string[] => {
 export const parseCaptionFixes = (jsonText: string): CaptionFixes => {
   const json: unknown = JSON.parse(jsonText);
   if (!isRecord(json) || typeof json["madeFrom"] !== "string") {
-    throw new Error('expected {"madeFrom": "...", "cues": [...], "telops": [...]}');
+    throw new Error('expected {"madeFrom": "...", "cues": [...], "telops": [...], "topics": [...]}');
   }
-  return { madeFrom: json["madeFrom"], cues: readTexts(json["cues"], "cues"), telops: readTexts(json["telops"], "telops") };
+  return {
+    madeFrom: json["madeFrom"],
+    cues: readTexts(json["cues"], "cues"),
+    telops: readTexts(json["telops"], "telops"),
+    topics: readTexts(json["topics"], "topics"),
+  };
 };
 
 const oneLine = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
@@ -73,5 +79,11 @@ export const applyCaptionFixes = (saved: CaptionsData, fixes: CaptionFixes): Cap
   if (saved.madeFrom === undefined || saved.madeFrom !== fixes.madeFrom) {
     throw new Error("the captions were made again since this page was loaded: reload the page");
   }
-  return { ...saved, cues: keepFixed(saved.cues, fixes.cues, "captions"), telops: keepFixed(saved.telops, fixes.telops, "telops"), handFixed: true };
+  return {
+    ...saved,
+    cues: keepFixed(saved.cues, fixes.cues, "captions"),
+    telops: keepFixed(saved.telops, fixes.telops, "telops"),
+    topics: keepFixed(saved.topics, fixes.topics, "topic labels"),
+    handFixed: true,
+  };
 };
