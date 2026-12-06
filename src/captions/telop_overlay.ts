@@ -32,15 +32,39 @@ const QUOTE_INSIDE_QUOTES = String.raw`'\''`;
 
 const concatFileLine = (filePath: string): string => `file '${filePath.replaceAll("'", QUOTE_INSIDE_QUOTES)}'`;
 
+// One telop's lines: its entrance frames, one frame long each, then the frame at rest for the remaining time.
+// A telop shown for less than its entrance appears at rest at once.
+const telopLines = (frames: readonly string[], duration_s: number, frame_s: number): string[] => {
+  const atRest = frames.at(-1);
+  if (atRest === undefined) {
+    return [];
+  }
+  const entrance = frames.slice(0, -1);
+  const entrance_s = entrance.length * frame_s;
+  const shown = entrance_s < duration_s ? entrance : [];
+  const restLines = [concatFileLine(atRest), `duration ${(duration_s - shown.length * frame_s).toFixed(6)}`];
+  return [...shown.flatMap((frame) => [concatFileLine(frame), `duration ${frame_s.toFixed(6)}`]), ...restLines];
+};
+
 // The concat demuxer only honours a duration when another file follows, so the layer ends on a blank frame.
-export const buildTelopConcat = (segments: readonly LayerSegment[], telopImages: readonly string[], blankImage: string): string => {
+// telopFrames holds each telop's images, the last one at rest.
+export const buildTelopConcat = (
+  segments: readonly LayerSegment[],
+  telopFrames: readonly (readonly string[])[],
+  blankImage: string,
+  frame_s: number,
+): string => {
   const lines = ["ffconcat version 1.0"];
   segments.forEach((segment) => {
-    const image = segment.telopIndex === undefined ? blankImage : telopImages.at(segment.telopIndex);
-    if (image === undefined) {
+    if (segment.telopIndex === undefined) {
+      lines.push(concatFileLine(blankImage), `duration ${segment.duration_s.toFixed(6)}`);
+      return;
+    }
+    const frames = telopFrames.at(segment.telopIndex) ?? [];
+    if (frames.length === 0) {
       throw new Error(`no image for telop ${String(segment.telopIndex)}`);
     }
-    lines.push(concatFileLine(image), `duration ${segment.duration_s.toFixed(6)}`);
+    lines.push(...telopLines(frames, segment.duration_s, frame_s));
   });
   lines.push(concatFileLine(blankImage), "");
   return lines.join("\n");

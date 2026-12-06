@@ -21,6 +21,7 @@ import { buildAss, buildSrt, type Telop } from "./subtitle_files.js";
 import { buildBlankPage, buildTelopPage } from "./telop_html.js";
 import { buildTopicPrompt, parseTopicReply, type TopicLabel } from "./topic_labels.js";
 import { buildOverlayBurnArgs, buildTelopConcat, buildTelopSchedule } from "./telop_overlay.js";
+import { ENTRANCE_FPS, entranceProgress } from "./telop_templates.js";
 
 export interface CaptionPaths {
   srtPath: string;
@@ -114,13 +115,16 @@ const writeAss = async (job: BurnJob, telops: readonly Telop[], workDir: string)
 const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages, workDir: string, fontsDir: string | undefined): Promise<void> => {
   const ass = { assPath: await writeAss(job, [], workDir), fontsDir };
   const size = parseFrameSize(await run("ffprobe", buildFrameSizeArgs(job.inputPath)));
-  const pages = [buildBlankPage(size), ...job.telops.map((telop) => buildTelopPage(telop.text, job.style, size))];
+  const progress = entranceProgress(job.style.htmlTelop.entrance_s);
+  const pages = [buildBlankPage(size), ...job.telops.flatMap((telop) => progress.map((step) => buildTelopPage(telop.text, job.style, size, step)))];
   const [blankImage, ...telopImages] = await renderPages(pages, size, workDir);
   if (blankImage === undefined) {
     throw new Error("the browser rendered no telop images");
   }
+  const telopFrames = job.telops.map((_telop, index) => telopImages.slice(index * progress.length, (index + 1) * progress.length));
   const concatPath = path.join(workDir, "telops.ffconcat");
-  await writeFile(concatPath, buildTelopConcat(buildTelopSchedule(job.telops, job.style.telopDuration_s), telopImages, blankImage));
+  const schedule = buildTelopSchedule(job.telops, job.style.telopDuration_s);
+  await writeFile(concatPath, buildTelopConcat(schedule, telopFrames, blankImage, 1 / ENTRANCE_FPS));
   await run("ffmpeg", buildOverlayBurnArgs(job.inputPath, ass, concatPath, job.outputPath));
 };
 

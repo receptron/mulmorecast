@@ -19,7 +19,18 @@ describe("telopRenderer and htmlTelop in the caption style", () => {
     expect(style.htmlTelop).toStrictEqual({ ...DEFAULT_CAPTION_STYLE.htmlTelop, band: "#123456", label: "POINT" });
   });
 
+  it("reads the template and the entrance length", () => {
+    expect(DEFAULT_CAPTION_STYLE.htmlTelop.template).toBe("banner");
+    const style = parseCaptionStyle(JSON.stringify({ htmlTelop: { template: "card", entrance_s: 0 } }));
+    expect(style.htmlTelop).toStrictEqual({ ...DEFAULT_CAPTION_STYLE.htmlTelop, template: "card", entrance_s: 0 });
+    expect(parseCaptionStyle(JSON.stringify({ htmlTelop: { template: "bar" } })).htmlTelop.template).toBe("bar");
+  });
+
   it.each([
+    [{ htmlTelop: { template: "lowerThird" } }, 'htmlTelop.template must be one of banner, bar, card, got "lowerThird"'],
+    [{ htmlTelop: { template: 1 } }, "htmlTelop.template must be one of banner, bar, card"],
+    [{ htmlTelop: { entrance_s: -0.1 } }, "htmlTelop.entrance_s must be a number of 0 or more"],
+    [{ htmlTelop: { entrance_s: "0.3" } }, "htmlTelop.entrance_s must be a number of 0 or more"],
     [{ telopRenderer: "svg" }, "telopRenderer must be one of ass, html"],
     [{ telopRenderer: 1 }, "telopRenderer must be one of ass, html"],
     [{ htmlTelop: [] }, "htmlTelop must be an object"],

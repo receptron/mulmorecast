@@ -22,7 +22,7 @@ Caption example (pixels of a 1920x1080 frame, scaled to the video):
   "speakerColors": { "host": "#8FD8FF" },
   "telop": { "font": "Hiragino Sans", "size": 100 },
   "telopRenderer": "html",
-  "htmlTelop": { "band": "#E8175D", "label": "POINT" },
+  "htmlTelop": { "template": "card", "entrance_s": 0.3, "band": "#E8175D", "label": "POINT" },
   "shorts": { "hook": { "size": 130, "outlineColor": "#E8175D" }, "emphasisColor": "#FFE600", "emphasisScale_pct": 125 }
 }
 ```
@@ -35,7 +35,7 @@ When the video shows slides or other text, captions over it are hard to read: gi
 
 The topic label at the top left takes `topic` (a text style like `telop`); `"showTopics": false` leaves the labels out.
 
-`"telopRenderer": "html"` needs `npx playwright-core install chromium-headless-shell` once.
+`"telopRenderer": "html"` needs `npx playwright-core install chromium-headless-shell` once. `htmlTelop.template` picks the design: `banner` (slanted band, slides in), `bar` (flat band with a stripe on its left, wipes in) or `card` (rounded card, pops in); `htmlTelop.entrance_s` (default 0.3) is how long it takes to come in, `0` for none.
 
 A font that is not installed: list its `.ttf` or `.otf` file under `fonts`, with the font's own family name, and use that name in any `font` field (the thumbnail style takes `fonts` too). The path is relative to the style file:
 

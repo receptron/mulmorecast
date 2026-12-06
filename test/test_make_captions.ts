@@ -13,6 +13,8 @@ import { libassReady } from "./ffmpeg_ready.js";
 import { browserReady } from "./browser_ready.js";
 import { parseCaptionStyle } from "../src/captions/style.js";
 import type { RenderPages } from "../src/captions/render_pages.js";
+import { buildTelopPage } from "../src/captions/telop_html.js";
+import { ENTRANCE_FPS } from "../src/captions/telop_templates.js";
 
 const E2E_TIMEOUT_MS = 120_000;
 const DURATION_S = 8;
@@ -150,6 +152,7 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
 // Black and the yellow ASS telop stay below this V; the default magenta banner is far above it.
 const NOT_MAGENTA_V_MAX = 170;
 const HTML_STYLE = parseCaptionStyle(JSON.stringify({ telopRenderer: "html" }));
+const STILL_HTML_STYLE = parseCaptionStyle(JSON.stringify({ telopRenderer: "html", htmlTelop: { entrance_s: 0 } }));
 
 describe.skipIf(!libassReady || !browserReady)("makeCaptions with HTML telops, end to end (needs ffmpeg 7+ with libass and Playwright's browser)", () => {
   it.each([[0], [5]])(
@@ -181,7 +184,7 @@ describe.skipIf(!libassReady || !browserReady)("makeCaptions with HTML telops, e
 });
 
 describe("makeCaptions with HTML telops, before rendering", () => {
-  const captionHtml = async (name: string, handTelops: readonly { start_s: number; text: string }[]) => {
+  const captionHtml = async (name: string, handTelops: readonly { start_s: number; text: string }[], style = STILL_HTML_STYLE) => {
     const transcriptPath = path.join(workDir, `${name}.json`);
     writeFileSync(transcriptPath, JSON.stringify(TRANSCRIPT));
     const calls: { command: string; args: readonly string[]; concat?: string }[] = [];
@@ -204,7 +207,7 @@ describe("makeCaptions with HTML telops, before rendering", () => {
       videoPath: path.join(workDir, `${name}.mp4`),
       dataPath: path.join(workDir, `${name}.captions.json`),
     };
-    const options = { ...DEFAULT_CAPTION_OPTIONS, style: HTML_STYLE, handTelops };
+    const options = { ...DEFAULT_CAPTION_OPTIONS, style, handTelops };
     await makeCaptions("talk.mp4", transcriptPath, paths, options, builtinToolkit(run), renderPages);
     return { calls, rendered };
   };
@@ -224,6 +227,24 @@ describe("makeCaptions with HTML telops, before rendering", () => {
       "duration 4.000000",
       "duration 95.500000",
       "duration 4.000000",
+    ]);
+  });
+
+  it("renders each telop's entrance frames before its frame at rest, and times them in the layer", async () => {
+    const { calls, rendered } = await captionHtml("htmlentrance", [], HTML_STYLE);
+    const frameCount = Math.round(HTML_STYLE.htmlTelop.entrance_s * ENTRANCE_FPS);
+    const pages = rendered[0]?.pages ?? [];
+    expect(pages).toHaveLength(1 + frameCount);
+    expect(pages.slice(1, -1).every((page) => page.includes("天気の話") && page.includes(".wrap{transform:translateX("))).toBe(true);
+    expect(pages.at(-1)).toBe(buildTelopPage("天気の話", HTML_STYLE, { width: 1280, height: 720 }));
+    const durations = calls
+      .find((call) => call.command === "ffmpeg")
+      ?.concat?.split("\n")
+      .filter((line) => line.startsWith("duration"));
+    expect(durations).toEqual([
+      "duration 0.500000",
+      ...Array.from({ length: frameCount - 1 }, () => "duration 0.040000"),
+      `duration ${(HTML_STYLE.telopDuration_s - (frameCount - 1) / ENTRANCE_FPS).toFixed(6)}`,
     ]);
   });
 
