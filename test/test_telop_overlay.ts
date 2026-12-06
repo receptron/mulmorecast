@@ -77,7 +77,7 @@ describe("buildTelopConcat", () => {
 
 describe("buildOverlayBurnArgs", () => {
   it("reads the telop layer through the concat demuxer and lays it over the captions", () => {
-    const args = buildOverlayBurnArgs("in.mp4", "/w/c.ass", "/w/telops.ffconcat", "out.mp4", "posix");
+    const args = buildOverlayBurnArgs("in.mp4", { assPath: "/w/c.ass" }, "/w/telops.ffconcat", "out.mp4", "posix");
     expect(args.slice(args.indexOf("-f"), args.indexOf("-f") + 5)).toEqual(["-f", "concat", "-safe", "0", "-i"]);
     expect(args).toContain("/w/telops.ffconcat");
     const graph = args.at(args.indexOf("-filter_complex") + 1) ?? "";

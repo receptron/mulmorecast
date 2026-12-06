@@ -192,7 +192,14 @@ describe("short subtitles and render arguments", () => {
 
   it("seeks before the input, crops, scales to 1080x1920, burns the ASS and fades the audio edges", () => {
     const args = buildShortArgs(
-      { inputPath: "in.mp4", clip, crop: { left: 656, top: 0, width: 606, height: 1080 }, assPath: "/work/a.ass", outputPath: "out.mp4", hasAudio: true },
+      {
+        inputPath: "in.mp4",
+        clip,
+        crop: { left: 656, top: 0, width: 606, height: 1080 },
+        ass: { assPath: "/work/a.ass" },
+        outputPath: "out.mp4",
+        hasAudio: true,
+      },
       "posix",
     );
     expect(args.slice(args.indexOf("-ss"), args.indexOf("-i") + 2)).toEqual(["-ss", "100.000", "-t", "60.000", "-i", "in.mp4"]);
@@ -203,9 +210,25 @@ describe("short subtitles and render arguments", () => {
     expect(args.at(-1)).toBe("out.mp4");
   });
 
+  it("gives libass the style's fonts folder when there is one", () => {
+    const ass = { assPath: "/work/a.ass", fontsDir: "/work/fonts" };
+    const args = buildShortArgs(
+      { inputPath: "in.mp4", clip, crop: { left: 0, top: 0, width: 606, height: 1080 }, ass, outputPath: "out.mp4", hasAudio: false },
+      "posix",
+    );
+    expect(args.at(args.indexOf("-filter_complex") + 1)).toContain("ass=filename='/work/a.ass':fontsdir='/work/fonts'[v]");
+  });
+
   it("builds a video-only graph for a video without sound", () => {
     const args = buildShortArgs(
-      { inputPath: "in.mp4", clip, crop: { left: 0, top: 0, width: 606, height: 1080 }, assPath: "/work/a.ass", outputPath: "out.mp4", hasAudio: false },
+      {
+        inputPath: "in.mp4",
+        clip,
+        crop: { left: 0, top: 0, width: 606, height: 1080 },
+        ass: { assPath: "/work/a.ass" },
+        outputPath: "out.mp4",
+        hasAudio: false,
+      },
       "posix",
     );
     expect(args.at(args.indexOf("-filter_complex") + 1)).not.toContain("[0:a:0]");

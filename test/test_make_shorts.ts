@@ -8,6 +8,7 @@ import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { DEFAULT_SHORTS_OPTIONS, makeShorts, type ShortsPaths } from "../src/shorts/make_shorts.js";
 import type { FaceDetector } from "../src/thumbnail/face_detector.js";
 import { libassReady } from "./ffmpeg_ready.js";
+import { firstFontStaged } from "./staged_font.js";
 
 const E2E_TIMEOUT_MS = 180_000;
 
@@ -145,6 +146,31 @@ describe.skipIf(!libassReady)("makeShorts end to end (needs ffmpeg 7+ with libas
         "render failed",
       );
       expect(existsSync(paths.listPath)).toBe(false);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "gives libass a copy of the style's fonts while it renders",
+    async () => {
+      const paths = pathsIn("fonted");
+      writeFileSync(paths.transcriptPath, JSON.stringify(TRANSCRIPT));
+      const fontFile = path.join(workDir, "Mine.ttf");
+      writeFileSync(fontFile, "stand-in for a font file");
+      const graphs: { graph: string; staged: boolean }[] = [];
+      const recording: CommandRunner = async (command, args, input) => {
+        const graphIndex = args.indexOf("-filter_complex");
+        if (command === "ffmpeg" && graphIndex >= 0) {
+          const graph = args.at(graphIndex + 1) ?? "";
+          graphs.push({ graph, staged: firstFontStaged(graph) });
+        }
+        return fakeClaude([])(command, args, input);
+      };
+      const style = { ...DEFAULT_SHORTS_OPTIONS.style, fonts: [{ family: "Mine", file: fontFile }] };
+      const detectFace: FaceDetector = () => Promise.resolve(undefined);
+      await makeShorts(path.join(workDir, "talk.mp4"), paths, { ...DEFAULT_SHORTS_OPTIONS, style }, builtinToolkit(recording), detectFace);
+      expect(graphs).toHaveLength(1);
+      expect(graphs[0]?.staged).toBe(true);
     },
     E2E_TIMEOUT_MS,
   );

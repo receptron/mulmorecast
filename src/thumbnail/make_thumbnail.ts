@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { stageFonts } from "../captions/stage_fonts.js";
 import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
@@ -122,7 +123,8 @@ export const makeThumbnail = async (
     const composition = composeThumbnail(measures.face?.box, style.maxZoom);
     await writeFile(assPath, buildThumbnailAss(plan.catchLine, style, composition.textAtTop));
     await mkdir(path.dirname(outputPath), { recursive: true });
-    await run("ffmpeg", buildThumbnailArgs(inputPath, time_s, buildThumbnailFilter(style, composition, assPath), outputPath));
+    const ass = { assPath, fontsDir: await stageFonts(style.fonts, workDir) };
+    await run("ffmpeg", buildThumbnailArgs(inputPath, time_s, buildThumbnailFilter(style, composition, ass), outputPath));
     return { catchLine: plan.catchLine, time_s, candidateCount: times.length, faceFound: measures.face !== undefined };
   } finally {
     await rm(workDir, { recursive: true, force: true });

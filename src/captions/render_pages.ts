@@ -1,10 +1,12 @@
 import path from "node:path";
-import type { Browser } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { isRecord } from "../is_record.js";
 import { HTML_TELOP_PACKAGES, importOptional, requireOptionalPackages } from "../optional_packages.js";
+import { FONT_ORIGIN, STAGED_FONTS_DIR } from "./font_files.js";
 import type { FrameSize } from "./frame_size.js";
 
 // Renders each HTML page to a PNG of exactly the frame size, keeping the transparent background.
+// The pages' fonts are read from the staged fonts folder in outputDir.
 export type RenderPages = (pages: readonly string[], size: FrameSize, outputDir: string) => Promise<string[]>;
 
 type Playwright = typeof import("playwright-core");
@@ -24,10 +26,23 @@ const launchBrowser = async (): Promise<Browser> => {
   }
 };
 
+// Only names of staged fonts are answered; anything else under the origin is not found. No request reaches the network.
+const serveStagedFonts = async (page: Page, outputDir: string): Promise<void> => {
+  await page.route(`${FONT_ORIGIN}/**`, async (route) => {
+    const name = path.posix.basename(new URL(route.request().url()).pathname);
+    const fontPath = path.join(outputDir, STAGED_FONTS_DIR, name);
+    const prefix = `${FONT_ORIGIN}/${STAGED_FONTS_DIR}/`;
+    await (route.request().url() === prefix + name
+      ? route.fulfill({ path: fontPath, headers: { "Access-Control-Allow-Origin": "*" } })
+      : route.fulfill({ status: 404 }));
+  });
+};
+
 export const renderPagesInBrowser: RenderPages = async (pages, size, outputDir) => {
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: size });
+    await serveStagedFonts(page, outputDir);
     const imagePaths: string[] = [];
     for (const [index, html] of pages.entries()) {
       const imagePath = path.join(outputDir, `page-${String(index)}.png`);

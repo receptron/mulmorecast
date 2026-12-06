@@ -1,4 +1,4 @@
-import { type PathStyle, hostPathStyle, quoteFilterPath } from "./burn_args.js";
+import { type AssLayer, assFilter, type PathStyle, hostPathStyle } from "./burn_args.js";
 import type { Telop } from "./subtitle_files.js";
 
 // What the telop layer shows, back to back from time zero: a telop's image (by index) or nothing.
@@ -49,16 +49,13 @@ export const buildTelopConcat = (segments: readonly LayerSegment[], telopImages:
 // Captions are drawn by libass, then the telop layer goes on top; past its end the video passes through.
 export const buildOverlayBurnArgs = (
   inputPath: string,
-  assPath: string,
+  ass: AssLayer,
   concatPath: string,
   outputPath: string,
   pathStyle: PathStyle = hostPathStyle(),
 ): string[] => [
   ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath, "-f", "concat", "-safe", "0", "-i", concatPath],
-  ...[
-    "-filter_complex",
-    `[0:v:0]ass=filename=${quoteFilterPath(assPath, pathStyle)}[c];[1:v]format=rgba[t];[c][t]overlay=eof_action=pass:format=auto,format=yuv420p[v]`,
-  ],
+  ...["-filter_complex", `[0:v:0]${assFilter(ass, pathStyle)}[c];[1:v]format=rgba[t];[c][t]overlay=eof_action=pass:format=auto,format=yuv420p[v]`],
   ...["-map", "[v]", "-map", "0:a:0?", "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "copy", "-movflags", "+faststart"],
   outputPath,
 ];

@@ -21,7 +21,7 @@ describe("quoteFilterPath", () => {
 
 describe("buildBurnArgs", () => {
   it("burns the subtitles into the video and copies the audio", () => {
-    const args = buildBurnArgs("in.mp4", "/work/c.ass", "out.mp4", "posix");
+    const args = buildBurnArgs("in.mp4", { assPath: "/work/c.ass" }, "out.mp4", "posix");
     expect(args).toContain("ass=filename='/work/c.ass'");
     expect(args.join(" ")).toContain("-c:a copy");
     expect(args.at(-1)).toBe("out.mp4");

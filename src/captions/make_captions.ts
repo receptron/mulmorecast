@@ -16,6 +16,7 @@ import { mergeTelops } from "./hand_telops.js";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "./style.js";
 import { buildFrameSizeArgs, parseFrameSize } from "./frame_size.js";
 import { type RenderPages, renderPagesInBrowser } from "./render_pages.js";
+import { stageFonts } from "./stage_fonts.js";
 import { buildAss, buildSrt, type Telop } from "./subtitle_files.js";
 import { buildBlankPage, buildTelopPage } from "./telop_html.js";
 import { buildTopicPrompt, parseTopicReply, type TopicLabel } from "./topic_labels.js";
@@ -110,8 +111,8 @@ const writeAss = async (job: BurnJob, telops: readonly Telop[], workDir: string)
 };
 
 // The telops become designed images laid over the captions; the captions themselves stay with libass.
-const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages, workDir: string): Promise<void> => {
-  const assPath = await writeAss(job, [], workDir);
+const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages, workDir: string, fontsDir: string | undefined): Promise<void> => {
+  const ass = { assPath: await writeAss(job, [], workDir), fontsDir };
   const size = parseFrameSize(await run("ffprobe", buildFrameSizeArgs(job.inputPath)));
   const pages = [buildBlankPage(size), ...job.telops.map((telop) => buildTelopPage(telop.text, job.style, size))];
   const [blankImage, ...telopImages] = await renderPages(pages, size, workDir);
@@ -120,16 +121,17 @@ const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages:
   }
   const concatPath = path.join(workDir, "telops.ffconcat");
   await writeFile(concatPath, buildTelopConcat(buildTelopSchedule(job.telops, job.style.telopDuration_s), telopImages, blankImage));
-  await run("ffmpeg", buildOverlayBurnArgs(job.inputPath, assPath, concatPath, job.outputPath));
+  await run("ffmpeg", buildOverlayBurnArgs(job.inputPath, ass, concatPath, job.outputPath));
 };
 
 export const burnIn = async (job: BurnJob, run: CommandRunner, renderPages: RenderPages): Promise<void> =>
   withWorkDir(async (workDir) => {
+    const fontsDir = await stageFonts(job.style.fonts, workDir);
     if (job.style.telopRenderer === "html" && job.telops.length > 0) {
-      await burnWithHtmlTelops(job, run, renderPages, workDir);
+      await burnWithHtmlTelops(job, run, renderPages, workDir, fontsDir);
       return;
     }
-    await run("ffmpeg", buildBurnArgs(job.inputPath, await writeAss(job, job.telops, workDir), job.outputPath));
+    await run("ffmpeg", buildBurnArgs(job.inputPath, { assPath: await writeAss(job, job.telops, workDir), fontsDir }, job.outputPath));
   });
 
 export interface CaptionResult extends CaptionEdit {

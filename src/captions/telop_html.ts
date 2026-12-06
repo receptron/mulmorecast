@@ -1,3 +1,4 @@
+import { fontFaceCss } from "./font_files.js";
 import type { FrameSize } from "./frame_size.js";
 import { percentSafeArea, type SafeArea } from "./safe_area.js";
 import type { CaptionStyle } from "./style.js";
@@ -43,6 +44,7 @@ const telopCss = (style: CaptionStyle): string => {
   const labelSize_px = Math.round(telop.size * LABEL_SIZE_RATIO);
   const area = percentSafeArea(DESIGN_WIDTH_PX, DESIGN_HEIGHT_PX, style.safeArea_pct);
   return [
+    fontFaceCss(style.fonts),
     `.wrap{position:absolute;top:${String(bannerTop(style, area, labelSize_px))}px;left:${String(area.side)}px;right:${String(area.side)}px;`,
     `padding:0 ${String(SLANT_AND_LABEL_EM)}em;font-size:${String(telop.size)}px;display:flex;justify-content:center}`,
     `.band{position:relative;box-sizing:border-box;max-width:100%;padding:0.2em 0.6em 0.25em;transform:skewX(-8deg);font-size:${String(telop.size)}px;`,

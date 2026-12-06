@@ -8,7 +8,7 @@ import { makeTranslatedCaptions } from "../captions/translate_captions.js";
 import { buildOutputPaths, buildTranslatedCaptionPaths } from "../outputs.js";
 import type { Toolkit } from "../providers/types.js";
 import { readIfPresent } from "../side_files.js";
-import { readStyle } from "./read_style.js";
+import { readStyleWithFonts } from "./read_style.js";
 import type { InputAndOutputDir } from "./transcribe_step.js";
 
 export interface CaptionsStepRequest extends InputAndOutputDir {
@@ -25,7 +25,7 @@ export interface CaptionFilePaths {
 // An SRT, its data file and a copy of the edited video with captions, telops and topic labels burned in.
 export const makeCaptionsFor = async (request: CaptionsStepRequest, tools: Toolkit): Promise<{ captions: CaptionResult; paths: CaptionFilePaths }> => {
   const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
-  const style: CaptionStyle = await readStyle(request.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
+  const style: CaptionStyle = await readStyleWithFonts(request.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
   const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo, dataPath: outputPaths.captionsData };
   const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
   const rules = findCaptionRules(request.rules) ?? DEFAULT_CAPTION_RULES;
@@ -39,7 +39,7 @@ export const translateCaptionsFor = async (
   tools: Toolkit,
 ): Promise<{ translated: CaptionsData; paths: CaptionFilePaths }> => {
   const sourceDataPath = buildOutputPaths(request.inputPath, request.outputDir).captionsData;
-  const style: CaptionStyle = await readStyle(request.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
+  const style: CaptionStyle = await readStyleWithFonts(request.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
   const paths = buildTranslatedCaptionPaths(request.inputPath, request.outputDir, request.language);
   const translated = await makeTranslatedCaptions({ inputPath: request.inputPath, sourceDataPath, paths, language: request.language, style }, tools);
   return { translated, paths };
