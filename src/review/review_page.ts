@@ -4,7 +4,16 @@ import type { TopicLabel } from "../captions/topic_labels.js";
 import type { Chapter } from "../podcast/chapters.js";
 import type { Correction } from "../transcript/corrections.js";
 import type { TimeRange } from "../video/plan_cuts.js";
+import { GENERATED_TEXT_SCRIPT } from "./generated_text_script.js";
 import type { RecordingLine } from "./recording_lines.js";
+
+// One short as the page shows it: where it is cut from, and the words burned into it.
+interface ShortWording {
+  start_s: number;
+  end_s: number;
+  title: string;
+  hook: string;
+}
 
 // The lines show the recording's transcript with the corrections applied. The lines and hand cuts are on the recording's clock, with each line's place in the edited video; telops and
 // what the page saves are on the edited video's clock, moved back to the recording's by the server.
@@ -22,6 +31,8 @@ export interface ReviewData {
   thumbnail?: { catchLine: string; madeFrom: string; path: string; maxChars: number } | undefined;
   // The podcast's title and chapters (on the edited video's clock), its file and what it was made from; absent before podcast ran.
   podcast?: { title: string; chapters: readonly Chapter[]; madeFrom: string; path: string } | undefined;
+  // Each short's place (on the edited video's clock), title and hook, the list's file and limits; absent before shorts ran.
+  shorts?: { shorts: readonly ShortWording[]; madeFrom: string; path: string; maxTitleChars: number; maxHookChars: number } | undefined;
   editsPath: string;
   // Why there is nothing to review, such as a render that failed before writing the edit map.
   problem?: string | undefined;
@@ -70,6 +81,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .wording .time { color: #8fd8ff; font-variant-numeric: tabular-nums; cursor: pointer; }
 .wording input.changed { border-color: #ffe600; }
 .wording input.removing { border-color: #e8175d; text-decoration: line-through; }
+.wording.shorts li { grid-template-columns: 64px 1fr 1fr; }
+.wording.shorts input.removing { text-decoration: none; }
 #catch-line, #podcast-title { flex: 1; }
 #catch-line.changed, #podcast-title.changed { border-color: #ffe600; }
 #podcast-title.removing { border-color: #e8175d; }
@@ -348,79 +361,7 @@ document.getElementById("save-wording").onclick = async () => {
   showWordingSave();
 };
 
-// The thumbnail's catch line in one box; it has to fit on the picture, so the length is shown against the limit.
-const catchInput = document.getElementById("catch-line");
-const catchChanged = () => data.thumbnail !== undefined && catchInput.value !== data.thumbnail.catchLine;
-const catchLength = () => Array.from(catchInput.value.replace(/\\s+/g, " ").trim()).length;
-const showCatchSave = () => {
-  if (data.thumbnail === undefined) {
-    return;
-  }
-  const length = catchLength();
-  const fits = length > 0 && length <= data.thumbnail.maxChars;
-  const count = document.getElementById("catch-count");
-  count.textContent = length + " / " + data.thumbnail.maxChars + " 文字";
-  count.className = fits ? "" : "over";
-  catchInput.className = catchChanged() ? "changed" : "";
-  document.getElementById("save-catch").disabled = !catchChanged() || !fits;
-};
-const renderCatch = () => {
-  if (data.thumbnail === undefined) {
-    document.getElementById("catch-note").textContent = "thumbnail を一度実行すると、ここでサムネイルの見出しを直せます";
-    document.getElementById("catch-actions").style.display = "none";
-    return;
-  }
-  document.getElementById("catch-note").textContent = data.thumbnail.path + " を直します。保存した見出しは、次の thumbnail で文章モデルに聞き直さずに使われます（文字起こしや置き換え、--topic を変えると選び直しになります）";
-  catchInput.value = data.thumbnail.catchLine;
-  catchInput.oninput = showCatchSave;
-  showCatchSave();
-};
-
-document.getElementById("save-catch").onclick = async () => {
-  const button = document.getElementById("save-catch");
-  if (button.disabled || !canEdit()) {
-    return;
-  }
-  button.disabled = true;
-  await postFix("/thumbnail", { madeFrom: data.thumbnail.madeFrom, catchLine: catchInput.value });
-  showCatchSave();
-};
-
-// The podcast's title and chapter titles: only the words change, so none may be left blank.
-const podcastTitle = document.getElementById("podcast-title");
-const chapterInputs = () => wordingInputs("chapters");
-const podcastChanged = () =>
-  data.podcast !== undefined && (podcastTitle.value !== data.podcast.title || chapterInputs().some((input) => input.className !== ""));
-const showPodcastSave = () => {
-  if (data.podcast === undefined) {
-    return;
-  }
-  const blank = [podcastTitle, ...chapterInputs()].some((input) => input.value.trim() === "");
-  podcastTitle.className = podcastTitle.value.trim() === "" ? "removing" : podcastTitle.value === data.podcast.title ? "" : "changed";
-  document.getElementById("save-podcast").disabled = !podcastChanged() || blank;
-};
-const renderPodcast = () => {
-  if (data.podcast === undefined) {
-    document.getElementById("podcast-note").textContent = "podcast を一度実行すると、ここで番組の題と章の題を直せます";
-    document.getElementById("podcast-actions").style.display = "none";
-    return;
-  }
-  document.getElementById("podcast-note").textContent = data.podcast.path + " を直します。空にはできません。保存した題は、次の podcast で文章モデルに聞き直さずに使われます（文字起こしや置き換えを変えると作り直しになります）";
-  podcastTitle.value = data.podcast.title;
-  podcastTitle.oninput = showPodcastSave;
-  document.getElementById("chapter-wording").replaceChildren(...data.podcast.chapters.map((chapter, index) => wordingRow(chapter, "chapters", index, showPodcastSave)));
-  showPodcastSave();
-};
-
-document.getElementById("save-podcast").onclick = async () => {
-  const button = document.getElementById("save-podcast");
-  if (button.disabled || !canEdit()) {
-    return;
-  }
-  button.disabled = true;
-  await postFix("/podcast", { madeFrom: data.podcast.madeFrom, title: podcastTitle.value, chapters: chapterInputs().map((input) => input.value) });
-  showPodcastSave();
-};
+${GENERATED_TEXT_SCRIPT}
 
 video.addEventListener("timeupdate", () => {
   document.getElementById("now").textContent = format(video.currentTime);
@@ -507,6 +448,10 @@ const startRender = async (request, question) => {
     status("保存前の題の直しがあります。先に「題と章を保存」を押してください", true);
     return;
   }
+  if (shortsChanged()) {
+    status("保存前のショートの直しがあります。先に「ショートの文言を保存」を押してください", true);
+    return;
+  }
   if (!confirm(question)) {
     return;
   }
@@ -548,6 +493,7 @@ render();
 renderWording();
 renderCatch();
 renderPodcast();
+renderShorts();
 setRenderBusy(false);
 pollRender();
 `;
@@ -615,6 +561,12 @@ const BODY = `
     <button class="primary" id="save-podcast" disabled>題と章を保存</button>
   </div>
   <ul class="wording" id="chapter-wording"></ul>
+  <h1>ショートの題と一言</h1>
+  <p class="legend" id="shorts-note"></p>
+  <div class="controls" id="shorts-actions">
+    <button class="primary" id="save-shorts" disabled>ショートの文言を保存</button>
+  </div>
+  <ul class="wording shorts" id="short-wording"></ul>
 </main>
 <aside>
   <div class="legend"><span class="run cut-hand">手でカット</span><span class="run cut-auto">自動でカット</span>（取り消し線は書き出しで消える部分）</div>

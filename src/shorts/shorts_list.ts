@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { HandFixOrigin } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
 import type { ShortClip } from "./clip_plan.js";
 
@@ -7,7 +8,7 @@ export interface RenderedShort extends ShortClip {
 }
 
 // Times are on the clock of the video the shorts were cut from.
-export const serializeShortsList = (shorts: readonly RenderedShort[], topics: readonly string[] = []): string =>
+export const serializeShortsList = (shorts: readonly RenderedShort[], topics: readonly string[] = [], origin: HandFixOrigin = {}): string =>
   `${JSON.stringify(
     {
       shorts: shorts.map((short) => ({
@@ -20,14 +21,24 @@ export const serializeShortsList = (shorts: readonly RenderedShort[], topics: re
         ...(short.topic === undefined ? {} : { topic: topics.at(short.topic) }),
         reason: short.reason,
       })),
+      ...origin,
     },
     null,
     2,
   )}\n`;
 
-// The clip files a previous list names, as bare file names (never a path, so nothing outside its directory is named).
+const parsedOrUndefined = (jsonText: string): unknown => {
+  try {
+    return JSON.parse(jsonText);
+  } catch {
+    return undefined;
+  }
+};
+
+// The clip files a previous list names, as bare file names (never a path, so nothing outside its directory is named);
+// a list that does not read names none, so it is only replaced.
 export const listedClipFiles = (jsonText: string): string[] => {
-  const json: unknown = JSON.parse(jsonText);
+  const json = parsedOrUndefined(jsonText);
   const entries: unknown = isRecord(json) ? json["shorts"] : undefined;
   return (Array.isArray(entries) ? entries : [])
     .map((entry: unknown) => (isRecord(entry) ? entry["file"] : undefined))

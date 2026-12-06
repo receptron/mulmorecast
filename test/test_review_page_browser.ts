@@ -5,6 +5,7 @@ import path from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ReviewData } from "../src/review/review_page.js";
+import { DEFAULT_SHORT_LIMITS } from "../src/shorts/shorts_prompt.js";
 import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
 import type { ReviewSession } from "../src/review/review_server.js";
 import { listenForReview } from "../src/review/review_session.js";
@@ -44,12 +45,14 @@ const sessionIn = (name: string, data: Omit<ReviewData, "title" | "editsPath">, 
     captionsPath: path.join(workDir, `${name}.edited.captions.json`),
     thumbnailPlanPath: path.join(workDir, `${name}.edited.thumbnail.json`),
     podcastOutlinePath: path.join(workDir, `${name}.edited.podcast.json`),
+    shortsListPath: path.join(workDir, `${name}.edited.shorts.json`),
     nextSteps: {
       afterEdit: "Run video.",
       afterCorrections: "Run captions.",
       afterCaptionFixes: "Burn captions.",
       afterCatchLineFix: "Run thumbnail.",
       afterPodcastFix: "Run podcast.",
+      afterShortsFix: "Run shorts.",
     },
   };
 };
@@ -314,6 +317,9 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator("#podcast-note").textContent()).resolves.toContain("podcast を一度実行すると");
         await expect(page.locator("#podcast-actions").isHidden()).resolves.toBe(true);
         await expect(page.locator("#chapter-wording input").count()).resolves.toBe(0);
+        await expect(page.locator("#shorts-note").textContent()).resolves.toContain("shorts を一度実行すると");
+        await expect(page.locator("#shorts-actions").isHidden()).resolves.toBe(true);
+        await expect(page.locator("#short-wording input").count()).resolves.toBe(0);
       });
     },
     BROWSER_TIMEOUT_MS,
@@ -355,6 +361,108 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator("#status").textContent()).resolves.toMatch(/^catch line "仕様書は 不要" saved .*Run thumbnail\.$/u);
       });
       expect(JSON.parse(readFileSync(planPath, "utf8"))).toStrictEqual({ ...plan, catchLine: "仕様書は 不要", handFixed: true });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "edits the shorts' titles and hooks against their limits, lets a hook be blank, refuses a render while unsaved, and saves the list",
+    async () => {
+      const listPath = path.join(workDir, "shorts.edited.shorts.json");
+      const list = {
+        shorts: [
+          { file: "shorts.edited.short-01.mp4", start_s: 5, end_s: 39, title: "<b>一本目</b>", hook: "なぜ?", keywords: ["行目"], reason: "完結" },
+          { file: "shorts.edited.short-02.mp4", start_s: 70.5, end_s: 120, title: "二本目", hook: "", keywords: [], reason: "短い" },
+        ],
+        madeFrom: "abc",
+      };
+      writeFileSync(listPath, JSON.stringify(list));
+      const job = createRenderJob(
+        [{ name: "video", args: ["video"] }],
+        () => Promise.resolve(),
+        () => Promise.resolve(),
+      );
+      const shorts = {
+        shorts: list.shorts.map(({ start_s, end_s, title, hook }) => ({ start_s, end_s, title, hook })),
+        madeFrom: "abc",
+        path: listPath,
+        maxTitleChars: DEFAULT_SHORT_LIMITS.maxTitleChars,
+        maxHookChars: DEFAULT_SHORT_LIMITS.maxHookChars,
+      };
+      const session = sessionIn("shorts", { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0, shorts }, undefined, job);
+      await onPage(session, async (page, dialogs) => {
+        const titles = page.locator('#short-wording input[data-list="short-titles"]');
+        const hooks = page.locator('#short-wording input[data-list="short-hooks"]');
+        const save = page.locator("#save-shorts");
+        await expect(titles.nth(0).inputValue()).resolves.toBe("<b>一本目</b>");
+        await expect(page.locator("#short-wording b").count()).resolves.toBe(0);
+        await expect(hooks.nth(0).inputValue()).resolves.toBe("なぜ?");
+        await expect(hooks.nth(1).inputValue()).resolves.toBe("");
+        await expect(page.locator("#short-wording .time").allTextContents()).resolves.toEqual(["0:05.00", "1:10.50"]);
+        await expect(save.isDisabled()).resolves.toBe(true);
+        await titles.nth(0).fill(" ");
+        await expect(titles.nth(0).getAttribute("class")).resolves.toBe("removing");
+        await expect(save.isDisabled()).resolves.toBe(true);
+        await titles.nth(0).fill("あ".repeat(DEFAULT_SHORT_LIMITS.maxTitleChars + 1));
+        await expect(save.isDisabled()).resolves.toBe(true);
+        await titles.nth(0).fill("直した題");
+        await expect(titles.nth(0).getAttribute("class")).resolves.toBe("changed");
+        await expect(save.isDisabled()).resolves.toBe(false);
+        await hooks.nth(1).fill("あ".repeat(DEFAULT_SHORT_LIMITS.maxHookChars + 1));
+        await expect(hooks.nth(1).getAttribute("class")).resolves.toBe("removing");
+        await expect(save.isDisabled()).resolves.toBe(true);
+        await hooks.nth(1).fill(" えっ ");
+        await hooks.nth(0).fill("");
+        await expect(hooks.nth(0).getAttribute("class")).resolves.toBe("changed");
+        await expect(save.isDisabled()).resolves.toBe(false);
+        await page.click("#render");
+        await expect(page.locator("#status").textContent()).resolves.toContain("先に「ショートの文言を保存」");
+        expect(dialogs).toEqual([]);
+        await page.click("#save-shorts");
+        await page.waitForSelector("#status:has-text('saved')");
+        await expect(page.locator("#status").textContent()).resolves.toMatch(/^titles and hooks of 2 shorts saved .*Run shorts\.$/u);
+      });
+      expect(JSON.parse(readFileSync(listPath, "utf8"))).toStrictEqual({
+        ...list,
+        shorts: [
+          { ...list.shorts[0], title: "直した題", hook: "" },
+          { ...list.shorts[1], hook: "えっ" },
+        ],
+        handFixed: true,
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "takes no change to the shorts' wording while a render runs",
+    async () => {
+      const gate = { open: (): void => undefined };
+      const held = new Promise<void>((resolve) => {
+        gate.open = resolve;
+      });
+      const job = createRenderJob(
+        [{ name: "video", args: ["video"] }],
+        () => held,
+        () => Promise.resolve(),
+      );
+      const shorts = {
+        shorts: [{ start_s: 5, end_s: 39, title: "一本目", hook: "なぜ?" }],
+        madeFrom: "abc",
+        path: path.join(workDir, "shorts-busy.edited.shorts.json"),
+        maxTitleChars: DEFAULT_SHORT_LIMITS.maxTitleChars,
+        maxHookChars: DEFAULT_SHORT_LIMITS.maxHookChars,
+      };
+      const session = sessionIn("shorts-busy", { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0, shorts }, undefined, job);
+      await onPage(session, async (page) => {
+        await page.click("#render");
+        await page.waitForSelector("#render-status:has-text('書き出し中: video')");
+        await expect(page.locator("#short-wording input").count()).resolves.toBe(2);
+        await expect(page.locator("#short-wording input").nth(0).isDisabled()).resolves.toBe(true);
+        await expect(page.locator("#short-wording input").nth(1).isDisabled()).resolves.toBe(true);
+        gate.open();
+        await page.waitForSelector("#status:has-text('書き出しが終わりました')");
+      });
     },
     BROWSER_TIMEOUT_MS,
   );

@@ -46,6 +46,8 @@ const USAGE = [
   `    --max-length      longest short in seconds (default ${String(DEFAULT_SHORT_LIMITS.maxLength_s)})`,
   '    --topic           what the shorts should be about, e.g. --topic "Bill Gates"; give it again for more topics',
   "               each short opens with a hook line, emphasises its keywords in the captions, and pops in its telops",
+  "    --regenerate      ask the text model again even when <name>.shorts.json holds titles and hooks fixed in review",
+  "                      (it is kept in <name>.shorts.old.json, or .old-2.json and on)",
   "  publish      write <name>.youtube.md (title candidates, description with chapters, tags) and, when <name>.shorts.json",
   "               lists shorts, <name>.shorts.md (a title, description and hashtags for each) with the text model",
   "  review       open a local page (127.0.0.1 only) to watch <name>.edited.mp4 with its transcript, mark cuts and telops,",
@@ -116,6 +118,7 @@ export interface ShortsCommand extends StyledCommand {
   kind: "shorts";
   limits: ShortLimits;
   topics: string[];
+  regenerate?: boolean;
 }
 
 export interface ReviewCommand extends InputAndOutput {
@@ -336,6 +339,7 @@ const SHORTS_OPTIONS = {
   "min-length": { type: "string" },
   "max-length": { type: "string" },
   topic: { type: "string", multiple: true },
+  regenerate: { type: "boolean" },
 } as const;
 
 const parseShortsCommand = (argv: readonly string[]): ParsedCommand => {
@@ -349,7 +353,11 @@ const parseShortsCommand = (argv: readonly string[]): ParsedCommand => {
   const stylePath = values.style;
   const limits = { ...DEFAULT_SHORT_LIMITS, minLength_s, maxLength_s };
   const topics = readTopics(values.topic);
-  return { command: { kind: "shorts", ...readInputAndOutput(positionals), limits, topics, ...(stylePath === undefined ? {} : { stylePath }) }, configPath };
+  const regenerate = values.regenerate === true ? { regenerate: true } : {};
+  return {
+    command: { kind: "shorts", ...readInputAndOutput(positionals), limits, topics, ...(stylePath === undefined ? {} : { stylePath }), ...regenerate },
+    configPath,
+  };
 };
 
 const COMMAND_KINDS: readonly Command["kind"][] = ["video", "review", "transcribe", "check", "blog", "podcast", "publish", "captions", "thumbnail", "shorts"];

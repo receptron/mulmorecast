@@ -20,7 +20,8 @@
 | `talk.edited.captions.old.json`、`.old-2.json` など            | `captions`（手で直した文言を作り直すとき）                  | あなた（よけておいた直し）                                                                               |
 | `talk.edited.en.srt`、`.en.captions.json`、`.en.captioned.mp4` | `captions --translate en`（どの言語タグでも）               | SRT を YouTube に別の字幕として登録します                                                                |
 | `talk.edited.short-01.mp4` など                                | `shorts`                                                    | —                                                                                                        |
-| `talk.edited.shorts.json`                                      | `shorts`                                                    | 次の `shorts`（載っている動画を消します）、`publish`                                                     |
+| `talk.edited.shorts.json`                                      | `shorts`、`review`（題と一言の直し）                        | 次の `shorts`（載っている動画を消し、手で直した題と一言をそのまま使います）、`publish`、`review`         |
+| `talk.edited.shorts.old.json`、`.old-2.json` など              | `shorts`（手で直した題と一言を選び直すとき）                | あなた（よけておいた直し）                                                                               |
 | `talk.edited.thumbnail.jpg`                                    | `thumbnail`                                                 | —                                                                                                        |
 | `talk.edited.thumbnail.json`                                   | `thumbnail`、`review`（キャッチコピーの直し）               | 次の `thumbnail`（手で直したキャッチコピーをそのまま使います）、`review`                                 |
 | `talk.edited.thumbnail.old.json`、`.old-2.json` など           | `thumbnail`（手で直したキャッチコピーを選び直すとき）       | あなた（よけておいた直し）                                                                               |
@@ -51,6 +52,6 @@
 
 **ポッドキャストの構成**（`*.podcast.json`）: `{ "title", "chapters": [{ "start_s", "title" }], "madeFrom" }`。文章モデルが選んだ題名とチャプターです。始まりの時刻は `podcast` に渡した動画の時刻です。チャプターは 0 から始まり、それぞれ一つ前より後に始まります。そうでないファイルは読み込みを断ります。`madeFrom` は置き換えを反映した文字起こしの時刻付きの行（文章モデルが読むもの）、発話の正確な始まり、話の終わり、チャプターの最短の長さから計算した値です。確認ページで保存すると題を置き換え（始まりは変えません）、`"handFixed": true` が付きます。使い回しの決まりはサムネイルの選択と同じで、よけておくファイルは `*.podcast.old.json` です。
 
-**ショート動画の一覧**（`*.shorts.json`）: `{ "shorts": [{ "file", "start_s", "end_s", "title", "hook", "keywords", "topic", "reason" }] }`。時刻は切り出し元の動画の時刻です。`hook` は最初の一言（なければ空）、`keywords` は目立たせた言葉、`topic` はその場面が答えた `--topic`（付けなかったときは項目ごとありません）、`reason` は単独で成り立つ理由です。
+**ショート動画の一覧**（`*.shorts.json`）: `{ "shorts": [{ "file", "start_s", "end_s", "title", "hook", "keywords", "topic", "reason" }], "madeFrom" }`。時刻は切り出し元の動画の時刻です。`hook` は最初の一言（なければ空）、`keywords` は目立たせた言葉、`topic` はその場面が答えた `--topic`（付けなかったときは項目ごとありません）、`reason` は単独で成り立つ理由です。`madeFrom` は、置き換えを反映した文字起こしの時刻付きの行、発話の正確な端と単語の時刻、長さと文字数の上限、`--topic` から作った値です。確認ページから保存すると、題と一言だけを置き換えて `"handFixed": true` を付けます。使い回しの決まりはサムネイルの選択と同じで、よけておくファイルは `*.shorts.old.json` です。
 
 **手での編集**（`*.edits.json`）: [設定](configuration.md#手での編集-nameeditsjson)を参照してください。

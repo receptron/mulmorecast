@@ -21,6 +21,15 @@ import {
   serializeThumbnailPlanFile,
   type ThumbnailPlanFile,
 } from "../thumbnail/thumbnail_plan_file.js";
+import {
+  applyShortsFix,
+  parseShortsFix,
+  parseShortsListFile,
+  serializeShortsListFile,
+  type ShortsFix,
+  type ShortsListFile,
+} from "../shorts/shorts_list_file.js";
+import { DEFAULT_SHORT_LIMITS } from "../shorts/shorts_prompt.js";
 import { appendToEditsJson, removeFromEditsJson } from "./append_edits.js";
 import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
@@ -44,8 +53,17 @@ export interface ReviewSession {
   thumbnailPlanPath: string;
   // The podcast's outline, whose title and chapter titles the page corrects.
   podcastOutlinePath: string;
+  // The shorts list, whose titles and hooks the page corrects.
+  shortsListPath: string;
   // What to run after saving, shown on the page: cuts and telops change the edited video, corrections only the outputs.
-  nextSteps: { afterEdit: string; afterCorrections: string; afterCaptionFixes: string; afterCatchLineFix: string; afterPodcastFix: string };
+  nextSteps: {
+    afterEdit: string;
+    afterCorrections: string;
+    afterCaptionFixes: string;
+    afterCatchLineFix: string;
+    afterPodcastFix: string;
+    afterShortsFix: string;
+  };
   // Renders the final version from the page; undefined where the page cannot (the save tests).
   render?: RenderJob | undefined;
 }
@@ -306,6 +324,18 @@ const routeRead = async (session: ReviewSession, path: string, request: Incoming
   return false;
 };
 
+// Title and hook lengths are the ones the model is held to; the command line does not change them.
+const SHORTS_FIX: HandFixEndpoint<ShortsFix, ShortsListFile> = {
+  path: (session) => session.shortsListPath,
+  madeBy: "shorts",
+  parseFix: (body) => parseShortsFix(body, DEFAULT_SHORT_LIMITS),
+  parseFile: parseShortsListFile,
+  apply: applyShortsFix,
+  serialize: serializeShortsListFile,
+  saved: (fixed) => `titles and hooks of ${String(fixed.shorts.length)} shorts`,
+  nextStep: (session) => session.nextSteps.afterShortsFix,
+};
+
 type PostHandler = (session: ReviewSession, request: IncomingMessage, response: ServerResponse) => Promise<void>;
 
 const POSTS: ReadonlyMap<string, PostHandler> = new Map([
@@ -313,6 +343,7 @@ const POSTS: ReadonlyMap<string, PostHandler> = new Map([
   ["/captions", saveHandFix(CAPTION_FIXES)],
   ["/thumbnail", saveHandFix(CATCH_LINE_FIX)],
   ["/podcast", saveHandFix(PODCAST_FIX)],
+  ["/shorts", saveHandFix(SHORTS_FIX)],
   ["/render", startRender],
 ]);
 
