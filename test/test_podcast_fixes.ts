@@ -49,12 +49,12 @@ const SAVED: PodcastOutlineFile = {
 describe("podcastSource", () => {
   const MIN_CHAPTER_S = 60;
   const base = podcastSource(TRANSCRIPT, MIN_CHAPTER_S);
-  const withSegments = (change: (segment: TranscriptSegment) => TranscriptSegment): Transcript => ({
+  const withSegments = (change: (segment: TranscriptSegment, index: number) => TranscriptSegment): Transcript => ({
     ...TRANSCRIPT,
     segments: TRANSCRIPT.segments.map(change),
   });
 
-  it("is the same for the same transcript, and ignores word timings and silent lines", () => {
+  it("is the same for the same transcript, and ignores word timings and the end of a line before the last", () => {
     expect(podcastSource(structuredClone(TRANSCRIPT), MIN_CHAPTER_S)).toBe(base);
     const words = [{ start_s: 0, end_s: 1, text: "はじめ", probability: 0.9 }];
     expect(
@@ -63,14 +63,15 @@ describe("podcastSource", () => {
         MIN_CHAPTER_S,
       ),
     ).toBe(base);
-    const silent = { ...TRANSCRIPT, segments: [...TRANSCRIPT.segments, { start_s: 210, end_s: 215, text: " ", words: [] }] };
-    expect(podcastSource(silent, MIN_CHAPTER_S)).toBe(base);
+    const earlierEnd = withSegments((segment, index) => (index === 0 ? { ...segment, end_s: segment.end_s - 1 } : segment));
+    expect(podcastSource(earlierEnd, MIN_CHAPTER_S)).toBe(base);
   });
 
   it.each([
     ["a line's text", withSegments((segment) => ({ ...segment, text: `${segment.text}です` })), MIN_CHAPTER_S],
     ["a line's start", withSegments((segment) => ({ ...segment, start_s: segment.start_s + 0.1 })), MIN_CHAPTER_S],
-    ["a line's end", withSegments((segment) => ({ ...segment, end_s: segment.end_s + 1 })), MIN_CHAPTER_S],
+    ["the end of the speech", withSegments((segment) => ({ ...segment, end_s: segment.end_s + 1 })), MIN_CHAPTER_S],
+    ["a blank line the model reads", { ...TRANSCRIPT, segments: [...TRANSCRIPT.segments, { start_s: 210, end_s: 215, text: " ", words: [] }] }, MIN_CHAPTER_S],
     ["the shortest chapter", TRANSCRIPT, MIN_CHAPTER_S + 1],
   ])("changes with %s", (_name, transcript, minChapter_s) => {
     expect(podcastSource(transcript, minChapter_s)).not.toBe(base);
@@ -90,6 +91,13 @@ describe("parsePodcastOutlineFile", () => {
     ['{"title": "a", "chapters": [{"start_s": "0:00", "title": "a"}]}', "chapters[0] must be"],
     ['{"title": "a", "chapters": [{"start_s": 0, "title": " "}]}', "chapters[0].title must be some words"],
     ['{"title": "a", "chapters": [{"start_s": 0, "title": "a"}], "handFixed": 1}', '"handFixed" must be true or false'],
+    ['{"title": "a", "chapters": [{"start_s": 5, "title": "a"}]}', "chapters[0] must start at 0"],
+    ['{"title": "a", "chapters": [{"start_s": -1, "title": "a"}]}', "chapters[0] must start at 0"],
+    ['{"title": "a", "chapters": [{"start_s": 0, "title": "a"}, {"start_s": 0, "title": "b"}]}', "chapters[1] must start after chapters[0]"],
+    [
+      '{"title": "a", "chapters": [{"start_s": 0, "title": "a"}, {"start_s": 90, "title": "b"}, {"start_s": 60, "title": "c"}]}',
+      "chapters[2] must start after chapters[1]",
+    ],
   ])("refuses %s", (text, message) => {
     expect(() => parsePodcastOutlineFile(text)).toThrow(message);
   });

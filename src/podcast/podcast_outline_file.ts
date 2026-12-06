@@ -1,17 +1,21 @@
 import { type HandFixOrigin, hashSource, oneLine, readHandFixOrigin } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
+import { speechEnd_s, spokenSegments } from "../transcript/sections.js";
+import { formatTranscriptLines } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
 import type { Chapter, PodcastOutline } from "./chapters.js";
 
 // <name>.podcast.json: the outline the podcast was cut by, kept so a title fixed on the review page is used again.
 export interface PodcastOutlineFile extends PodcastOutline, HandFixOrigin {}
 
-// The model reads the spoken lines; their starts place the chapter breaks and the last end bounds the last chapter.
+// What the outline depends on: the lines the model reads, the spoken starts breaks snap to, and the end of the speech.
 // Word timings and the prompt's instructions are left out: a newer prompt does not make a hand fix stale.
 export const podcastSource = (transcript: Transcript, minChapter_s: number): string =>
   hashSource({
     minChapter_s,
-    lines: transcript.segments.filter((segment) => segment.text.trim() !== "").map(({ start_s, end_s, text }) => ({ start_s, end_s, text })),
+    lines: formatTranscriptLines(transcript),
+    starts_s: spokenSegments(transcript).map((segment) => segment.start_s),
+    end_s: speechEnd_s(transcript),
   });
 
 const readTitle = (value: unknown, name: string): string => {
@@ -30,12 +34,25 @@ const readChapter = (value: unknown, index: number): Chapter => {
   return { start_s: value["start_s"], title: readTitle(value["title"], `${name}.title`) };
 };
 
+// The podcast plays the chapters back to back, so they open at 0:00 and each starts after the one before.
+const checkOrder = (chapters: readonly Chapter[]): void => {
+  chapters.forEach((chapter, index) => {
+    const before_s = index === 0 ? undefined : chapters.at(index - 1)?.start_s;
+    const inOrder = before_s === undefined ? chapter.start_s === 0 : chapter.start_s > before_s;
+    if (!inOrder) {
+      throw new Error(index === 0 ? "chapters[0] must start at 0" : `chapters[${String(index)}] must start after chapters[${String(index - 1)}]`);
+    }
+  });
+};
+
 export const parsePodcastOutlineFile = (jsonText: string): PodcastOutlineFile => {
   const json: unknown = JSON.parse(jsonText);
   if (!isRecord(json) || !Array.isArray(json["chapters"]) || json["chapters"].length === 0) {
     throw new Error('expected {"title": "...", "chapters": [{"start_s": seconds, "title": "..."}]}');
   }
-  return { title: readTitle(json["title"], '"title"'), chapters: json["chapters"].map(readChapter), ...readHandFixOrigin(json) };
+  const chapters = json["chapters"].map(readChapter);
+  checkOrder(chapters);
+  return { title: readTitle(json["title"], '"title"'), chapters, ...readHandFixOrigin(json) };
 };
 
 export const serializePodcastOutlineFile = (outline: PodcastOutlineFile): string => `${JSON.stringify(outline, undefined, 2)}\n`;

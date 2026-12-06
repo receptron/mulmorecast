@@ -4,7 +4,7 @@ interface Timed {
   start_s: number;
 }
 
-const spokenSegments = (transcript: Transcript): TranscriptSegment[] => transcript.segments.filter((segment) => segment.text.trim() !== "");
+export const spokenSegments = (transcript: Transcript): TranscriptSegment[] => transcript.segments.filter((segment) => segment.text.trim() !== "");
 
 // A silent segment after the last words is not speech, so it neither admits a section nor lengthens the last one.
 export const speechEnd_s = (transcript: Transcript): number => Math.max(0, ...spokenSegments(transcript).map((segment) => segment.end_s));
