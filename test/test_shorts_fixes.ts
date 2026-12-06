@@ -255,6 +255,20 @@ describe("makeShorts with a kept list", () => {
     expect(run.readList().shorts.map((short) => short.title)).toEqual(["一本目"]);
   });
 
+  it("removes every clip the set-aside list named when the new pick has fewer", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const run = setUp("fewer");
+    await run.make();
+    const list = run.readList();
+    const second = { ...SAVED.shorts[1], file: "talk.short-02.mp4" };
+    writeFileSync(run.paths.listPath, serializeShortsListFile({ ...list, shorts: [...list.shorts, second], handFixed: true }));
+    writeFileSync(run.paths.clipPath(2), "old clip");
+    await run.make({ regenerate: true });
+    expect(existsSync(run.paths.clipPath(2))).toBe(false);
+    expect(run.readList().shorts.map((short) => short.file)).toEqual(["talk.short-01.mp4"]);
+    expect(parseShortsListFile(readFileSync(setAsidePath(run.paths.listPath), "utf8")).shorts).toHaveLength(2);
+  });
+
   it("records the topics it was asked about, so other topics pick again", async () => {
     const run = setUp("topics");
     await run.make({ topics: ["教育"] });
