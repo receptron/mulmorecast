@@ -2,9 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { applyCaptionFixes, type CaptionsInputs, captionsSource, decideCaptions, parseCaptionFixes } from "../src/captions/caption_fixes.js";
+import { applyCaptionFixes, type CaptionsInputs, captionsSource, parseCaptionFixes } from "../src/captions/caption_fixes.js";
+import { decideHandFixes } from "../src/hand_fixes.js";
+import { setAsidePath } from "../src/set_aside.js";
 import { type CaptionsData, parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
-import { DEFAULT_CAPTION_OPTIONS, makeCaptions, setAsidePath } from "../src/captions/make_captions.js";
+import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import type { CommandRunner } from "../src/run_command.js";
 import type { Transcript } from "../src/transcript/transcript.js";
@@ -55,19 +57,19 @@ describe("captionsSource", () => {
 
 const NO_ORIGIN_SAVED: CaptionsData = { cues: SAVED.cues, telops: SAVED.telops, topics: SAVED.topics };
 const NO_ORIGIN: CaptionsData = { cues: [], telops: [], topics: [], handFixed: true };
-const DECISIONS: [string, CaptionsData | undefined, boolean, ReturnType<typeof decideCaptions>][] = [
-  ["no file", undefined, false, { plan: "word", setsAsideHandFixes: false }],
-  ["a worded file", SAVED, false, { plan: "word", setsAsideHandFixes: false }],
+const DECISIONS: [string, CaptionsData | undefined, boolean, ReturnType<typeof decideHandFixes>][] = [
+  ["no file", undefined, false, { plan: "generate", setsAsideHandFixes: false }],
+  ["a worded file", SAVED, false, { plan: "generate", setsAsideHandFixes: false }],
   ["hand fixes that match", { ...SAVED, handFixed: true }, false, { plan: "reuse", setsAsideHandFixes: false }],
-  ["hand fixes that match, with --regenerate", { ...SAVED, handFixed: true }, true, { plan: "word", setsAsideHandFixes: true }],
-  ["hand fixes for another transcript", { ...SAVED, handFixed: true, madeFrom: "other" }, false, { plan: "word", setsAsideHandFixes: true }],
-  ["hand fixes without madeFrom", NO_ORIGIN, false, { plan: "word", setsAsideHandFixes: true }],
-  ["handFixed false", { ...SAVED, handFixed: false }, false, { plan: "word", setsAsideHandFixes: false }],
+  ["hand fixes that match, with --regenerate", { ...SAVED, handFixed: true }, true, { plan: "generate", setsAsideHandFixes: true }],
+  ["hand fixes for another transcript", { ...SAVED, handFixed: true, madeFrom: "other" }, false, { plan: "generate", setsAsideHandFixes: true }],
+  ["hand fixes without madeFrom", NO_ORIGIN, false, { plan: "generate", setsAsideHandFixes: true }],
+  ["handFixed false", { ...SAVED, handFixed: false }, false, { plan: "generate", setsAsideHandFixes: false }],
 ];
 
-describe("decideCaptions", () => {
+describe("decideHandFixes with captions", () => {
   it.each(DECISIONS)("%s", (_name, saved, regenerate, expected) => {
-    expect(decideCaptions(saved, "abc", regenerate)).toEqual(expected);
+    expect(decideHandFixes(saved, "abc", regenerate)).toEqual(expected);
   });
 });
 

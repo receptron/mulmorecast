@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hashSource, oneLine } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
 import type { Transcript } from "../transcript/transcript.js";
 import type { CaptionRuleName } from "./caption_rules.js";
@@ -15,24 +15,7 @@ export interface CaptionsInputs {
 }
 
 // What the captions were worded from: the same inputs give the same lines, so hand fixes still line up.
-export const captionsSource = (transcript: Transcript, inputs: CaptionsInputs): string =>
-  createHash("sha256")
-    .update(JSON.stringify({ ...inputs, transcript }))
-    .digest("hex");
-
-type CaptionsPlan = "reuse" | "word";
-
-export interface CaptionsDecision {
-  plan: CaptionsPlan;
-  // Hand fixes that this run words over, so they are kept aside first.
-  setsAsideHandFixes: boolean;
-}
-
-export const decideCaptions = (saved: CaptionsData | undefined, source: string, regenerate: boolean): CaptionsDecision => {
-  const handFixed = saved?.handFixed === true;
-  const reuse = handFixed && !regenerate && saved.madeFrom === source;
-  return { plan: reuse ? "reuse" : "word", setsAsideHandFixes: handFixed && !reuse };
-};
+export const captionsSource = (transcript: Transcript, inputs: CaptionsInputs): string => hashSource({ ...inputs, transcript });
 
 // The page sends every caption line, telop and topic label in the file's order: the text to keep, blank to remove.
 export interface CaptionFixes {
@@ -62,8 +45,6 @@ export const parseCaptionFixes = (jsonText: string): CaptionFixes => {
     topics: json["topics"] === undefined ? undefined : readTexts(json["topics"], "topics"),
   };
 };
-
-const oneLine = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
 
 const keepFixed = <Item extends { text: string }>(items: readonly Item[], texts: readonly string[], name: string): Item[] => {
   if (texts.length !== items.length) {

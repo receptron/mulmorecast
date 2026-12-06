@@ -1,16 +1,22 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { writeFileAtomic } from "../atomic_write.js";
 import { requireFontFiles, stageFonts } from "../captions/stage_fonts.js";
+import { decideHandFixes } from "../hand_fixes.js";
 import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
+import { setAside } from "../set_aside.js";
+import { readIfPresent } from "../side_files.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
+import type { Transcript } from "../transcript/transcript.js";
 import { probeVideo } from "../video/probe_video.js";
 import { candidateTimes, DEFAULT_CANDIDATE_OPTIONS, TOPIC_CANDIDATE_OPTIONS } from "./candidate_times.js";
 import { composeThumbnail } from "./composition.js";
 import { createFaceDetector, type FaceDetector } from "./face_detector.js";
 import { type FrameMeasures, measureFrames, pickBestFrame, splitFrames } from "./frame_score.js";
+import { parseThumbnailPlanFile, serializeThumbnailPlanFile, thumbnailSource } from "./thumbnail_plan_file.js";
 import { buildThumbnailPrompt, MAX_CATCH_CHARS, parseThumbnailReply, type ThumbnailPlan } from "./thumbnail_prompt.js";
 import {
   buildFaceGrabArgs,
@@ -29,6 +35,14 @@ export interface ThumbnailOptions {
   style: ThumbnailStyle;
   // What the thumbnail should be about; undefined lets the model pick from the whole talk.
   topic: string | undefined;
+  // Where the model's choice is kept, so a catch line fixed on the review page is used again; absent keeps nothing.
+  saving?: ThumbnailPlanSaving;
+}
+
+interface ThumbnailPlanSaving {
+  planPath: string;
+  regenerate: boolean;
+  warn: (message: string) => void;
 }
 
 export const DEFAULT_THUMBNAIL_OPTIONS: ThumbnailOptions = { style: DEFAULT_THUMBNAIL_STYLE, topic: undefined };
@@ -38,6 +52,8 @@ export interface ThumbnailResult {
   time_s: number;
   candidateCount: number;
   faceFound: boolean;
+  // True when the hand-fixed catch line was used as saved, without the text model.
+  reused: boolean;
 }
 
 // Counting characters is where a model slips most, so one wrong-length answer is sent back once.
@@ -58,6 +74,33 @@ const planThumbnail = async (prompt: string, text: TextModel): Promise<Thumbnail
       throw new Error(`${retryError instanceof Error ? retryError.message : String(retryError)} (twice)`, { cause: retryError });
     }
   }
+};
+
+const keepPlan = async (saving: ThumbnailPlanSaving, plan: ThumbnailPlan, source: string, reused: boolean): Promise<void> => {
+  await mkdir(path.dirname(saving.planPath), { recursive: true });
+  await writeFileAtomic(saving.planPath, serializeThumbnailPlanFile({ ...plan, madeFrom: source, ...(reused ? { handFixed: true } : {}) }));
+};
+
+// A hand-fixed catch line is used again while the transcript and topic it was chosen from are unchanged.
+const planFor = async (transcript: Transcript, options: ThumbnailOptions, text: TextModel): Promise<{ plan: ThumbnailPlan; reused: boolean }> => {
+  const { saving, topic } = options;
+  const ask = (): Promise<ThumbnailPlan> => planThumbnail(buildThumbnailPrompt(transcript, topic), text);
+  if (saving === undefined) {
+    return { plan: await ask(), reused: false };
+  }
+  const source = thumbnailSource(transcript, topic);
+  const saved = await readIfPresent(saving.planPath, parseThumbnailPlanFile);
+  const decision = decideHandFixes(saved, source, saving.regenerate);
+  if (decision.setsAsideHandFixes) {
+    const keptPath = await setAside(saving.planPath);
+    saving.warn(
+      `the hand-fixed catch line in ${saving.planPath} was chosen from another transcript or topic, or --regenerate was given: kept in ${keptPath}, the text model asked again`,
+    );
+  }
+  const reused = saved !== undefined && decision.plan === "reuse";
+  const plan = reused ? { catchLine: saved.catchLine, moments_s: saved.moments_s } : await ask();
+  await keepPlan(saving, plan, source, reused);
+  return { plan, reused };
 };
 
 interface FrameReader {
@@ -111,7 +154,7 @@ export const makeThumbnail = async (
     throw new Error(`${transcriptPath} has no speech to write a catch line from`);
   }
   const { style, topic } = options;
-  const plan = await planThumbnail(buildThumbnailPrompt(transcript, topic), tools.text);
+  const { plan, reused } = await planFor(transcript, options, tools.text);
   const times = candidateTimes(duration_s, plan.moments_s, topic === undefined ? DEFAULT_CANDIDATE_OPTIONS : TOPIC_CANDIDATE_OPTIONS);
   if (times.length === 0 && topic !== undefined) {
     throw new Error(`the text model found no moment in ${transcriptPath} where the talk is about "${topic}"`);
@@ -126,7 +169,7 @@ export const makeThumbnail = async (
     await mkdir(path.dirname(outputPath), { recursive: true });
     const ass = { assPath, fontsDir: await stageFonts(style.fonts, workDir) };
     await run("ffmpeg", buildThumbnailArgs(inputPath, time_s, buildThumbnailFilter(style, composition, ass), outputPath));
-    return { catchLine: plan.catchLine, time_s, candidateCount: times.length, faceFound: measures.face !== undefined };
+    return { catchLine: plan.catchLine, time_s, candidateCount: times.length, faceFound: measures.face !== undefined, reused };
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }

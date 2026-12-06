@@ -240,9 +240,10 @@ Sizes are in pixels of the 1280x720 thumbnail. Full default:
 
 The rest is set on the command line:
 
-| Option    | Default | Meaning                                                                                                     |
-| --------- | ------- | ----------------------------------------------------------------------------------------------------------- |
-| `--topic` | none    | what the thumbnail should be about; given once, since a thumbnail has one catch line (none: the whole talk) |
+| Option         | Default | Meaning                                                                                                                                                        |
+| -------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--topic`      | none    | what the thumbnail should be about; given once, since a thumbnail has one catch line (none: the whole talk)                                                    |
+| `--regenerate` | off     | ask the text model again even when `<name>.thumbnail.json` holds a catch line fixed in review (kept in `<name>.thumbnail.old.json`, then `.old-2.json` and on) |
 
 ## Providers and plugins: `mulmorecast.config.json`
 

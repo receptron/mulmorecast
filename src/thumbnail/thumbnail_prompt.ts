@@ -1,3 +1,4 @@
+import { oneLine } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
 import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTranscriptLines, parseTimestamp } from "../transcript/timestamps.js";
@@ -46,10 +47,16 @@ const readMoments = (value: unknown): number[] =>
     })
     .slice(0, MAX_MOMENTS);
 
+// One line that fits on the picture, or undefined.
+export const fittingCatchLine = (text: string): string | undefined => {
+  const catchLine = oneLine(text);
+  return catchLine === "" || Array.from(catchLine).length > MAX_CATCH_CHARS ? undefined : catchLine;
+};
+
 export const parseThumbnailReply = (reply: string): ThumbnailPlan => {
   const json = extractJsonObject(reply, isThumbnailReply);
-  const catchLine = isRecord(json) && typeof json["catch"] === "string" ? json["catch"].replaceAll(/\s+/gu, " ").trim() : "";
-  if (catchLine === "" || Array.from(catchLine).length > MAX_CATCH_CHARS) {
+  const catchLine = fittingCatchLine(isRecord(json) && typeof json["catch"] === "string" ? json["catch"] : "");
+  if (catchLine === undefined) {
     throw new Error(`the model returned no catch line of 1 to ${String(MAX_CATCH_CHARS)} characters`);
   }
   return { catchLine, moments_s: isRecord(json) ? readMoments(json["moments"]) : [] };

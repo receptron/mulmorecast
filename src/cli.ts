@@ -143,12 +143,14 @@ const runCaptions = async (command: CaptionsCommand, tools: Toolkit): Promise<vo
 };
 
 const runThumbnail = async (command: ThumbnailCommand, tools: Toolkit): Promise<void> => {
-  const { thumbnail: result, thumbnailPath } = await makeThumbnailFor(command, tools);
+  const { thumbnail: result, thumbnailPath, planPath } = await makeThumbnailFor(command, tools);
   const { topic } = command;
   const face = result.faceFound ? "" : ", no face found in any candidate";
   const about = topic === undefined ? "" : ` about "${topic}"`;
-  console.log(`"${result.catchLine}"${about} on the frame at ${formatTimestamp(result.time_s)} (best of ${String(result.candidateCount)}${face})`);
+  const line = result.reused ? "hand-fixed catch line reused, no text model" : "chosen by the text model";
+  console.log(`"${result.catchLine}"${about} (${line}) on the frame at ${formatTimestamp(result.time_s)} (best of ${String(result.candidateCount)}${face})`);
   console.log(thumbnailPath);
+  console.log(planPath);
 };
 
 const runShorts = async (command: ShortsCommand, tools: Toolkit): Promise<void> => {
