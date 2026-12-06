@@ -36,7 +36,9 @@ const readMap = async (mapPath: string, runVideoFirst: string): Promise<EditMap>
 // A file from before captions recorded what it was made from cannot be checked against a save, so it is not offered.
 const captionsForPage = async (captionsPath: string): Promise<ReviewData["captions"]> => {
   const captions = await readIfPresent(captionsPath, parseCaptionsData, "read");
-  return captions?.madeFrom === undefined ? undefined : { cues: captions.cues, telops: captions.telops, madeFrom: captions.madeFrom, path: captionsPath };
+  return captions?.madeFrom === undefined
+    ? undefined
+    : { cues: captions.cues, telops: captions.telops, topics: captions.topics, madeFrom: captions.madeFrom, path: captionsPath };
 };
 
 const nextStepsFor = (inputPath: string, outputDir: string, editedVideoPath: string): ReviewSession["nextSteps"] => ({

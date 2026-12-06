@@ -73,7 +73,12 @@ describe("decideCaptions", () => {
 
 describe("parseCaptionFixes", () => {
   it("reads the file's origin and every line's text", () => {
-    expect(parseCaptionFixes('{"madeFrom": "abc", "cues": ["a", ""], "telops": []}')).toEqual({ madeFrom: "abc", cues: ["a", ""], telops: [] });
+    expect(parseCaptionFixes('{"madeFrom": "abc", "cues": ["a", ""], "telops": [], "topics": ["b"]}')).toEqual({
+      madeFrom: "abc",
+      cues: ["a", ""],
+      telops: [],
+      topics: ["b"],
+    });
   });
 
   it.each([
@@ -84,8 +89,13 @@ describe("parseCaptionFixes", () => {
     ['{"madeFrom": "abc", "cues": [1], "telops": []}', '"cues" must be a list of strings'],
     ['{"madeFrom": "abc", "cues": [], "telops": "x"}', '"telops" must be a list of strings'],
     ['{"madeFrom": "abc", "cues": [], "telops": [null]}', '"telops" must be a list of strings'],
+    ['{"madeFrom": "abc", "cues": [], "telops": [], "topics": [2]}', '"topics" must be a list of strings'],
   ])("refuses %s", (body, message) => {
     expect(() => parseCaptionFixes(body)).toThrow(message);
+  });
+
+  it("reads a body without topics, from a page opened before they could be fixed", () => {
+    expect(parseCaptionFixes('{"madeFrom": "abc", "cues": [], "telops": []}')).toEqual({ madeFrom: "abc", cues: [], telops: [], topics: undefined });
   });
 
   it("refuses text that is not JSON", () => {
@@ -95,7 +105,7 @@ describe("parseCaptionFixes", () => {
 
 describe("applyCaptionFixes", () => {
   it("replaces each line's words, keeps its times and speaker, and marks the file hand-fixed", () => {
-    const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["今日は 晴天", "です"], telops: ["お天気の話"] });
+    const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["今日は 晴天", "です"], telops: ["お天気の話"], topics: ["空模様"] });
     expect(fixed).toEqual({
       ...SAVED,
       cues: [
@@ -103,28 +113,55 @@ describe("applyCaptionFixes", () => {
         { start_s: 1.5, end_s: 2.5, text: "です", speaker: "guest" },
       ],
       telops: [{ start_s: 0.5, text: "お天気の話" }],
+      topics: [{ start_s: 0, text: "空模様" }],
       handFixed: true,
     });
   });
 
   it("removes a blank line and folds line breaks and runs of spaces into one space", () => {
-    const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["  ", " 今日は\n\t晴れ "], telops: [""] });
+    const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["  ", " 今日は\n\t晴れ "], telops: [""], topics: [" 天気 "] });
     expect(fixed.cues).toEqual([{ start_s: 1.5, end_s: 2.5, text: "今日は 晴れ", speaker: "guest" }]);
     expect(fixed.telops).toEqual([]);
     expect(fixed.topics).toEqual(SAVED.topics);
   });
 
+  it("keeps the saved topic labels when the page sent none", () => {
+    const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"], topics: undefined });
+    expect(fixed.topics).toEqual(SAVED.topics);
+    expect(fixed.cues.map((cue) => cue.text)).toEqual(["a", "b"]);
+  });
+
+  it("removes a blank topic label, so the one before it stays up until the next", () => {
+    const saved = {
+      ...SAVED,
+      topics: [
+        { start_s: 0, text: "天気" },
+        { start_s: 60, text: "仕事" },
+        { start_s: 120, text: "趣味" },
+      ],
+    };
+    const fixed = applyCaptionFixes(saved, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"], topics: ["天気", "", "休日"] });
+    expect(fixed.topics).toEqual([
+      { start_s: 0, text: "天気" },
+      { start_s: 120, text: "休日" },
+    ]);
+  });
+
   it("refuses a page loaded before the captions were made again", () => {
-    expect(() => applyCaptionFixes(SAVED, { madeFrom: "old", cues: ["a", "b"], telops: ["c"] })).toThrow("made again since this page was loaded");
-    expect(() => applyCaptionFixes(NO_ORIGIN_SAVED, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"] })).toThrow("made again");
+    expect(() => applyCaptionFixes(SAVED, { madeFrom: "old", cues: ["a", "b"], telops: ["c"], topics: ["d"] })).toThrow(
+      "made again since this page was loaded",
+    );
+    expect(() => applyCaptionFixes(NO_ORIGIN_SAVED, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"], topics: ["d"] })).toThrow("made again");
   });
 
   it.each([
-    [["a"], ["c"], "1 captions sent, the file has 2"],
-    [["a", "b", "x"], ["c"], "3 captions sent, the file has 2"],
-    [["a", "b"], [], "0 telops sent, the file has 1"],
-  ])("refuses a different number of lines (%j, %j)", (cues, telops, message) => {
-    expect(() => applyCaptionFixes(SAVED, { madeFrom: "abc", cues, telops })).toThrow(message);
+    [["a"], ["c"], ["d"], "1 captions sent, the file has 2"],
+    [["a", "b", "x"], ["c"], ["d"], "3 captions sent, the file has 2"],
+    [["a", "b"], [], ["d"], "0 telops sent, the file has 1"],
+    [["a", "b"], ["c"], [], "0 topic labels sent, the file has 1"],
+    [["a", "b"], ["c"], ["d", "e"], "2 topic labels sent, the file has 1"],
+  ])("refuses a different number of lines (%j, %j, %j)", (cues, telops, topics, message) => {
+    expect(() => applyCaptionFixes(SAVED, { madeFrom: "abc", cues, telops, topics })).toThrow(message);
   });
 });
 
@@ -145,7 +182,7 @@ describe("parseCaptionsData with an origin", () => {
 
 describe("makeCaptions with a saved file", () => {
   const REPLY = JSON.stringify({ captions: [{ id: 1, text: "今日は晴れです" }], telops: [] });
-  const TOPIC_REPLY = JSON.stringify({ topics: [] });
+  const TOPIC_REPLY = JSON.stringify({ topics: [{ start: "0:00", label: "天気" }] });
 
   const setUp = (name: string) => {
     const dir = path.join(workDir, name);
@@ -181,12 +218,13 @@ describe("makeCaptions with a saved file", () => {
     return { paths, prompts, ffmpegCalls, make, warnings };
   };
 
-  const handFix = (dataPath: string, cueText: string): void => {
+  const handFix = (dataPath: string, cueText: string, topicText?: string): void => {
     const data = parseCaptionsData(readFileSync(dataPath, "utf8"));
     const fixed = applyCaptionFixes(data, {
       madeFrom: data.madeFrom ?? "",
       cues: data.cues.map(() => cueText),
       telops: data.telops.map((telop) => telop.text),
+      topics: data.topics.map((topic) => topicText ?? topic.text),
     });
     writeFileSync(dataPath, serializeCaptions(fixed));
   };
@@ -196,13 +234,15 @@ describe("makeCaptions with a saved file", () => {
     const handTelops = [{ start_s: 1, text: "手のテロップ" }];
     await run.make(false, handTelops);
     const asked = run.prompts.length;
-    handFix(run.paths.dataPath, "今日は快晴です");
+    expect(parseCaptionsData(readFileSync(run.paths.dataPath, "utf8")).topics).not.toEqual([]);
+    handFix(run.paths.dataPath, "今日は快晴です", "手直しした話題");
     run.warnings.splice(0);
     const result = await run.make(false, handTelops);
     expect(run.prompts).toHaveLength(asked);
     expect(result.reused).toBe(true);
     expect(result.cues.map((cue) => cue.text)).toEqual(["今日は快晴です"]);
     expect(result.telops).toEqual([{ start_s: 1, text: "手のテロップ" }]);
+    expect(result.topics.map((topic) => topic.text)).toEqual(["手直しした話題"]);
     expect(readFileSync(run.paths.srtPath, "utf8")).toContain("今日は快晴です");
     const saved = parseCaptionsData(readFileSync(run.paths.dataPath, "utf8"));
     expect(saved.handFixed).toBe(true);
