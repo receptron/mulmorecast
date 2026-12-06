@@ -46,6 +46,7 @@ node lib/cli.js captions output/talk.edited.mp4   # .srt, .captions.json, .capti
 node lib/cli.js thumbnail output/talk.edited.mp4  # .thumbnail.jpg
 node lib/cli.js podcast output/talk.edited.mp4    # .podcast.mp3
 node lib/cli.js blog output/talk.edited.mp4       # .blog.md
+node lib/cli.js publish output/talk.edited.mp4    # .youtube.md (+ .shorts.md after shorts)
 node lib/cli.js shorts output/talk.edited.mp4     # .short-01.mp4, … + .shorts.json
 ```
 

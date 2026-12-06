@@ -8,6 +8,7 @@ import {
   parseCli,
   toolkitChoiceFor,
   type PodcastCommand,
+  type PublishCommand,
   type TranscribeCommand,
   type ReviewCommand,
   type ShortsCommand,
@@ -16,9 +17,10 @@ import {
 import { loadToolkit } from "./providers/load_toolkit.js";
 import type { Toolkit } from "./providers/types.js";
 import { makeCaptionsFor, translateCaptionsFor } from "./steps/captions_step.js";
-import { makePodcastFor, makeShortsFor, makeThumbnailFor, writeBlogFor } from "./steps/output_steps.js";
+import { makePodcastFor, makeShortsFor, makeThumbnailFor, writeBlogFor, writePublishTextFor } from "./steps/output_steps.js";
 import { checkVideoTranscript, transcribeVideo } from "./steps/transcribe_step.js";
 import { makeEditedVideo } from "./steps/video_step.js";
+import { shownChapters } from "./publish/youtube_post.js";
 import { formatTimestamp } from "./transcript/timestamps.js";
 import type { GapReport } from "./transcript/transcribe.js";
 import type { TranscriptGap } from "./transcript/transcript_gaps.js";
@@ -100,6 +102,20 @@ const runPodcast = async (command: PodcastCommand, tools: Toolkit): Promise<void
     console.log(`${formatTimestamp(mark.start_s)} ${mark.title}`);
   });
   console.log(podcastPath);
+};
+
+const runPublish = async (command: PublishCommand, tools: Toolkit): Promise<void> => {
+  const { publish, youtubePath, shortsTextPath, shortsListPath } = await writePublishTextFor(command, tools);
+  const chapterCount = shownChapters(publish.post).length;
+  const chapters = chapterCount === 0 ? "no chapter list (YouTube needs 3 or more chapters)" : `${String(chapterCount)} chapters`;
+  console.log(`${String(publish.post.titles.length)} title candidates, ${chapters}, ${String(publish.post.tags.length)} tags`);
+  console.log(youtubePath);
+  if (publish.shortCount === undefined) {
+    console.log(`no shorts listed in ${shortsListPath}: no ${shortsTextPath} (run "mulmorecast shorts" first to write one)`);
+    return;
+  }
+  console.log(`${String(publish.shortCount)} shorts`);
+  console.log(shortsTextPath);
 };
 
 const runTranslation = async (command: CaptionsCommand, language: string, tools: Toolkit): Promise<void> => {
@@ -185,6 +201,8 @@ const runCommand = async (command: Command, configPath: string | undefined): Pro
       return runBlog(command, tools);
     case "podcast":
       return runPodcast(command, tools);
+    case "publish":
+      return runPublish(command, tools);
     case "captions":
       return runCaptions(command, tools);
     case "thumbnail":

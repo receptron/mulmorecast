@@ -6,23 +6,25 @@
 
 収録が `talk.mp4` のとき:
 
-| ファイル                                                       | 書くコマンド                                                | 読むコマンド                                                                                    |
-| -------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `talk.transcript.json`                                         | `transcribe`。`check --fill` が直します                     | `video`（言いよどみのカット）、`check`、`review`（動画の横の一覧）。`talk.mp4` を渡したコマンド |
-| `talk.edits.json`                                              | 自分、または `review`（追記。戻したカットと置き換えの削除） | `video`（カット、テロップ）。`captions`、`thumbnail`、`podcast`、`blog`、`shorts`（置き換え）   |
-| `talk.edited.mp4`                                              | `video`                                                     | `review`、およびこれを渡したすべてのコマンド                                                    |
-| `talk.edited.transcript.json`                                  | `video`（文字起こしがあるとき）                             | 編集後の動画を渡した `captions`、`thumbnail`、`podcast`、`blog`、`shorts`                       |
-| `talk.edited.telops.json`                                      | `video`（必ず書きます。手のテロップがなければ空）           | `captions`、`review`                                                                            |
-| `talk.edited.map.json`                                         | `video`（書き出しが成功した後）                             | `review`                                                                                        |
-| `talk.edited.srt`                                              | `captions`                                                  | YouTube の字幕として登録します                                                                  |
-| `talk.edited.captioned.mp4`                                    | `captions`                                                  | —                                                                                               |
-| `talk.edited.captions.json`                                    | `captions`                                                  | `shorts`、`captions --translate`                                                                |
-| `talk.edited.en.srt`、`.en.captions.json`、`.en.captioned.mp4` | `captions --translate en`（どの言語タグでも）               | SRT を YouTube に別の字幕として登録します                                                       |
-| `talk.edited.short-01.mp4` など                                | `shorts`                                                    | —                                                                                               |
-| `talk.edited.shorts.json`                                      | `shorts`                                                    | 次の `shorts`（載っている動画を消します）                                                       |
-| `talk.edited.thumbnail.jpg`                                    | `thumbnail`                                                 | —                                                                                               |
-| `talk.edited.podcast.mp3`                                      | `podcast`                                                   | —                                                                                               |
-| `talk.edited.blog.md`                                          | `blog`                                                      | —                                                                                               |
+| ファイル                                                       | 書くコマンド                                                | 読むコマンド                                                                                             |
+| -------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `talk.transcript.json`                                         | `transcribe`。`check --fill` が直します                     | `video`（言いよどみのカット）、`check`、`review`（動画の横の一覧）。`talk.mp4` を渡したコマンド          |
+| `talk.edits.json`                                              | 自分、または `review`（追記。戻したカットと置き換えの削除） | `video`（カット、テロップ）。`captions`、`thumbnail`、`podcast`、`blog`、`publish`、`shorts`（置き換え） |
+| `talk.edited.mp4`                                              | `video`                                                     | `review`、およびこれを渡したすべてのコマンド                                                             |
+| `talk.edited.transcript.json`                                  | `video`（文字起こしがあるとき）                             | 編集後の動画を渡した `captions`、`thumbnail`、`podcast`、`blog`、`publish`、`shorts`                     |
+| `talk.edited.telops.json`                                      | `video`（必ず書きます。手のテロップがなければ空）           | `captions`、`review`                                                                                     |
+| `talk.edited.map.json`                                         | `video`（書き出しが成功した後）                             | `review`                                                                                                 |
+| `talk.edited.srt`                                              | `captions`                                                  | YouTube の字幕として登録します                                                                           |
+| `talk.edited.captioned.mp4`                                    | `captions`                                                  | —                                                                                                        |
+| `talk.edited.captions.json`                                    | `captions`                                                  | `shorts`、`captions --translate`                                                                         |
+| `talk.edited.en.srt`、`.en.captions.json`、`.en.captioned.mp4` | `captions --translate en`（どの言語タグでも）               | SRT を YouTube に別の字幕として登録します                                                                |
+| `talk.edited.short-01.mp4` など                                | `shorts`                                                    | —                                                                                                        |
+| `talk.edited.shorts.json`                                      | `shorts`                                                    | 次の `shorts`（載っている動画を消します）、`publish`                                                     |
+| `talk.edited.thumbnail.jpg`                                    | `thumbnail`                                                 | —                                                                                                        |
+| `talk.edited.podcast.mp3`                                      | `podcast`                                                   | —                                                                                                        |
+| `talk.edited.blog.md`                                          | `blog`                                                      | —                                                                                                        |
+| `talk.edited.youtube.md`                                       | `publish`                                                   | YouTube のタイトル、概要欄、タグの欄に貼り付けます                                                       |
+| `talk.edited.shorts.md`                                        | `publish`（`talk.edited.shorts.json` にショートがあるとき） | ショートごとのタイトルと説明の欄に貼り付けます                                                           |
 
 どのコマンドも、渡された動画の `<name>.transcript.json` を読みます。編集後の動画なら、`video` が書いた、すでに編集後の時刻になっているものです。
 

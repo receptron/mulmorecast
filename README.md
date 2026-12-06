@@ -4,14 +4,15 @@
 
 Give it one recorded talk or interview and it makes:
 
-| Output    | What it becomes                                                                                |
-| --------- | ---------------------------------------------------------------------------------------------- |
-| video     | the video, edited: silences, too-quiet parts, fillers and your own cuts removed                |
-| captions  | an SRT caption track, and a copy of the video with captions, telops and topic labels burned in |
-| podcast   | audio only, with chapters, jingles and even loudness                                           |
-| thumbnail | a thumbnail image: a good frame of the speaker with a catch line                               |
-| shorts    | vertical short clips of the moments that stand alone, with captions and a title                |
-| blog      | a blog post written from the transcript, with YouTube chapters                                 |
+| Output    | What it becomes                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------- |
+| video     | the video, edited: silences, too-quiet parts, fillers and your own cuts removed                                |
+| captions  | an SRT caption track, and a copy of the video with captions, telops and topic labels burned in                 |
+| podcast   | audio only, with chapters, jingles and even loudness                                                           |
+| thumbnail | a thumbnail image: a good frame of the speaker with a catch line                                               |
+| shorts    | vertical short clips of the moments that stand alone, with captions and a title                                |
+| blog      | a blog post written from the transcript, with YouTube chapters                                                 |
+| publish   | text to paste when uploading: YouTube titles, description with chapters, tags; each short's title and hashtags |
 
 Transcription (local Whisper), cutting, face detection and rendering all run on your machine. Only the transcript goes to the text model (Claude Code by default); frames never leave the machine.
 
@@ -31,7 +32,7 @@ Open this repository in Claude Code and ask it how to use mulmorecast, or to mak
 
 - Node.js 24+
 - ffmpeg / ffprobe **7.0 or later** on `PATH`, built with libass (`captions`, `thumbnail` and `shorts` use its `ass` filter)
-- for `blog`, `podcast`, `captions`, `thumbnail` and `shorts`, with the default text provider: Claude Code (`claude` on `PATH`, logged in)
+- for `blog`, `podcast`, `publish`, `captions`, `thumbnail` and `shorts`, with the default text provider: Claude Code (`claude` on `PATH`, logged in)
 - for `transcribe` and `check --fill`, with the default transcriber: [whisper.cpp](https://github.com/ggml-org/whisper.cpp)'s `whisper-cli` on `PATH` (`brew install whisper-cpp` on a Mac; on Windows, `whisper-cli.exe` from its releases) and a model, by default `~/mulmoclaude/models/ggml-large-v3-turbo.bin` (about 1.6 GB; the folder MulmoClaude and MulmoTerminal voice input use). Without the model the command stops with the line that downloads it. To use openai-whisper instead, see [Configuration](docs/configuration.md#providers-and-plugins-mulmorecastconfigjson)
 - for `captions` with `"telopRenderer": "html"`: Playwright's headless Chromium (`npx playwright-core install chromium-headless-shell`)
 - installed from npm rather than cloned: the packages for face detection (`thumbnail`, `shorts`), HTML telops and the blog check are optional, so they are not installed with mulmorecast. Add them where you installed it: `npm install @vladmandic/human @tensorflow/tfjs-core @tensorflow/tfjs-backend-wasm @tensorflow/tfjs-converter`, for HTML telops `npm install playwright-core`, and for `blog` `npm install chaffjs`. A command that needs one and does not find it stops with that command
@@ -49,6 +50,7 @@ node lib/cli.js thumbnail output/talk.edited.mp4    # output/talk.edited.thumbna
 node lib/cli.js shorts output/talk.edited.mp4       # output/talk.edited.short-01.mp4, … + talk.edited.shorts.json
 node lib/cli.js podcast output/talk.edited.mp4      # output/talk.edited.podcast.mp3
 node lib/cli.js blog output/talk.edited.mp4         # output/talk.edited.blog.md
+node lib/cli.js publish output/talk.edited.mp4      # output/talk.edited.youtube.md (+ talk.edited.shorts.md after shorts)
 ```
 
 Run `transcribe` and `video` on the recording, then give the **edited** video to the other commands so their times match it.
@@ -153,9 +155,22 @@ node lib/cli.js blog <edited-video> [output-dir]
 
 Writes `<name>.blog.md`: an article with a `## チャプター` list that YouTube turns into chapters, checked by [chaff](https://www.npmjs.com/package/chaffjs) and rewritten once if chaff finds anything.
 
+### publish
+
+```bash
+node lib/cli.js publish <edited-video> [output-dir]
+```
+
+Writes the text to paste when uploading, from the transcript (nothing the transcript does not say):
+
+- `<name>.youtube.md`: title candidates, the description (a summary, a chapter list in the `m:ss 見出し` form YouTube turns into chapters, and a place for links) and tags. The chapters are chosen as for the podcast; with fewer than YouTube's minimum of three, the list is left out.
+- `<name>.shorts.md`, when `<name>.shorts.json` lists shorts (run `shorts` first): a title, a short description and hashtags for each clip.
+
+YouTube's limits (title, description and tag lengths, no `<` or `>`) and a short title's length are checked in code; an answer over them is asked for once more, then the command fails naming what is over.
+
 ## Using it as a library
 
-`import { … } from "mulmorecast"` gives each command as a function that returns what it made instead of printing it, with the same file names beside the input as the CLI: `transcribeVideo`, `checkVideoTranscript`, `makeEditedVideo`, `makeCaptionsFor`, `translateCaptionsFor`, `makeThumbnailFor`, `makeShortsFor`, `makePodcastFor`, `writeBlogFor`. Each takes `{ inputPath, outputDir, … }`; all but `makeEditedVideo` also take a toolkit (`loadToolkit()` reads `mulmorecast.config.json` as the CLI does).
+`import { … } from "mulmorecast"` gives each command as a function that returns what it made instead of printing it, with the same file names beside the input as the CLI: `transcribeVideo`, `checkVideoTranscript`, `makeEditedVideo`, `makeCaptionsFor`, `translateCaptionsFor`, `makeThumbnailFor`, `makeShortsFor`, `makePodcastFor`, `writeBlogFor`, `writePublishTextFor`. Each takes `{ inputPath, outputDir, … }`; all but `makeEditedVideo` also take a toolkit (`loadToolkit()` reads `mulmorecast.config.json` as the CLI does).
 
 `planEdit(inputPath, cutOptions?, transcript?, handCuts?)` decides the edit without rendering it: the frame ranges kept, the quiet parts and the fillers cut. A host can show the plan and render it later with `renderPlan(inputPath, outputPath, plan)`. The edits file and the review's transcript lines are exported too (`parseHandEdits`, `appendToEditsJson`, `removeFromEditsJson`, `buildRecordingLines`).
 

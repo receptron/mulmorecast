@@ -2,7 +2,15 @@
 export { makeEditedVideo, type VideoStepRequest, type VideoStepResult } from "./steps/video_step.js";
 export { checkVideoTranscript, transcribeVideo, type InputAndOutputDir } from "./steps/transcribe_step.js";
 export { makeCaptionsFor, translateCaptionsFor, type CaptionFilePaths, type CaptionsStepRequest } from "./steps/captions_step.js";
-export { makePodcastFor, makeShortsFor, makeThumbnailFor, writeBlogFor, type ShortsStepRequest, type ThumbnailStepRequest } from "./steps/output_steps.js";
+export {
+  makePodcastFor,
+  makeShortsFor,
+  makeThumbnailFor,
+  writeBlogFor,
+  writePublishTextFor,
+  type ShortsStepRequest,
+  type ThumbnailStepRequest,
+} from "./steps/output_steps.js";
 
 export { editVideo, planEdit, renderPlan, type EditPlan, type EditVideoResult } from "./video/edit_video.js";
 export { DEFAULT_CUT_OPTIONS, type CutOptions, type CutPlan, type TimeRange } from "./video/plan_cuts.js";

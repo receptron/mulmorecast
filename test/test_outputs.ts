@@ -18,6 +18,8 @@ describe("buildOutputPaths", () => {
       editMap: path.join("out", "talk.map.json"),
       captionsData: path.join("out", "talk.captions.json"),
       shorts: path.join("out", "talk.shorts.json"),
+      youtube: path.join("out", "talk.youtube.md"),
+      shortsText: path.join("out", "talk.shorts.md"),
     });
   });
 

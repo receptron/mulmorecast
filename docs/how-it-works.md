@@ -81,6 +81,12 @@ Because the page can write a file and start a render, it only answers requests a
 1. The text model writes an article from the timed transcript: a title, a lead, sections, quotes, and a `## チャプター` list in the `m:ss 見出し` form YouTube turns into chapters. Fillers and misrecognitions are cleaned up; facts not in the transcript are not added.
 2. [chaff](https://www.npmjs.com/package/chaffjs) checks it as an owned-media article. If it finds anything, the model rewrites once following chaff's plan, and the counts before and after are printed.
 
+## publish
+
+1. The text model writes, from the timed transcript, title candidates, a summary for the description, chapters and tags. The chapters are placed as the podcast's are (on a spoken line, opening at 0:00, at least a minute each); a list shorter than YouTube's minimum of three is left out of the description.
+2. When `<name>.shorts.json` lists shorts, the model writes a title, a short description and hashtags for each, from that clip's own lines and the title and hook it was cut with.
+3. Each answer is checked in code against YouTube's limits (title, description and tag lengths, no `<` or `>`) and the short limits for shorts. An answer over them is asked for once more with the problems listed; still over, the command fails naming them.
+
 ## Providers
 
-Steps that call an AI go through a provider: a `text` provider (blog, podcast chapters, caption wording and speakers, thumbnail line) and a `transcriber` (transcribe, check --fill). The built-ins are Claude Code (`claude -p`) and local Whisper; either can be replaced by a plugin. See [Providers and plugins](configuration.md#providers-and-plugins-mulmorecastconfigjson).
+Steps that call an AI go through a provider: a `text` provider (blog, podcast chapters, caption wording and speakers, thumbnail line, publishing text) and a `transcriber` (transcribe, check --fill). The built-ins are Claude Code (`claude -p`) and local Whisper; either can be replaced by a plugin. See [Providers and plugins](configuration.md#providers-and-plugins-mulmorecastconfigjson).
