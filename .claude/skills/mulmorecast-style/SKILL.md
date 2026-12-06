@@ -37,6 +37,8 @@ The topic label at the top left takes `topic` (a text style like `telop`); `"sho
 
 `"telopRenderer": "html"` needs `npx playwright-core install chromium-headless-shell` once. `htmlTelop.template` picks the design: `banner` (slanted band, slides in), `bar` (flat band with a stripe on its left, wipes in) or `card` (rounded card, pops in); `htmlTelop.entrance_s` (default 0.3) is how long it takes to come in, `0` for none.
 
+An opening title screen at the start of the captioned video: `"opening": { "title": "…", "subtitle": "…" }` (optional `duration_s` 3, `fade_s` 0.5, `background`, `image` as a `.png`/`.jpg` relative to the style file, `font`, `titleSize`, `subtitleSize`, `color`, `accent`). Only `<name>.captioned.mp4` gets it, and it becomes `duration_s - fade_s` longer; it needs the headless browser.
+
 A font that is not installed: list its `.ttf` or `.otf` file under `fonts`, with the font's own family name, and use that name in any `font` field (the thumbnail style takes `fonts` too). The path is relative to the style file:
 
 ```json

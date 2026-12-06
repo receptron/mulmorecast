@@ -1,5 +1,5 @@
 import { isRecord } from "../is_record.js";
-import { FONT_EXTENSIONS, type FontFile, resolveFontFile } from "./font_files.js";
+import { FONT_EXTENSIONS, type FontFile, resolveStyleFile } from "./font_files.js";
 import { SHORT_WIDTH } from "../shorts/short_frame.js";
 import { SAFE_AREA_PCT_LIMIT } from "./safe_area.js";
 import type { Speaker } from "./speaker.js";
@@ -53,6 +53,36 @@ export interface ShortsStyle {
   sideMargin: number;
 }
 
+// A title screen at the start of the captioned video, fading into the talk. Sizes are in pixels of a 1920-wide frame.
+export interface OpeningStyle {
+  title: string;
+  subtitle: string;
+  duration_s: number;
+  fade_s: number;
+  background: string;
+  // A picture covering the frame, under a darkening layer so the title stays readable; undefined for the colour alone.
+  image: string | undefined;
+  font: string;
+  titleSize: number;
+  subtitleSize: number;
+  color: string;
+  // A short line between the title and the subtitle.
+  accent: string;
+}
+
+export const DEFAULT_OPENING: Omit<OpeningStyle, "title"> = {
+  subtitle: "",
+  duration_s: 3,
+  fade_s: 0.5,
+  background: "#101820",
+  image: undefined,
+  font: "Hiragino Sans",
+  titleSize: 120,
+  subtitleSize: 64,
+  color: "#FFFFFF",
+  accent: "#E8175D",
+};
+
 export interface CaptionStyle {
   // Font files to use by family name in the font fields, besides the installed fonts.
   fonts: FontFile[];
@@ -71,6 +101,8 @@ export interface CaptionStyle {
   showTopics: boolean;
   // How far in from each edge of the 16:9 frame all text stays, in percent of the frame.
   safeArea_pct: number;
+  // undefined: no opening.
+  opening: OpeningStyle | undefined;
 }
 
 // At caption.size 148 a full caption line (16 Japanese characters) just fits inside the 5% safe area of the 1920-wide frame,
@@ -93,6 +125,7 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   topic: { font: "Hiragino Sans", size: 144, color: "#FFFFFF", outlineColor: "#000000", outline: 7, bold: true, margin: 36, ...NO_BOX },
   showTopics: true,
   safeArea_pct: 5,
+  opening: undefined,
 };
 
 const HEX_COLOR = /^#[\dA-Fa-f]{6}$/u;
@@ -304,7 +337,7 @@ const readFontFile = (value: unknown, index: number, styleDir: string): FontFile
   if (!FONT_EXTENSIONS.some((extension) => file.toLowerCase().endsWith(extension))) {
     throw new Error(`style: ${name}.file must be a ${FONT_EXTENSIONS.join(" or ")} file, got ${JSON.stringify(file)}`);
   }
-  return { family: readFont(value["family"], "", `${name}.family`), file: resolveFontFile(file, styleDir) };
+  return { family: readFont(value["family"], "", `${name}.family`), file: resolveStyleFile(file, styleDir) };
 };
 
 // styleDir is the style file's folder: a relative font file is found next to the style file.
@@ -316,6 +349,77 @@ export const readFontFiles = (value: unknown, styleDir: string): FontFile[] => {
     throw new Error("style: fonts must be a list");
   }
   return value.map((font: unknown, index) => readFontFile(font, index, styleDir));
+};
+
+const OPENING_KEYS: readonly string[] = [
+  "title",
+  "subtitle",
+  "duration_s",
+  "fade_s",
+  "background",
+  "image",
+  "font",
+  "titleSize",
+  "subtitleSize",
+  "color",
+  "accent",
+];
+const OPENING_IMAGE_EXTENSIONS: readonly string[] = [".png", ".jpg", ".jpeg"];
+
+const readOpeningText = (value: unknown, fallback: string, name: string): string => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "string") {
+    throw new Error(`style: ${name} must be text`);
+  }
+  return value.trim();
+};
+
+const readOpeningImage = (value: unknown, styleDir: string): string | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  const file = readString(value, "", "opening.image");
+  if (!OPENING_IMAGE_EXTENSIONS.some((extension) => file.toLowerCase().endsWith(extension))) {
+    throw new Error(`style: opening.image must be a ${OPENING_IMAGE_EXTENSIONS.join(", ")} file, got ${JSON.stringify(file)}`);
+  }
+  return resolveStyleFile(file, styleDir);
+};
+
+const readOpeningTiming = (value: Record<string, unknown>): { duration_s: number; fade_s: number } => {
+  const duration_s = readNumber(value["duration_s"], DEFAULT_OPENING.duration_s, "opening.duration_s");
+  const fade_s = readNumber(value["fade_s"], DEFAULT_OPENING.fade_s, "opening.fade_s");
+  if (fade_s <= 0 || fade_s >= duration_s) {
+    throw new Error(`style: opening.fade_s must be above 0 and below opening.duration_s (${String(duration_s)}), got ${String(fade_s)}`);
+  }
+  return { duration_s, fade_s };
+};
+
+const readOpening = (value: unknown, styleDir: string): OpeningStyle | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    throw new Error("style: opening must be an object");
+  }
+  rejectUnknownKeys(value, OPENING_KEYS, "opening");
+  const title = readOpeningText(value["title"], "", "opening.title");
+  if (title === "") {
+    throw new Error("style: opening.title must be some text");
+  }
+  return {
+    title,
+    subtitle: readOpeningText(value["subtitle"], DEFAULT_OPENING.subtitle, "opening.subtitle"),
+    ...readOpeningTiming(value),
+    background: readColor(value["background"], DEFAULT_OPENING.background, "opening.background"),
+    image: readOpeningImage(value["image"], styleDir),
+    font: readFont(value["font"], DEFAULT_OPENING.font, "opening.font"),
+    titleSize: readNumber(value["titleSize"], DEFAULT_OPENING.titleSize, "opening.titleSize"),
+    subtitleSize: readNumber(value["subtitleSize"], DEFAULT_OPENING.subtitleSize, "opening.subtitleSize"),
+    color: readColor(value["color"], DEFAULT_OPENING.color, "opening.color"),
+    accent: readColor(value["accent"], DEFAULT_OPENING.accent, "opening.accent"),
+  };
 };
 
 // Every field is optional; what the file leaves out keeps the default.
@@ -336,5 +440,6 @@ export const parseCaptionStyle = (jsonText: string, styleDir = ""): CaptionStyle
     topic: readTextStyle(json["topic"], DEFAULT_CAPTION_STYLE.topic, "topic"),
     showTopics: readBoolean(json["showTopics"], DEFAULT_CAPTION_STYLE.showTopics, "showTopics"),
     safeArea_pct: readBelow(json["safeArea_pct"], DEFAULT_CAPTION_STYLE.safeArea_pct, "safeArea_pct", SAFE_AREA_PCT_LIMIT),
+    opening: readOpening(json["opening"], styleDir),
   };
 };

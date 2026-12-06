@@ -12,7 +12,7 @@ const withFontContext = async (font: FontFile, work: () => Promise<void>): Promi
   }
 };
 
-const requireReadableFile = async (filePath: string): Promise<void> => {
+export const requireReadableFile = async (filePath: string): Promise<void> => {
   if (!(await stat(filePath)).isFile()) {
     throw new Error("not a file");
   }

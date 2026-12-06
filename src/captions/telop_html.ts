@@ -21,7 +21,7 @@ const HTML_ESCAPES: ReadonlyMap<string, string> = new Map([
 
 export const escapeHtml = (text: string): string => text.replaceAll(/[&<>"']/gu, (character) => HTML_ESCAPES.get(character) ?? character);
 
-const pageHead = (size: FrameSize, css: string): string =>
+export const pageHead = (size: FrameSize, css: string): string =>
   [
     '<!doctype html><html><head><meta charset="utf-8"><style>',
     `html,body{margin:0;background:transparent;width:${String(size.width)}px;height:${String(size.height)}px;overflow:hidden}`,
