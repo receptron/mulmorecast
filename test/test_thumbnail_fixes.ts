@@ -38,6 +38,14 @@ describe("thumbnailSource", () => {
     expect(thumbnailSource(TRANSCRIPT, "会計")).not.toBe(thumbnailSource(TRANSCRIPT, undefined));
     expect(thumbnailSource(TRANSCRIPT, "会計")).not.toBe(thumbnailSource(TRANSCRIPT, "採用"));
   });
+
+  it("ignores what the model does not read, and counts a line's time, which it does", () => {
+    const words = [{ start_s: 1, end_s: 1.5, text: "仕様書", probability: 0.9 }];
+    const unread = { ...TRANSCRIPT, segments: TRANSCRIPT.segments.map((segment) => ({ ...segment, end_s: 5, words })) };
+    expect(thumbnailSource(unread, undefined)).toBe(thumbnailSource(TRANSCRIPT, undefined));
+    const moved = { ...TRANSCRIPT, segments: TRANSCRIPT.segments.map((segment) => ({ ...segment, start_s: 61 })) };
+    expect(thumbnailSource(moved, undefined)).not.toBe(thumbnailSource(TRANSCRIPT, undefined));
+  });
 });
 
 describe("parseThumbnailPlanFile", () => {

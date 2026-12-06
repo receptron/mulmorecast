@@ -8,7 +8,8 @@ line instead of asking the text model again.
 ## Decisions
 
 - `thumbnail` writes what the text model chose into `<name>.thumbnail.json` beside the picture: the catch line, the
-  moments its frame is picked from, and `madeFrom`, a hash of the corrected transcript and the `--topic`. Until now
+  moments its frame is picked from, and `madeFrom`, a hash of the corrected transcript's timed lines (what the model reads) and the `--topic`; the
+  prompt's instructions are left out, so a newer prompt does not set a hand fix aside. Until now
   the reply was used once and dropped.
 - A save from the page replaces the catch line and sets `handFixed: true`. The next `thumbnail` reuses the saved line
   and moments without the text model while `madeFrom` matches; otherwise, or with `thumbnail --regenerate`, the file

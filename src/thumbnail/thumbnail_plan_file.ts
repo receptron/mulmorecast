@@ -1,13 +1,16 @@
 import { type HandFixOrigin, hashSource } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
+import { formatTranscriptLines } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { fittingCatchLine, MAX_CATCH_CHARS, type ThumbnailPlan } from "./thumbnail_prompt.js";
 
 // <name>.thumbnail.json: what the text model chose for the thumbnail, kept so a hand-fixed catch line is used again.
 export interface ThumbnailPlanFile extends ThumbnailPlan, HandFixOrigin {}
 
-// The catch line and moments come from the corrected transcript and the topic asked for, and nothing else.
-export const thumbnailSource = (transcript: Transcript, topic: string | undefined): string => hashSource({ topic: topic ?? null, transcript });
+// The model reads the transcript's timed lines and the topic, nothing else of it (no word timings), so only those count.
+// The instructions are left out on purpose: a newer prompt does not make a line someone fixed by hand stale.
+export const thumbnailSource = (transcript: Transcript, topic: string | undefined): string =>
+  hashSource({ topic: topic ?? null, lines: formatTranscriptLines(transcript) });
 
 const isNumberList = (value: unknown): value is number[] => Array.isArray(value) && value.every((entry) => typeof entry === "number" && Number.isFinite(entry));
 
