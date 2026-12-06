@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { FACE_DETECTION_PACKAGES, HTML_TELOP_PACKAGES, importOptional, requireOptionalPackages } from "../src/optional_packages.js";
+import { BLOG_CHECK_PACKAGES, FACE_DETECTION_PACKAGES, HTML_TELOP_PACKAGES, importOptional, requireOptionalPackages } from "../src/optional_packages.js";
 
 describe("requireOptionalPackages", () => {
   it("passes when every package is installed", () => {
     expect(() => {
-      requireOptionalPackages([...FACE_DETECTION_PACKAGES, ...HTML_TELOP_PACKAGES], "anything");
+      requireOptionalPackages([...FACE_DETECTION_PACKAGES, ...HTML_TELOP_PACKAGES, ...BLOG_CHECK_PACKAGES], "anything");
     }).not.toThrow();
   });
 

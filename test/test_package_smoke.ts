@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { FACE_DETECTION_PACKAGES, HTML_TELOP_PACKAGES } from "../src/optional_packages.js";
+import { BLOG_CHECK_PACKAGES, FACE_DETECTION_PACKAGES, HTML_TELOP_PACKAGES } from "../src/optional_packages.js";
 
 // Packs the BUILT package and installs it into an empty project, as a host would. Needs `yarn build` first and the
 // network, so it runs only when asked: CI sets PACKAGE_SMOKE=1 in a step after the build.
@@ -37,7 +37,7 @@ const PUBLIC_FUNCTIONS = [
 const MISSING_PEERS_SCRIPT = `
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { builtinToolkit, makeCaptionsFor, makeThumbnailFor } from "mulmorecast";
+import { builtinToolkit, makeCaptionsFor, makeThumbnailFor, writeBlogFor } from "mulmorecast";
 const dir = mkdtempSync(path.join(process.cwd(), "peers-"));
 const word = (start_s, text) => ({ start_s, end_s: start_s + 0.4, text, probability: 0.9 });
 const transcript = { language: "ja", segments: [{ start_s: 0.5, end_s: 2.5, text: "今日は晴れ", words: [word(0.5, "今日"), word(0.9, "は"), word(1.3, "晴れ")] }] };
@@ -54,6 +54,7 @@ const request = { inputPath: path.join(dir, "talk.mp4"), outputDir: dir };
 const why = async (step) => step.then(() => "finished", (error) => error.message);
 console.log(await why(makeThumbnailFor(request, tools)));
 console.log(await why(makeCaptionsFor({ ...request, stylePath: path.join(dir, "html.json") }, tools)));
+console.log(await why(writeBlogFor(request, tools)));
 `;
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
@@ -81,19 +82,23 @@ describe.skipIf(!enabled)("the packed package, installed without its optional pe
       mkdirSync(project);
       writeFileSync(path.join(project, "package.json"), JSON.stringify({ name: "host", private: true, type: "module" }));
       yarn(["add", `file:${tarball}`], project);
-      [...FACE_DETECTION_PACKAGES, ...HTML_TELOP_PACKAGES].forEach((name) => {
+      [...FACE_DETECTION_PACKAGES, ...HTML_TELOP_PACKAGES, ...BLOG_CHECK_PACKAGES].forEach((name) => {
         expect(existsSync(path.join(project, "node_modules", name))).toBe(false);
       });
       const script = `const m = await import("mulmorecast"); console.log(JSON.stringify(Object.keys(m).filter((k) => typeof m[k] === "function")));`;
       const exported: unknown = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: project, encoding: "utf8" }));
       expect(exported).toEqual(expect.arrayContaining(PUBLIC_FUNCTIONS));
-      const [thumbnail, captions] = execFileSync(process.execPath, ["--input-type=module", "-e", MISSING_PEERS_SCRIPT], { cwd: project, encoding: "utf8" })
+      const [thumbnail, captions, blog] = execFileSync(process.execPath, ["--input-type=module", "-e", MISSING_PEERS_SCRIPT], {
+        cwd: project,
+        encoding: "utf8",
+      })
         .trim()
         .split("\n");
       expect(thumbnail).toContain(
         `finding the speaker's face (thumbnail and shorts) needs packages that are not installed: ${FACE_DETECTION_PACKAGES.join(", ")}`,
       );
       expect(captions).toContain(`HTML telops needs packages that are not installed: ${HTML_TELOP_PACKAGES.join(", ")}`);
+      expect(blog).toContain(`checking the blog with chaff needs packages that are not installed: ${BLOG_CHECK_PACKAGES.join(", ")}`);
     },
     INSTALL_TIMEOUT_MS,
   );

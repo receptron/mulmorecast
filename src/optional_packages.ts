@@ -1,6 +1,7 @@
 // Packages only some commands use, declared as optional peers so installing mulmorecast does not download them.
 export const FACE_DETECTION_PACKAGES = ["@vladmandic/human", "@tensorflow/tfjs-core", "@tensorflow/tfjs-backend-wasm", "@tensorflow/tfjs-converter"] as const;
 export const HTML_TELOP_PACKAGES = ["playwright-core"] as const;
+export const BLOG_CHECK_PACKAGES = ["chaffjs"] as const;
 
 const isResolvable = (specifier: string): boolean => {
   try {

@@ -92,7 +92,7 @@
 - 文章のモデルと文字起こしの仕組みは `mulmorecast.config.json`（または `--config <file>`）で差し替えられます。標準は Claude Code（`claude -p`）と手元の Whisper（whisper.cpp の `whisper-cli`。設定での名前は `whisper-cpp`）。openai-whisper の `whisper` コマンドも、設定で `whisper-cli` を選べば使えます。
 - プラグインで別の提供元を足せます。`examples/plugins/openai_compatible.ts` は OpenAI 互換の対話型 API につなぐ例です。
 - 設定の JSON はどれも、書かなかった項目は標準のままで、知らない項目は誤りになります。
-- ほかのプログラムから部品として呼べます。各コマンドは結果を値で返す関数になっていて、編集を書き出さずに決めるだけの `planEdit` もあります（[README.ja.md](README.ja.md#ライブラリとして使う)）。顔の検出と HTML テロップに使うパッケージは任意の依存で、npm から入れたときは別に足します。
+- ほかのプログラムから部品として呼べます。各コマンドは結果を値で返す関数になっていて、編集を書き出さずに決めるだけの `planEdit` もあります（[README.ja.md](README.ja.md#ライブラリとして使う)）。顔の検出、HTML テロップ、ブログの点検（chaffjs）に使うパッケージは任意の依存で、npm から入れたときは別に足します。
 - Claude Code と一緒に使うと、`.claude/skills/` の手順に沿って、準備の確認から出力の説明まで一歩ずつ案内します（[CLAUDE.md](CLAUDE.md)）。
 
 詳しくは [設定: モデルとプラグイン](docs/ja/configuration.md)。
