@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "../atomic_write.js";
 import { builtinToolkit } from "../providers/load_toolkit.js";
@@ -57,8 +57,7 @@ export const writePublishText = async (paths: PublishTextPaths, tools: Toolkit =
   const shortsText = shorts === undefined ? undefined : await askShortsText(tools.text, transcript, shorts);
   await mkdir(path.dirname(paths.youtubePath), { recursive: true });
   await writeFileAtomic(paths.youtubePath, renderYouTubeText(post));
-  if (shortsText !== undefined) {
-    await writeFileAtomic(paths.shortsTextPath, shortsText);
-  }
+  // A shorts text from an earlier list would describe clips that are no longer listed.
+  await (shortsText === undefined ? rm(paths.shortsTextPath, { force: true }) : writeFileAtomic(paths.shortsTextPath, shortsText));
   return { post, shortCount: shorts?.length };
 };

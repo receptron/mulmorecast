@@ -388,8 +388,10 @@ describe("writePublishText", () => {
     expect(readFileSync(paths.shortsTextPath, "utf8")).toContain("# 2. talk.short-02.mp4");
   });
 
-  it("skips the shorts text when the shorts list is empty", async () => {
+  it("skips the shorts text when the shorts list is empty, removing one from an earlier run", async () => {
     const paths = prepare("empty-shorts", '{"shorts":[]}');
+    mkdirSync(path.dirname(paths.shortsTextPath), { recursive: true });
+    writeFileSync(paths.shortsTextPath, "earlier");
     const fake = fakeClaude([youtubeReply()]);
     const result = await writePublishText(paths, builtinToolkit(fake.run));
     expect(result.shortCount).toBeUndefined();
