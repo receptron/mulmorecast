@@ -24,6 +24,8 @@ const USAGE = [
   "    --fill            transcribe the missing parts and write them into the transcript (takes the transcribe options)",
   "  blog         write <name>.blog.md from <name>.transcript.json with the text model, checked by chaff",
   "  podcast      make <name>.podcast.mp3: chapters chosen by the text model from <name>.transcript.json, jingles, loudness",
+  "    --regenerate      ask the text model again even when <name>.podcast.json holds titles fixed in review",
+  "                      (they are kept in <name>.podcast.old.json, or .old-2.json and on)",
   "  captions     write <name>.srt and burn captions and telops into <name>.captioned.mp4, worded by the text model",
   "    --style           JSON file overriding the caption and telop style (font, size, colours, outline, margin)",
   "    --caption-rules   youtube (default: 16 characters x 2 lines), film (13 x 2, shortened to 4 characters a second)",
@@ -85,6 +87,7 @@ export interface BlogCommand extends InputAndOutput {
 
 export interface PodcastCommand extends InputAndOutput {
   kind: "podcast";
+  regenerate?: boolean;
 }
 
 export interface PublishCommand extends InputAndOutput {
@@ -232,7 +235,15 @@ const parseCheckCommand = (argv: readonly string[]): ParsedCommand => {
   return { command: { kind: "check", ...readInputAndOutput(positionals), fill, transcriberOptions: readTranscriberFlags(values) }, configPath };
 };
 
-const parsePlainCommand = (kind: "blog" | "podcast" | "publish", argv: readonly string[]): ParsedCommand => {
+const PODCAST_OPTIONS = { ...CONFIG_OPTION, regenerate: { type: "boolean" } } as const;
+
+const parsePodcastCommand = (argv: readonly string[]): ParsedCommand => {
+  const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, PODCAST_OPTIONS)));
+  const command: PodcastCommand = { kind: "podcast", ...readInputAndOutput(positionals), ...(values.regenerate === true ? { regenerate: true } : {}) };
+  return { command, configPath };
+};
+
+const parsePlainCommand = (kind: "blog" | "publish", argv: readonly string[]): ParsedCommand => {
   const { positionals, configPath } = parseWithConfig(parseArgs(argsFor(argv, CONFIG_OPTION)));
   return { command: { kind, ...readInputAndOutput(positionals) }, configPath };
 };
@@ -356,9 +367,10 @@ const parseCommand = (kind: Command["kind"], argv: readonly string[]): ParsedCom
     case "check":
       return parseCheckCommand(argv);
     case "blog":
-    case "podcast":
     case "publish":
       return parsePlainCommand(kind, argv);
+    case "podcast":
+      return parsePodcastCommand(argv);
     case "captions":
       return parseCaptionsCommand(argv);
     case "thumbnail":

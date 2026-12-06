@@ -43,7 +43,14 @@ const sessionIn = (name: string, data: Omit<ReviewData, "title" | "editsPath">, 
     editsPath,
     captionsPath: path.join(workDir, `${name}.edited.captions.json`),
     thumbnailPlanPath: path.join(workDir, `${name}.edited.thumbnail.json`),
-    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions.", afterCaptionFixes: "Burn captions.", afterCatchLineFix: "Run thumbnail." },
+    podcastOutlinePath: path.join(workDir, `${name}.edited.podcast.json`),
+    nextSteps: {
+      afterEdit: "Run video.",
+      afterCorrections: "Run captions.",
+      afterCaptionFixes: "Burn captions.",
+      afterCatchLineFix: "Run thumbnail.",
+      afterPodcastFix: "Run podcast.",
+    },
   };
 };
 
@@ -304,6 +311,9 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator("#render-captions").isDisabled()).resolves.toBe(true);
         await expect(page.locator("#catch-note").textContent()).resolves.toContain("thumbnail を一度実行すると");
         await expect(page.locator("#catch-actions").isHidden()).resolves.toBe(true);
+        await expect(page.locator("#podcast-note").textContent()).resolves.toContain("podcast を一度実行すると");
+        await expect(page.locator("#podcast-actions").isHidden()).resolves.toBe(true);
+        await expect(page.locator("#chapter-wording input").count()).resolves.toBe(0);
       });
     },
     BROWSER_TIMEOUT_MS,
@@ -345,6 +355,65 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator("#status").textContent()).resolves.toMatch(/^catch line "仕様書は 不要" saved .*Run thumbnail\.$/u);
       });
       expect(JSON.parse(readFileSync(planPath, "utf8"))).toStrictEqual({ ...plan, catchLine: "仕様書は 不要", handFixed: true });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "edits the podcast's title and chapter titles, refuses blanks and a render while unsaved, and saves the file",
+    async () => {
+      const outlinePath = path.join(workDir, "podcast.edited.podcast.json");
+      const outline = {
+        title: "<b>テスト</b>番組",
+        chapters: [
+          { start_s: 0, title: "はじめ" },
+          { start_s: 70.5, title: "なか" },
+        ],
+        madeFrom: "abc",
+      };
+      writeFileSync(outlinePath, JSON.stringify(outline));
+      const job = createRenderJob(
+        [{ name: "video", args: ["video"] }],
+        () => Promise.resolve(),
+        () => Promise.resolve(),
+      );
+      const podcast = { ...outline, path: outlinePath };
+      const session = sessionIn("podcast", { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0, podcast }, undefined, job);
+      await onPage(session, async (page, dialogs) => {
+        const title = page.locator("#podcast-title");
+        const chapters = page.locator("#chapter-wording input");
+        await expect(title.inputValue()).resolves.toBe("<b>テスト</b>番組");
+        await expect(page.locator("#podcast-actions b").count()).resolves.toBe(0);
+        await expect(chapters.nth(0).inputValue()).resolves.toBe("はじめ");
+        await expect(chapters.nth(1).inputValue()).resolves.toBe("なか");
+        await expect(page.locator("#chapter-wording .time").allTextContents()).resolves.toEqual(["0:00.00", "1:10.50"]);
+        await expect(page.locator("#save-podcast").isDisabled()).resolves.toBe(true);
+        await title.fill(" ");
+        await expect(title.getAttribute("class")).resolves.toBe("removing");
+        await expect(page.locator("#save-podcast").isDisabled()).resolves.toBe(true);
+        await title.fill("直した番組");
+        await expect(title.getAttribute("class")).resolves.toBe("changed");
+        await expect(page.locator("#save-podcast").isDisabled()).resolves.toBe(false);
+        await chapters.nth(1).fill("");
+        await expect(page.locator("#save-podcast").isDisabled()).resolves.toBe(true);
+        await chapters.nth(1).fill(" 本題 ");
+        await expect(page.locator("#save-podcast").isDisabled()).resolves.toBe(false);
+        await page.click("#render");
+        await expect(page.locator("#status").textContent()).resolves.toContain("先に「題と章を保存」");
+        expect(dialogs).toEqual([]);
+        await page.click("#save-podcast");
+        await page.waitForSelector("#status:has-text('saved')");
+        await expect(page.locator("#status").textContent()).resolves.toMatch(/^title "直した番組" and 2 chapter titles saved .*Run podcast\.$/u);
+      });
+      expect(JSON.parse(readFileSync(outlinePath, "utf8"))).toStrictEqual({
+        ...outline,
+        title: "直した番組",
+        chapters: [
+          { start_s: 0, title: "はじめ" },
+          { start_s: 70.5, title: "本題" },
+        ],
+        handFixed: true,
+      });
     },
     BROWSER_TIMEOUT_MS,
   );
@@ -426,6 +495,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.waitForSelector("#render-status:has-text('書き出し中: video')");
         await expect(page.locator("#fix-from").isDisabled()).resolves.toBe(true);
         await expect(page.locator("#catch-line").isDisabled()).resolves.toBe(true);
+        await expect(page.locator("#podcast-title").isDisabled()).resolves.toBe(true);
         await page.locator("#add-fix").dispatchEvent("click");
         await expect(page.locator(".pending li").count()).resolves.toBe(0);
         gate.open();

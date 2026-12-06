@@ -1,4 +1,4 @@
-import { type HandFixOrigin, hashSource } from "../hand_fixes.js";
+import { type HandFixOrigin, hashSource, readHandFixOrigin } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
 import { formatTranscriptLines } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
@@ -14,17 +14,6 @@ export const thumbnailSource = (transcript: Transcript, topic: string | undefine
 
 const isNumberList = (value: unknown): value is number[] => Array.isArray(value) && value.every((entry) => typeof entry === "number" && Number.isFinite(entry));
 
-const readOrigin = (record: Record<string, unknown>): HandFixOrigin => {
-  const { madeFrom, handFixed } = record;
-  if (madeFrom !== undefined && typeof madeFrom !== "string") {
-    throw new Error('"madeFrom" must be a string');
-  }
-  if (handFixed !== undefined && typeof handFixed !== "boolean") {
-    throw new Error('"handFixed" must be true or false');
-  }
-  return { ...(madeFrom === undefined ? {} : { madeFrom }), ...(handFixed === undefined ? {} : { handFixed }) };
-};
-
 export const parseThumbnailPlanFile = (jsonText: string): ThumbnailPlanFile => {
   const json: unknown = JSON.parse(jsonText);
   if (!isRecord(json) || typeof json["catchLine"] !== "string") {
@@ -37,7 +26,7 @@ export const parseThumbnailPlanFile = (jsonText: string): ThumbnailPlanFile => {
   if (catchLine === undefined) {
     throw new Error(`"catchLine" must be 1 to ${String(MAX_CATCH_CHARS)} characters`);
   }
-  return { catchLine, moments_s: json["moments_s"], ...readOrigin(json) };
+  return { catchLine, moments_s: json["moments_s"], ...readHandFixOrigin(json) };
 };
 
 export const serializeThumbnailPlanFile = (plan: ThumbnailPlanFile): string => `${JSON.stringify(plan, undefined, 2)}\n`;

@@ -111,7 +111,7 @@ Hand edits use the **original** recording's clock, so they stay put when the aut
 node lib/cli.js review <input-video> [output-dir] [--port <port>]
 ```
 
-Give it the same input as `video`. It serves a page on this machine only (default port 4321) that plays the edited video beside the recording's whole transcript, with what the edit removes struck through (red for your hand cuts, grey for the automatic ones). Cut a line with ✂, cut from one point to another, add a telop at the playhead, undo a hand cut with 戻す, or fix a mistranscribed word (select it in the transcript, type the right text, 置き換えを追加; existing corrections can be removed with 消す); saving writes them to `<name>.edits.json`. The transcript on the page shows the corrections already saved. To apply them, press 書き出す（動画→字幕） on the page, which runs `video` and then `captions` with progress shown there and reloads the page when it ends (an error stays on the page), or run the two commands yourself. Corrections alone need no `video` run: `captions` and the other outputs again are enough. After `captions` has run, the page also lists the wording of every caption line, telop and topic label for fixing in place: 文言を保存 writes them back into `<name>.edited.captions.json`, and 字幕だけ書き出す (or `captions`) burns those words without asking the text model again, as long as the transcript, caption rules, hand telops and whether topic labels are shown are unchanged. After `thumbnail` has run, the thumbnail's catch line can be fixed the same way (見出しを保存), and the next `thumbnail` draws it (see [How it works](docs/how-it-works.md#review)).
+Give it the same input as `video`. It serves a page on this machine only (default port 4321) that plays the edited video beside the recording's whole transcript, with what the edit removes struck through (red for your hand cuts, grey for the automatic ones). Cut a line with ✂, cut from one point to another, add a telop at the playhead, undo a hand cut with 戻す, or fix a mistranscribed word (select it in the transcript, type the right text, 置き換えを追加; existing corrections can be removed with 消す); saving writes them to `<name>.edits.json`. The transcript on the page shows the corrections already saved. To apply them, press 書き出す（動画→字幕） on the page, which runs `video` and then `captions` with progress shown there and reloads the page when it ends (an error stays on the page), or run the two commands yourself. Corrections alone need no `video` run: `captions` and the other outputs again are enough. After `captions` has run, the page also lists the wording of every caption line, telop and topic label for fixing in place: 文言を保存 writes them back into `<name>.edited.captions.json`, and 字幕だけ書き出す (or `captions`) burns those words without asking the text model again, as long as the transcript, caption rules, hand telops and whether topic labels are shown are unchanged. After `thumbnail` has run, the thumbnail's catch line can be fixed the same way (見出しを保存), and the next `thumbnail` draws it; after `podcast` has run, so can the podcast's title and chapter titles (題と章を保存), which the next `podcast` uses (see [How it works](docs/how-it-works.md#review)).
 
 ### captions
 
@@ -144,10 +144,10 @@ Writes `<name>.short-01.mp4`, `<name>.short-02.mp4`, … and the list `<name>.sh
 ### podcast
 
 ```bash
-node lib/cli.js podcast <edited-video> [output-dir]
+node lib/cli.js podcast <edited-video> [output-dir] [--regenerate]
 ```
 
-Writes `<name>.podcast.mp3`: a title and chapters chosen by the text model, an intro, chapter stingers and an outro rendered by [jinglescript](https://www.npmjs.com/package/jinglescript) from the scores in `assets/podcast/`, and ID3 chapters.
+Writes `<name>.podcast.mp3`: a title and chapters chosen by the text model, an intro, chapter stingers and an outro rendered by [jinglescript](https://www.npmjs.com/package/jinglescript) from the scores in `assets/podcast/`, and ID3 chapters. The title and chapters are kept in `<name>.podcast.json`; once they are fixed on the review page, the next `podcast` uses them without asking the text model, as long as the transcript is unchanged (`--regenerate` asks again, keeping the fixed file as `<name>.podcast.old.json`, then `.old-2.json` and on).
 
 ### blog
 

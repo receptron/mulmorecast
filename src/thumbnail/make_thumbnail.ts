@@ -1,14 +1,11 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { writeFileAtomic } from "../atomic_write.js";
 import { requireFontFiles, stageFonts } from "../captions/stage_fonts.js";
-import { decideHandFixes } from "../hand_fixes.js";
+import { type HandFixFile, type HandFixSaving, reuseOrGenerate } from "../hand_fix_files.js";
 import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
-import { setAside } from "../set_aside.js";
-import { readIfPresent } from "../side_files.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { probeVideo } from "../video/probe_video.js";
@@ -16,7 +13,7 @@ import { candidateTimes, DEFAULT_CANDIDATE_OPTIONS, TOPIC_CANDIDATE_OPTIONS } fr
 import { composeThumbnail } from "./composition.js";
 import { createFaceDetector, type FaceDetector } from "./face_detector.js";
 import { type FrameMeasures, measureFrames, pickBestFrame, splitFrames } from "./frame_score.js";
-import { parseThumbnailPlanFile, serializeThumbnailPlanFile, thumbnailSource } from "./thumbnail_plan_file.js";
+import { parseThumbnailPlanFile, serializeThumbnailPlanFile, thumbnailSource, type ThumbnailPlanFile } from "./thumbnail_plan_file.js";
 import { buildThumbnailPrompt, MAX_CATCH_CHARS, parseThumbnailReply, type ThumbnailPlan } from "./thumbnail_prompt.js";
 import {
   buildFaceGrabArgs,
@@ -36,13 +33,7 @@ export interface ThumbnailOptions {
   // What the thumbnail should be about; undefined lets the model pick from the whole talk.
   topic: string | undefined;
   // Where the model's choice is kept, so a catch line fixed on the review page is used again; absent keeps nothing.
-  saving?: ThumbnailPlanSaving;
-}
-
-interface ThumbnailPlanSaving {
-  planPath: string;
-  regenerate: boolean;
-  warn: (message: string) => void;
+  saving?: HandFixSaving;
 }
 
 export const DEFAULT_THUMBNAIL_OPTIONS: ThumbnailOptions = { style: DEFAULT_THUMBNAIL_STYLE, topic: undefined };
@@ -76,9 +67,12 @@ const planThumbnail = async (prompt: string, text: TextModel): Promise<Thumbnail
   }
 };
 
-const keepPlan = async (saving: ThumbnailPlanSaving, plan: ThumbnailPlan, source: string, reused: boolean): Promise<void> => {
-  await mkdir(path.dirname(saving.planPath), { recursive: true });
-  await writeFileAtomic(saving.planPath, serializeThumbnailPlanFile({ ...plan, madeFrom: source, ...(reused ? { handFixed: true } : {}) }));
+const PLAN_FILE: HandFixFile<ThumbnailPlan, ThumbnailPlanFile> = {
+  parse: parseThumbnailPlanFile,
+  serialize: serializeThumbnailPlanFile,
+  keep: (saved) => ({ catchLine: saved.catchLine, moments_s: saved.moments_s }),
+  setAsideWarning: (filePath, keptPath) =>
+    `the hand-fixed catch line in ${filePath} was chosen from another transcript or topic, or --regenerate was given: kept in ${keptPath}, the text model asked again`,
 };
 
 // A hand-fixed catch line is used again while the transcript and topic it was chosen from are unchanged.
@@ -88,19 +82,8 @@ const planFor = async (transcript: Transcript, options: ThumbnailOptions, text: 
   if (saving === undefined) {
     return { plan: await ask(), reused: false };
   }
-  const source = thumbnailSource(transcript, topic);
-  const saved = await readIfPresent(saving.planPath, parseThumbnailPlanFile);
-  const decision = decideHandFixes(saved, source, saving.regenerate);
-  if (decision.setsAsideHandFixes) {
-    const keptPath = await setAside(saving.planPath);
-    saving.warn(
-      `the hand-fixed catch line in ${saving.planPath} was chosen from another transcript or topic, or --regenerate was given: kept in ${keptPath}, the text model asked again`,
-    );
-  }
-  const reused = saved !== undefined && decision.plan === "reuse";
-  const plan = reused ? { catchLine: saved.catchLine, moments_s: saved.moments_s } : await ask();
-  await keepPlan(saving, plan, source, reused);
-  return { plan, reused };
+  const { made, reused } = await reuseOrGenerate(saving, thumbnailSource(transcript, topic), PLAN_FILE, ask);
+  return { plan: made, reused };
 };
 
 interface FrameReader {

@@ -155,7 +155,7 @@ describe.skipIf(!libassReady)("makeThumbnail with a kept plan (needs ffmpeg 7+ w
         inputPath,
         transcriptPath,
         path.join(workDir, "out", `${name}.thumbnail.jpg`),
-        { style: DEFAULT_THUMBNAIL_STYLE, topic, saving: { planPath, regenerate, warn: (message) => warnings.push(message) } },
+        { style: DEFAULT_THUMBNAIL_STYLE, topic, saving: { path: planPath, regenerate, warn: (message) => warnings.push(message) } },
         builtinToolkit(run),
       );
     const readPlan = (): ThumbnailPlanFile => parseThumbnailPlanFile(readFileSync(planPath, "utf8"));

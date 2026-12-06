@@ -24,3 +24,15 @@ export const decideHandFixes = (saved: HandFixOrigin | undefined, source: string
 };
 
 export const oneLine = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
+
+// madeFrom and handFixed as a generated file records them; either may be absent.
+export const readHandFixOrigin = (record: Record<string, unknown>): HandFixOrigin => {
+  const { madeFrom, handFixed } = record;
+  if (madeFrom !== undefined && typeof madeFrom !== "string") {
+    throw new Error('"madeFrom" must be a string');
+  }
+  if (handFixed !== undefined && typeof handFixed !== "boolean") {
+    throw new Error('"handFixed" must be true or false');
+  }
+  return { ...(madeFrom === undefined ? {} : { madeFrom }), ...(handFixed === undefined ? {} : { handFixed }) };
+};

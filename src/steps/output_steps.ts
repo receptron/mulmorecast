@@ -18,11 +18,19 @@ export const writeBlogFor = async (request: InputAndOutputDir, tools: Toolkit): 
   return { blog, blogPath: outputPaths.blog };
 };
 
-// Audio only, with chapters, jingles and even loudness.
-export const makePodcastFor = async (request: InputAndOutputDir, tools: Toolkit): Promise<{ podcast: PodcastResult; podcastPath: string }> => {
+export interface PodcastStepRequest extends InputAndOutputDir {
+  regenerate?: boolean;
+}
+
+// Audio only, with chapters, jingles and even loudness; the outline is kept in <name>.podcast.json so a fix from review is used again.
+export const makePodcastFor = async (
+  request: PodcastStepRequest,
+  tools: Toolkit,
+): Promise<{ podcast: PodcastResult; podcastPath: string; outlinePath: string }> => {
   const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
-  const podcast = await makePodcast(request.inputPath, outputPaths.transcript, outputPaths.podcast, DEFAULT_PODCAST_OPTIONS, tools);
-  return { podcast, podcastPath: outputPaths.podcast };
+  const saving = { path: outputPaths.podcastOutline, regenerate: request.regenerate === true, warn: console.warn };
+  const podcast = await makePodcast(request.inputPath, outputPaths.transcript, outputPaths.podcast, { ...DEFAULT_PODCAST_OPTIONS, saving }, tools);
+  return { podcast, podcastPath: outputPaths.podcast, outlinePath: outputPaths.podcastOutline };
 };
 
 export interface ThumbnailStepRequest extends InputAndOutputDir {
@@ -38,7 +46,7 @@ export const makeThumbnailFor = async (
 ): Promise<{ thumbnail: ThumbnailResult; thumbnailPath: string; planPath: string }> => {
   const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
   const style: ThumbnailStyle = await readStyle(request.stylePath, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle);
-  const saving = { planPath: outputPaths.thumbnailPlan, regenerate: request.regenerate === true, warn: console.warn };
+  const saving = { path: outputPaths.thumbnailPlan, regenerate: request.regenerate === true, warn: console.warn };
   const thumbnail = await makeThumbnail(request.inputPath, outputPaths.transcript, outputPaths.thumbnail, { style, topic: request.topic, saving }, tools);
   return { thumbnail, thumbnailPath: outputPaths.thumbnail, planPath: outputPaths.thumbnailPlan };
 };

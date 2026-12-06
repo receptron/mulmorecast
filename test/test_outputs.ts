@@ -9,6 +9,7 @@ describe("buildOutputPaths", () => {
       video: path.join("out", "talk.edited.mp4"),
       transcript: path.join("out", "talk.transcript.json"),
       podcast: path.join("out", "talk.podcast.mp3"),
+      podcastOutline: path.join("out", "talk.podcast.json"),
       thumbnail: path.join("out", "talk.thumbnail.jpg"),
       thumbnailPlan: path.join("out", "talk.thumbnail.json"),
       blog: path.join("out", "talk.blog.md"),
