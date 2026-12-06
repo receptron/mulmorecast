@@ -189,17 +189,21 @@ describe("makeShorts with a kept list", () => {
     writeFileSync(paths.transcriptPath, JSON.stringify(TRANSCRIPT));
     const prompts: string[] = [];
     const subtitles: string[] = [];
+    const runDir = { current: "" };
     const run: CommandRunner = (command, args, input) => {
       if (command === "claude") {
         prompts.push(input ?? "");
         return Promise.resolve(REPLY);
       }
       if (command === "ffmpeg") {
-        const assPath = args.flatMap((arg) => arg.split(/[\s=':,[\]]/u)).find((part) => part.endsWith("short.ass"));
-        if (assPath !== undefined) {
-          subtitles.push(readFileSync(assPath, "utf8"));
+        // The face grab writes a plain path in the run's work dir, beside the subtitles the clip render burns.
+        const outputPath = args.at(-1) ?? "";
+        if (outputPath.endsWith(".mp4")) {
+          subtitles.push(readFileSync(path.join(runDir.current, "short.ass"), "utf8"));
+        } else {
+          runDir.current = path.dirname(outputPath);
         }
-        writeFileSync(args.at(-1) ?? "", "");
+        writeFileSync(outputPath, "");
       }
       return Promise.resolve(command === "ffprobe" ? PROBE : "");
     };
