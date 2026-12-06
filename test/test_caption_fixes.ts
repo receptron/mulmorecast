@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { applyCaptionFixes, captionsSource, decideCaptions, parseCaptionFixes } from "../src/captions/caption_fixes.js";
+import { applyCaptionFixes, type CaptionsInputs, captionsSource, decideCaptions, parseCaptionFixes } from "../src/captions/caption_fixes.js";
 import { type CaptionsData, parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions, setAsidePath } from "../src/captions/make_captions.js";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
@@ -32,12 +32,24 @@ const SAVED: CaptionsData = {
   madeFrom: "abc",
 };
 
+const INPUTS: CaptionsInputs = { rules: "youtube", showTopics: true, cuesPerBatch: 40, handTelops: [{ start_s: 1, text: "手" }] };
+
 describe("captionsSource", () => {
-  it("is the same for the same transcript and rules, and changes with either", () => {
-    const changedWord = { ...TRANSCRIPT, segments: TRANSCRIPT.segments.map((segment) => ({ ...segment, text: "明日は雨" })) };
-    expect(captionsSource(TRANSCRIPT, "youtube")).toBe(captionsSource(structuredClone(TRANSCRIPT), "youtube"));
-    expect(captionsSource(TRANSCRIPT, "youtube")).not.toBe(captionsSource(TRANSCRIPT, "film"));
-    expect(captionsSource(TRANSCRIPT, "youtube")).not.toBe(captionsSource(changedWord, "youtube"));
+  it("is the same for the same transcript and inputs", () => {
+    expect(captionsSource(TRANSCRIPT, INPUTS)).toBe(captionsSource(structuredClone(TRANSCRIPT), structuredClone(INPUTS)));
+  });
+
+  const changedWord = { ...TRANSCRIPT, segments: TRANSCRIPT.segments.map((segment) => ({ ...segment, text: "明日は雨" })) };
+  it.each([
+    ["the transcript", changedWord, INPUTS],
+    ["the rules", TRANSCRIPT, { ...INPUTS, rules: "film" }],
+    ["whether topic labels are asked for", TRANSCRIPT, { ...INPUTS, showTopics: false }],
+    ["the batch size", TRANSCRIPT, { ...INPUTS, cuesPerBatch: 41 }],
+    ["a hand telop's text", TRANSCRIPT, { ...INPUTS, handTelops: [{ start_s: 1, text: "手直し" }] }],
+    ["a hand telop's time", TRANSCRIPT, { ...INPUTS, handTelops: [{ start_s: 2, text: "手" }] }],
+    ["a removed hand telop", TRANSCRIPT, { ...INPUTS, handTelops: [] }],
+  ] satisfies [string, Transcript, CaptionsInputs][])("changes with %s", (_name, transcript, inputs) => {
+    expect(captionsSource(transcript, inputs)).not.toBe(captionsSource(TRANSCRIPT, INPUTS));
   });
 });
 
@@ -157,12 +169,12 @@ describe("makeCaptions with a saved file", () => {
       }
       return Promise.resolve("");
     };
-    const make = async (regenerate = false, handTelops: CaptionsData["telops"] = []) =>
+    const make = async (regenerate = false, handTelops: CaptionsData["telops"] = [], style = DEFAULT_CAPTION_OPTIONS.style) =>
       makeCaptions(
         "talk.edited.mp4",
         transcriptPath,
         paths,
-        { ...DEFAULT_CAPTION_OPTIONS, regenerate, handTelops, warn: (message) => warnings.push(message) },
+        { ...DEFAULT_CAPTION_OPTIONS, regenerate, handTelops, style, warn: (message) => warnings.push(message) },
         builtinToolkit(run),
       );
     const warnings: string[] = [];
@@ -181,11 +193,12 @@ describe("makeCaptions with a saved file", () => {
 
   it("burns hand-fixed words without asking the text model, and keeps them marked", async () => {
     const run = setUp("reuse");
-    await run.make();
+    const handTelops = [{ start_s: 1, text: "手のテロップ" }];
+    await run.make(false, handTelops);
     const asked = run.prompts.length;
     handFix(run.paths.dataPath, "今日は快晴です");
     run.warnings.splice(0);
-    const result = await run.make(false, [{ start_s: 1, text: "手のテロップ" }]);
+    const result = await run.make(false, handTelops);
     expect(run.prompts).toHaveLength(asked);
     expect(result.reused).toBe(true);
     expect(result.cues.map((cue) => cue.text)).toEqual(["今日は快晴です"]);
@@ -193,7 +206,8 @@ describe("makeCaptions with a saved file", () => {
     expect(readFileSync(run.paths.srtPath, "utf8")).toContain("今日は快晴です");
     const saved = parseCaptionsData(readFileSync(run.paths.dataPath, "utf8"));
     expect(saved.handFixed).toBe(true);
-    expect(saved.madeFrom).toBe(captionsSource(TRANSCRIPT, "youtube"));
+    const { rules, cuesPerBatch, style } = DEFAULT_CAPTION_OPTIONS;
+    expect(saved.madeFrom).toBe(captionsSource(TRANSCRIPT, { rules: rules.name, showTopics: style.showTopics, cuesPerBatch, handTelops }));
     expect(run.ffmpegCalls).toHaveLength(2);
     expect(run.warnings).toEqual([]);
     expect(existsSync(setAsidePath(run.paths.dataPath))).toBe(false);
@@ -214,6 +228,38 @@ describe("makeCaptions with a saved file", () => {
     expect(parseCaptionsData(readFileSync(run.paths.dataPath, "utf8")).handFixed).toBeUndefined();
   });
 
+  it.each([
+    ["a hand telop was removed", "removed", (run: ReturnType<typeof setUp>) => run.make(false, []), []],
+    [
+      "topic labels were turned off",
+      "no-topics",
+      (run: ReturnType<typeof setUp>) => run.make(false, [{ start_s: 1, text: "手" }], { ...DEFAULT_CAPTION_OPTIONS.style, showTopics: false }),
+      ["手"],
+    ],
+  ])("words again when %s, so nothing stale comes back from the saved file", async (_name, dir, rerun, handTelopTexts) => {
+    const run = setUp(dir);
+    await run.make(false, [{ start_s: 1, text: "手" }]);
+    handFix(run.paths.dataPath, "今日は快晴です");
+    const result = await rerun(run);
+    expect(result.reused).toBe(false);
+    expect(result.telops.map((telop) => telop.text)).toEqual(handTelopTexts);
+    expect(existsSync(setAsidePath(run.paths.dataPath))).toBe(true);
+  });
+
+  it("keeps every earlier set of hand fixes, numbering the next set-aside file", async () => {
+    const run = setUp("twice");
+    await run.make();
+    handFix(run.paths.dataPath, "一回目");
+    const first = readFileSync(run.paths.dataPath, "utf8");
+    await run.make(true);
+    handFix(run.paths.dataPath, "二回目");
+    const second = readFileSync(run.paths.dataPath, "utf8");
+    await run.make(true);
+    expect(readFileSync(setAsidePath(run.paths.dataPath), "utf8")).toBe(first);
+    expect(readFileSync(setAsidePath(run.paths.dataPath, 2), "utf8")).toBe(second);
+    expect(run.warnings.join("\n")).toContain(setAsidePath(run.paths.dataPath, 2));
+  });
+
   it("words again when the transcript changed since the hand fixes", async () => {
     const run = setUp("stale");
     await run.make();
@@ -226,7 +272,8 @@ describe("makeCaptions with a saved file", () => {
     expect(existsSync(setAsidePath(run.paths.dataPath))).toBe(true);
   });
 
-  it("names the set-aside file next to the captions file", () => {
+  it("names the set-aside files next to the captions file", () => {
     expect(setAsidePath(path.join("out", "talk.edited.captions.json"))).toBe(path.join("out", "talk.edited.captions.old.json"));
+    expect(setAsidePath(path.join("out", "talk.edited.captions.json"), 3)).toBe(path.join("out", "talk.edited.captions.old-3.json"));
   });
 });

@@ -31,7 +31,7 @@ const USAGE = [
   "    --translate       a language tag (en, zh-TW, zh-Hant-TW, ...): translate <name>.captions.json from an earlier run into",
   "                      <name>.<tag>.srt, <name>.<tag>.captions.json and <name>.<tag>.captioned.mp4",
   "    --regenerate      word the captions again even when <name>.captions.json holds hand fixes from review",
-  "                      (they are kept in <name>.captions.old.json)",
+  "                      (they are kept in <name>.captions.old.json, or .old-2.json and on)",
   "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
   '    --topic           what the thumbnail should be about, e.g. --topic "Bill Gates": its catch line and frame come from there',

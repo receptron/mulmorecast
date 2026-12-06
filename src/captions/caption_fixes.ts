@@ -3,10 +3,22 @@ import { isRecord } from "../is_record.js";
 import type { Transcript } from "../transcript/transcript.js";
 import type { CaptionRuleName } from "./caption_rules.js";
 import type { CaptionsData } from "./captions_file.js";
+import type { Telop } from "./subtitle_files.js";
 
-// What the captions were worded from: the same transcript and rules give the same text, so hand fixes still line up.
-export const captionsSource = (transcript: Transcript, rules: CaptionRuleName): string =>
-  createHash("sha256").update(JSON.stringify({ rules, transcript })).digest("hex");
+// Everything besides the transcript that decides what a run would write: hand telops are merged into the saved
+// list, so a changed hand telop must not be hidden behind the saved copy of the old one.
+export interface CaptionsInputs {
+  rules: CaptionRuleName;
+  showTopics: boolean;
+  cuesPerBatch: number;
+  handTelops: readonly Telop[];
+}
+
+// What the captions were worded from: the same inputs give the same lines, so hand fixes still line up.
+export const captionsSource = (transcript: Transcript, inputs: CaptionsInputs): string =>
+  createHash("sha256")
+    .update(JSON.stringify({ ...inputs, transcript }))
+    .digest("hex");
 
 type CaptionsPlan = "reuse" | "word";
 

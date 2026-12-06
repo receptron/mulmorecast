@@ -207,14 +207,18 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
     "edits caption and telop wording in place, refuses a render while unsaved, saves the file, then burns the captions alone",
     async () => {
       const calls: string[] = [];
+      const gate = { open: (): void => undefined };
+      const held = new Promise<void>((resolve) => {
+        gate.open = resolve;
+      });
       const job = createRenderJob(
         [
           { name: "video", args: ["video"] },
           { name: "captions", args: ["captions"] },
         ],
-        (args) => {
+        async (args) => {
           calls.push(args.join(" "));
-          return Promise.resolve();
+          await held;
         },
         () => Promise.resolve(),
       );
@@ -252,6 +256,10 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.waitForSelector("#status:has-text('saved')");
         await expect(page.locator("#status").textContent()).resolves.toMatch(/^2 captions and 0 telops saved .*Burn captions\.$/u);
         await page.click("#render-captions");
+        await page.waitForSelector("#render-status:has-text('書き出し中: captions')");
+        await expect(page.locator("#caption-wording input").first().isDisabled()).resolves.toBe(true);
+        await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
+        gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");
       });
       expect(JSON.parse(readFileSync(captionsPath, "utf8"))).toStrictEqual({
@@ -309,9 +317,10 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator("#render-log").textContent()).resolves.toContain("speech level -17 dB");
         await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
         await page.locator(".segment button", { hasText: "✂" }).click();
-        await page.fill("#telop-text", "late");
-        await page.click("#add-telop");
         await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
+        for (const control of ["#cut-start", "#cut-end", "#add-telop", "#add-fix", "#telop-text", "#fix-from", "#fix-to"]) {
+          await expect(page.locator(control).isDisabled()).resolves.toBe(true);
+        }
         await expect(page.locator(".pending button").count()).resolves.toBe(0);
         gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");
@@ -342,9 +351,8 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.locator(".pending button").click();
         await page.click("#render");
         await page.waitForSelector("#render-status:has-text('書き出し中: video')");
-        await page.fill("#fix-from", "はじめ");
-        await page.click("#add-fix");
-        await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
+        await expect(page.locator("#fix-from").isDisabled()).resolves.toBe(true);
+        await page.locator("#add-fix").dispatchEvent("click");
         await expect(page.locator(".pending li").count()).resolves.toBe(0);
         gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");

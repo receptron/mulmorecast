@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -199,8 +200,27 @@ export interface CaptionResult extends CaptionEdit {
   reused: boolean;
 }
 
-// Where hand fixes go when this run words the captions again: <name>.captions.old.json beside the file.
-export const setAsidePath = (dataPath: string): string => dataPath.replace(/\.json$/u, "") + ".old.json";
+// Where hand fixes go when this run words the captions again: <name>.captions.old.json beside the file, then
+// .old-2.json and on, so an earlier set of fixes is never written over.
+export const setAsidePath = (dataPath: string, attempt = 1): string =>
+  dataPath.replace(/\.json$/u, "") + (attempt === 1 ? ".old.json" : `.old-${String(attempt)}.json`);
+
+const isAlreadyThere = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "EEXIST";
+
+const MAX_SET_ASIDE = 100;
+
+const setAside = async (dataPath: string, attempt = 1): Promise<string> => {
+  const target = setAsidePath(dataPath, attempt);
+  try {
+    await copyFile(dataPath, target, constants.COPYFILE_EXCL);
+    return target;
+  } catch (error) {
+    if (isAlreadyThere(error) && attempt < MAX_SET_ASIDE) {
+      return setAside(dataPath, attempt + 1);
+    }
+    throw error;
+  }
+};
 
 const wordCaptions = async (transcript: Transcript, cues: readonly Cue[], options: CaptionOptions, text: TextModel): Promise<CaptionResult> => {
   const generated = await editCaptions(cues, transcript, options, text);
@@ -210,15 +230,16 @@ const wordCaptions = async (transcript: Transcript, cues: readonly Cue[], option
 
 const reuseCaptions = (saved: CaptionsData): CaptionResult => ({ cues: saved.cues, telops: saved.telops, topics: saved.topics, unchanged: 0, reused: true });
 
-// Hand-fixed words are burned again while the transcript and rules they were made from are unchanged.
+// Hand-fixed words are burned again while everything they were made from is unchanged.
 const captionsFor = async (transcript: Transcript, transcriptPath: string, paths: CaptionPaths, options: CaptionOptions, text: TextModel) => {
-  const source = captionsSource(transcript, options.rules.name);
+  const { rules, cuesPerBatch, handTelops } = options;
+  const source = captionsSource(transcript, { rules: rules.name, showTopics: options.style.showTopics, cuesPerBatch, handTelops });
   const saved = await readIfPresent(paths.dataPath, parseCaptionsData);
   const decision = decideCaptions(saved, source, options.regenerate);
   if (decision.setsAsideHandFixes) {
-    await copyFile(paths.dataPath, setAsidePath(paths.dataPath));
+    const keptPath = await setAside(paths.dataPath);
     options.warn(
-      `the hand fixes in ${paths.dataPath} were made for another transcript or rules, or --regenerate was given: kept in ${setAsidePath(paths.dataPath)}, captions worded again`,
+      `the hand fixes in ${paths.dataPath} were made from another transcript, caption rules or hand telops, or --regenerate was given: kept in ${keptPath}, captions worded again`,
     );
   }
   if (saved !== undefined && decision.plan === "reuse") {

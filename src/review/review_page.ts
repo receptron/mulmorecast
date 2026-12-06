@@ -228,6 +228,9 @@ document.getElementById("existing").replaceChildren(...data.telops.map((telop) =
 ])));
 
 document.getElementById("cut-start").onclick = () => {
+  if (!canEdit()) {
+    return;
+  }
   cutStart = video.currentTime;
   render();
 };
@@ -283,7 +286,7 @@ document.getElementById("add-fix").onclick = () => {
 };
 document.getElementById("save").onclick = async () => {
   const button = document.getElementById("save");
-  if (button.disabled) {
+  if (button.disabled || !canEdit()) {
     return;
   }
   button.disabled = true;
@@ -343,8 +346,14 @@ video.src = "/video?t=" + Date.now();
 const RENDER_POLL_MS = 2000;
 let sawRendering = false;
 
+// What is typed while a render runs would be dropped by the reload at its end, so nothing can be typed then.
+const EDIT_CONTROLS = "#cut-start, #cut-end, #add-telop, #add-fix, #telop-text, #fix-from, #fix-to, .wording input";
+
 const setRenderBusy = (busy) => {
   renderBusy = busy;
+  document.querySelectorAll(EDIT_CONTROLS).forEach((control) => {
+    control.disabled = busy;
+  });
   document.getElementById("render").disabled = busy;
   document.getElementById("render-captions").disabled = busy || data.captions === undefined;
 };
