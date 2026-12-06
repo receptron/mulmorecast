@@ -32,16 +32,22 @@ const QUOTE_INSIDE_QUOTES = String.raw`'\''`;
 
 const concatFileLine = (filePath: string): string => `file '${filePath.replaceAll("'", QUOTE_INSIDE_QUOTES)}'`;
 
+// How the entrance frames are played: each is frame_s long; a telop on screen no longer than entrance_s (the
+// configured length) appears at rest at once.
+export interface EntranceTiming {
+  frame_s: number;
+  entrance_s: number;
+}
+
 // One telop's lines: its entrance frames, one frame long each, then the frame at rest for the remaining time.
-// A telop shown for less than its entrance appears at rest at once.
-const telopLines = (frames: readonly string[], duration_s: number, frame_s: number): string[] => {
+const telopLines = (frames: readonly string[], duration_s: number, timing: EntranceTiming): string[] => {
   const atRest = frames.at(-1);
   if (atRest === undefined) {
     return [];
   }
+  const { frame_s } = timing;
   const entrance = frames.slice(0, -1);
-  const entrance_s = entrance.length * frame_s;
-  const shown = entrance_s < duration_s ? entrance : [];
+  const shown = duration_s > timing.entrance_s && duration_s > entrance.length * frame_s ? entrance : [];
   const restLines = [concatFileLine(atRest), `duration ${(duration_s - shown.length * frame_s).toFixed(6)}`];
   return [...shown.flatMap((frame) => [concatFileLine(frame), `duration ${frame_s.toFixed(6)}`]), ...restLines];
 };
@@ -52,7 +58,7 @@ export const buildTelopConcat = (
   segments: readonly LayerSegment[],
   telopFrames: readonly (readonly string[])[],
   blankImage: string,
-  frame_s: number,
+  timing: EntranceTiming,
 ): string => {
   const lines = ["ffconcat version 1.0"];
   segments.forEach((segment) => {
@@ -64,7 +70,7 @@ export const buildTelopConcat = (
     if (frames.length === 0) {
       throw new Error(`no image for telop ${String(segment.telopIndex)}`);
     }
-    lines.push(...telopLines(frames, segment.duration_s, frame_s));
+    lines.push(...telopLines(frames, segment.duration_s, timing));
   });
   lines.push(concatFileLine(blankImage), "");
   return lines.join("\n");

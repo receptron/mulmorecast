@@ -124,7 +124,8 @@ const burnWithHtmlTelops = async (job: BurnJob, run: CommandRunner, renderPages:
   const telopFrames = job.telops.map((_telop, index) => telopImages.slice(index * progress.length, (index + 1) * progress.length));
   const concatPath = path.join(workDir, "telops.ffconcat");
   const schedule = buildTelopSchedule(job.telops, job.style.telopDuration_s);
-  await writeFile(concatPath, buildTelopConcat(schedule, telopFrames, blankImage, 1 / ENTRANCE_FPS));
+  const timing = { frame_s: 1 / ENTRANCE_FPS, entrance_s: job.style.htmlTelop.entrance_s };
+  await writeFile(concatPath, buildTelopConcat(schedule, telopFrames, blankImage, timing));
   await run("ffmpeg", buildOverlayBurnArgs(job.inputPath, ass, concatPath, job.outputPath));
 };
 

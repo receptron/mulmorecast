@@ -7,7 +7,8 @@ import { runCommand } from "../src/run_command.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
 
 const telop = (start_s: number, text = "x") => ({ start_s, text });
-const FRAME_S = 0.04;
+// Three frames: two of entrance (0.08 s) then the frame at rest, for an entrance set to 0.1 s.
+const TIMING = { frame_s: 0.04, entrance_s: 0.1 };
 
 describe("buildTelopSchedule", () => {
   it("fills the time before and between telops with nothing", () => {
@@ -55,7 +56,7 @@ describe("buildTelopConcat", () => {
       ],
       [["/w/page-1.png"]],
       "/w/page-0.png",
-      FRAME_S,
+      TIMING,
     );
     expect(text.split("\n")).toEqual([
       "ffconcat version 1.0",
@@ -69,16 +70,24 @@ describe("buildTelopConcat", () => {
   });
 
   it("quotes a path with a single quote in it", () => {
-    expect(buildTelopConcat([], [], "/w/it's/page-0.png", FRAME_S)).toContain(String.raw`file '/w/it'\''s/page-0.png'`);
+    expect(buildTelopConcat([], [], "/w/it's/page-0.png", TIMING)).toContain(String.raw`file '/w/it'\''s/page-0.png'`);
   });
 
   it("refuses a schedule that points past the images, or a telop with no image", () => {
-    expect(() => buildTelopConcat([{ telopIndex: 1, duration_s: 4 }], [["/w/a.png"]], "/w/b.png", FRAME_S)).toThrow("no image for telop 1");
-    expect(() => buildTelopConcat([{ telopIndex: 0, duration_s: 4 }], [[]], "/w/b.png", FRAME_S)).toThrow("no image for telop 0");
+    expect(() => buildTelopConcat([{ telopIndex: 1, duration_s: 4 }], [["/w/a.png"]], "/w/b.png", TIMING)).toThrow("no image for telop 1");
+    expect(() => buildTelopConcat([{ telopIndex: 0, duration_s: 4 }], [[]], "/w/b.png", TIMING)).toThrow("no image for telop 0");
+  });
+
+  it("plays the entrance just past the configured length, as the default 0.3 s frames do", () => {
+    const frames = [[...Array.from({ length: 7 }, (_unused, index) => `/w/e${String(index)}.png`), "/w/rest.png"]];
+    const timing = { frame_s: 0.04, entrance_s: 0.3 };
+    expect(buildTelopConcat([{ telopIndex: 0, duration_s: 0.29 }], frames, "/w/blank.png", timing)).not.toContain("e0.png");
+    expect(buildTelopConcat([{ telopIndex: 0, duration_s: 0.3 }], frames, "/w/blank.png", timing)).not.toContain("e0.png");
+    expect(buildTelopConcat([{ telopIndex: 0, duration_s: 0.31 }], frames, "/w/blank.png", timing)).toContain("e0.png");
   });
 
   it("plays the entrance frames one frame each, then holds the last frame for the rest", () => {
-    const text = buildTelopConcat([{ telopIndex: 0, duration_s: 4 }], [["/w/e1.png", "/w/e2.png", "/w/rest.png"]], "/w/blank.png", FRAME_S);
+    const text = buildTelopConcat([{ telopIndex: 0, duration_s: 4 }], [["/w/e1.png", "/w/e2.png", "/w/rest.png"]], "/w/blank.png", TIMING);
     expect(text.split("\n").slice(1, -2)).toEqual([
       "file '/w/e1.png'",
       "duration 0.040000",
@@ -89,10 +98,10 @@ describe("buildTelopConcat", () => {
     ]);
   });
 
-  it("shows a telop at rest at once when it is on screen no longer than its entrance", () => {
+  it("shows a telop at rest at once when it is on screen no longer than the configured entrance", () => {
     const frames = [["/w/e1.png", "/w/e2.png", "/w/rest.png"]];
-    for (const duration_s of [0.08, 0.05]) {
-      const text = buildTelopConcat([{ telopIndex: 0, duration_s }], frames, "/w/blank.png", FRAME_S);
+    for (const duration_s of [0.1, 0.09, 0.08, 0.05]) {
+      const text = buildTelopConcat([{ telopIndex: 0, duration_s }], frames, "/w/blank.png", TIMING);
       expect(text).not.toContain("e1.png");
       expect(text).toContain(`file '/w/rest.png'\nduration ${duration_s.toFixed(6)}`);
     }
@@ -134,7 +143,7 @@ describe.skipIf(!ffmpegReady)("buildTelopConcat read by ffmpeg (needs ffmpeg 7+)
         ],
         [[telopImage]],
         blankImage,
-        FRAME_S,
+        TIMING,
       ),
     );
     const stdout = await runCommand("ffprobe", [
@@ -162,7 +171,7 @@ describe.skipIf(!ffmpegReady)("buildTelopConcat read by ffmpeg (needs ffmpeg 7+)
       { telopIndex: undefined, duration_s: 1 },
       { telopIndex: 0, duration_s: 2 },
     ];
-    writeFileSync(concatPath, buildTelopConcat(segments, [[image, image, image]], image, FRAME_S));
+    writeFileSync(concatPath, buildTelopConcat(segments, [[image, image, image]], image, TIMING));
     const stdout = await runCommand("ffprobe", [
       "-v",
       "error",
