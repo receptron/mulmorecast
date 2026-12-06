@@ -6,6 +6,7 @@ import { serializeCaptions } from "../src/captions/captions_file.js";
 import { builtinToolkit } from "../src/providers/load_toolkit.js";
 import { type CommandRunner, runCommand } from "../src/run_command.js";
 import { DEFAULT_SHORTS_OPTIONS, makeShorts, type ShortsPaths } from "../src/shorts/make_shorts.js";
+import { shortsSource } from "../src/shorts/shorts_list_file.js";
 import type { FaceDetector } from "../src/thumbnail/face_detector.js";
 import { libassReady } from "./ffmpeg_ready.js";
 import { firstFontStaged } from "./staged_font.js";
@@ -95,6 +96,7 @@ describe.skipIf(!libassReady)("makeShorts end to end (needs ffmpeg 7+ with libas
         shorts: [
           { file: "talk.short-01.mp4", start_s: short?.start_s, end_s: short?.end_s, title: "一本目", hook: "なぜ?", keywords: ["行目"], reason: "完結" },
         ],
+        madeFrom: shortsSource(TRANSCRIPT, DEFAULT_SHORTS_OPTIONS.limits, []),
       });
       expect(existsSync(paths.clipPath(2))).toBe(false);
     },
@@ -186,7 +188,7 @@ describe.skipIf(!libassReady)("makeShorts end to end (needs ffmpeg 7+ with libas
       const result = await makeShorts(path.join(workDir, "talk.mp4"), paths, shortOnly, tools, throwingDetector);
       expect(result.shorts).toEqual([]);
       expect(result.wordedCaptions).toBe(false);
-      expect(JSON.parse(readFileSync(paths.listPath, "utf8"))).toEqual({ shorts: [] });
+      expect(JSON.parse(readFileSync(paths.listPath, "utf8"))).toEqual({ shorts: [], madeFrom: shortsSource(TRANSCRIPT, shortOnly.limits, []) });
     },
     E2E_TIMEOUT_MS,
   );

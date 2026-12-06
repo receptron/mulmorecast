@@ -4,6 +4,8 @@ import path from "node:path";
 import { parseCaptionsData } from "../captions/captions_file.js";
 import { parseTelopsFile } from "../captions/hand_telops.js";
 import { parsePodcastOutlineFile } from "../podcast/podcast_outline_file.js";
+import { readKeptShortsList } from "../shorts/shorts_list_file.js";
+import { DEFAULT_SHORT_LIMITS } from "../shorts/shorts_prompt.js";
 import { parseThumbnailPlanFile } from "../thumbnail/thumbnail_plan_file.js";
 import { MAX_CATCH_CHARS } from "../thumbnail/thumbnail_prompt.js";
 import { buildOutputPaths, type OutputPaths } from "../outputs.js";
@@ -56,12 +58,37 @@ const podcastForPage = async (outlinePath: string): Promise<ReviewData["podcast"
   return outline?.madeFrom === undefined ? undefined : { title: outline.title, chapters: outline.chapters, madeFrom: outline.madeFrom, path: outlinePath };
 };
 
+// A list from before shorts recorded what it was made from is not offered, nor one that does not read as a list.
+const shortsForPage = async (listPath: string): Promise<ReviewData["shorts"]> => {
+  const list = await readIfPresent(listPath, readKeptShortsList, "read");
+  if (list?.madeFrom === undefined || list.shorts.length === 0) {
+    return undefined;
+  }
+  const shorts = list.shorts.map(({ start_s, end_s, title, hook }) => ({ start_s, end_s, title, hook }));
+  return {
+    shorts,
+    madeFrom: list.madeFrom,
+    path: listPath,
+    maxTitleChars: DEFAULT_SHORT_LIMITS.maxTitleChars,
+    maxHookChars: DEFAULT_SHORT_LIMITS.maxHookChars,
+  };
+};
+
 // What the page shows from the edited video's outputs: hand telops as placed, and the wording it can fix.
-const generatedForPage = async (editedPaths: OutputPaths): Promise<Pick<ReviewData, "telops" | "captions" | "thumbnail" | "podcast">> => ({
+const generatedForPage = async (editedPaths: OutputPaths): Promise<Pick<ReviewData, "telops" | "captions" | "thumbnail" | "podcast" | "shorts">> => ({
   telops: (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [],
   captions: await captionsForPage(editedPaths.captionsData),
   thumbnail: await thumbnailForPage(editedPaths.thumbnailPlan),
   podcast: await podcastForPage(editedPaths.podcastOutline),
+  shorts: await shortsForPage(editedPaths.shorts),
+});
+
+// The generated files whose words the page corrects.
+const fixedFilePaths = (editedPaths: OutputPaths): Pick<ReviewSession, "captionsPath" | "thumbnailPlanPath" | "podcastOutlinePath" | "shortsListPath"> => ({
+  captionsPath: editedPaths.captionsData,
+  thumbnailPlanPath: editedPaths.thumbnailPlan,
+  podcastOutlinePath: editedPaths.podcastOutline,
+  shortsListPath: editedPaths.shorts,
 });
 
 const nextStepsFor = (inputPath: string, outputDir: string, editedVideoPath: string): ReviewSession["nextSteps"] => ({
@@ -70,6 +97,7 @@ const nextStepsFor = (inputPath: string, outputDir: string, editedVideoPath: str
   afterCaptionFixes: `To apply: press 字幕だけ書き出す, or run mulmorecast captions ${editedVideoPath} ${outputDir} (the text model is not asked again)`,
   afterCatchLineFix: `To apply: run mulmorecast thumbnail ${editedVideoPath} ${outputDir}, with the same --topic if one was given (the text model is not asked again)`,
   afterPodcastFix: `To apply: run mulmorecast podcast ${editedVideoPath} ${outputDir} (the text model is not asked again)`,
+  afterShortsFix: `To apply: run mulmorecast shorts ${editedVideoPath} ${outputDir}, with the same --topic and lengths if any were given (the text model is not asked again)`,
 });
 
 // The session for one input: its edited video, the map back to the recording, and the files the page shows. With a
@@ -119,9 +147,7 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     render: runStep === undefined ? undefined : createRenderJob(steps, runStep, rereadMap),
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,
-    captionsPath: editedPaths.captionsData,
-    thumbnailPlanPath: editedPaths.thumbnailPlan,
-    podcastOutlinePath: editedPaths.podcastOutline,
+    ...fixedFilePaths(editedPaths),
     nextSteps: nextStepsFor(inputPath, outputDir, outputPaths.video),
   };
 };

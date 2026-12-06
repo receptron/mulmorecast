@@ -34,7 +34,7 @@ const toSpokenLine = (segment: TranscriptSegment): SpokenLine => {
 };
 
 // A word Whisper stamped far from its neighbours would stretch a clip to it, so only words in time order count.
-const spokenLines = (transcript: Transcript): { line: SpokenLine; start_s: number }[] =>
+export const spokenLines = (transcript: Transcript): { line: SpokenLine; start_s: number }[] =>
   dropStrayWords(transcript)
     .segments.filter((segment) => segment.text.trim() !== "")
     .map((segment) => ({ line: toSpokenLine(segment), start_s: segment.start_s }));

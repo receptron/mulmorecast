@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parseCaptionsData } from "../src/captions/captions_file.js";
 import { parsePodcastOutlineFile } from "../src/podcast/podcast_outline_file.js";
+import { parseShortsListFile } from "../src/shorts/shorts_list_file.js";
+import { DEFAULT_SHORT_LIMITS } from "../src/shorts/shorts_prompt.js";
 import { parseThumbnailPlanFile } from "../src/thumbnail/thumbnail_plan_file.js";
 import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
 import { isRecord } from "../src/is_record.js";
@@ -60,12 +62,14 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
     captionsPath: path.join(dir, "talk.edited.captions.json"),
     thumbnailPlanPath: path.join(dir, `talk.edited.thumbnail.json`),
     podcastOutlinePath: path.join(dir, `talk.edited.podcast.json`),
+    shortsListPath: path.join(dir, `talk.edited.shorts.json`),
     nextSteps: {
       afterEdit: "Run video.",
       afterCorrections: "Run captions.",
       afterCaptionFixes: "Burn captions.",
       afterCatchLineFix: "Run thumbnail.",
       afterPodcastFix: "Run podcast.",
+      afterShortsFix: "Run shorts.",
     },
   };
 };
@@ -683,6 +687,92 @@ describe("review server podcast fixes", () => {
   });
 });
 
+describe("review server shorts fixes", () => {
+  const LIST = {
+    shorts: [
+      { file: "talk.edited.short-01.mp4", start_s: 5, end_s: 39, title: "一本目", hook: "なぜ?", keywords: ["行目"], topic: "教育", reason: "完結" },
+      { file: "talk.edited.short-02.mp4", start_s: 40, end_s: 80, title: "二本目", hook: "", keywords: [], reason: "短い" },
+    ],
+    madeFrom: "abc",
+  };
+  const FIX = {
+    madeFrom: "abc",
+    shorts: [
+      { title: " 直した 題 ", hook: "" },
+      { title: "二", hook: "えっ" },
+    ],
+  };
+
+  const sessionWithList = (name: string, list?: unknown): ReviewSession => {
+    const session = newSession(name);
+    if (list !== undefined) {
+      writeFileSync(session.shortsListPath, JSON.stringify(list));
+    }
+    return session;
+  };
+
+  const postShorts = async (port: number, body: unknown, headers: Record<string, string> = {}): Promise<Reply> =>
+    send(
+      port,
+      "POST",
+      "/shorts",
+      { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, "x-review-render": "0", ...headers },
+      typeof body === "string" ? body : JSON.stringify(body),
+    );
+
+  it("writes the fixed titles and hooks into the list, marked hand-fixed, and keeps everything else", async () => {
+    const session = sessionWithList("shorts", LIST);
+    const port = await start(session);
+    const reply = await postShorts(port, FIX);
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.body.toString("utf8"))).toEqual({ message: `titles and hooks of 2 shorts saved to ${session.shortsListPath}. Run shorts.` });
+    expect(parseShortsListFile(readFileSync(session.shortsListPath, "utf8"))).toEqual({
+      shorts: [
+        { ...LIST.shorts[0], title: "直した 題", hook: "" },
+        { ...LIST.shorts[1], title: "二", hook: "えっ" },
+      ],
+      madeFrom: "abc",
+      handFixed: true,
+    });
+  });
+
+  it.each([
+    ["shorts made again since the page loaded", { ...FIX, madeFrom: "old" }, 409, "made again since this page was loaded"],
+    ["another number of shorts", { ...FIX, shorts: FIX.shorts.slice(1) }, 409, "1 shorts sent, the list has 2"],
+    ["a blank title", { ...FIX, shorts: [{ title: " ", hook: "" }, FIX.shorts[1]] }, 400, "short 1's title must be 1 to"],
+    [
+      "a title over the limit",
+      { ...FIX, shorts: [FIX.shorts[0], { title: "あ".repeat(DEFAULT_SHORT_LIMITS.maxTitleChars + 1), hook: "" }] },
+      400,
+      "short 2's title must be 1 to",
+    ],
+    [
+      "a hook over the limit",
+      { ...FIX, shorts: [{ title: "a", hook: "あ".repeat(DEFAULT_SHORT_LIMITS.maxHookChars + 1) }, FIX.shorts[1]] },
+      400,
+      "short 1's hook must be 0 to",
+    ],
+    ["a body of the wrong shape", { madeFrom: "abc" }, 400, "expected {"],
+  ])("refuses %s and leaves the list as it was", async (name, body, status, message) => {
+    const session = sessionWithList(`shorts-refuse-${String(name.length)}`, LIST);
+    const before = readFileSync(session.shortsListPath, "utf8");
+    const port = await start(session);
+    const reply = await postShorts(port, body);
+    expect(reply.status).toBe(status);
+    expect(errorOf(reply)).toContain(message);
+    expect(readFileSync(session.shortsListPath, "utf8")).toBe(before);
+  });
+
+  it("refuses a save before shorts ran, from another page, or from an older render", async () => {
+    const port = await start(sessionWithList("no-shorts"));
+    const missing = await postShorts(port, FIX);
+    expect(missing.status).toBe(409);
+    expect(errorOf(missing)).toContain("run shorts first");
+    expect((await postShorts(port, FIX, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await postShorts(port, FIX, { "x-review-render": "1" })).status).toBe(409);
+  });
+});
+
 describe("loadReviewSession", () => {
   const prepare = (name: string, files: Record<string, string>): string => {
     const dir = path.join(workDir, name);
@@ -799,6 +889,32 @@ describe("loadReviewSession", () => {
     writeFileSync(outlinePath, JSON.stringify({ ...outline, madeFrom: "abc" }));
     expect((await session.loadData()).podcast).toEqual({ ...outline, madeFrom: "abc", path: outlinePath });
     expect(session.nextSteps.afterPodcastFix).toContain(`mulmorecast podcast ${path.join(dir, "talk.edited.mp4")} ${dir}`);
+  });
+
+  it("offers the shorts' titles and hooks for fixing only once the list records what it was made from and has shorts", async () => {
+    const short = { file: "talk.edited.short-01.mp4", start_s: 5, end_s: 39, title: "一本目", hook: "なぜ?", keywords: [], reason: "完結" };
+    const listPath = path.join(workDir, "page-shorts", "talk.edited.shorts.json");
+    const dir = prepare("page-shorts", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.edited.shorts.json": JSON.stringify({ shorts: [short] }),
+    });
+    const session = await loadReviewSession("talk.mp4", dir);
+    expect(session.shortsListPath).toBe(listPath);
+    expect((await session.loadData()).shorts).toBeUndefined();
+    writeFileSync(listPath, JSON.stringify({ shorts: [], madeFrom: "abc" }));
+    expect((await session.loadData()).shorts).toBeUndefined();
+    writeFileSync(listPath, JSON.stringify({ shorts: [{ file: "x.mp4" }], madeFrom: "abc" }));
+    expect((await session.loadData()).shorts).toBeUndefined();
+    writeFileSync(listPath, JSON.stringify({ shorts: [short], madeFrom: "abc" }));
+    expect((await session.loadData()).shorts).toEqual({
+      shorts: [{ start_s: 5, end_s: 39, title: "一本目", hook: "なぜ?" }],
+      madeFrom: "abc",
+      path: listPath,
+      maxTitleChars: DEFAULT_SHORT_LIMITS.maxTitleChars,
+      maxHookChars: DEFAULT_SHORT_LIMITS.maxHookChars,
+    });
+    expect(session.nextSteps.afterShortsFix).toContain(`mulmorecast shorts ${path.join(dir, "talk.edited.mp4")} ${dir}`);
   });
 
   it("reads the edit map again after a render from the page, so later saves and loads use the new one", async () => {

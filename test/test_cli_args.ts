@@ -190,6 +190,15 @@ describe("parseCli", () => {
     expect(failureMessage(["podcast", "talk.mp4", "--regenerate", "--model", "x"])).toContain("--model");
   });
 
+  it("parses shorts --regenerate beside its topics and lengths", () => {
+    expect(parseCli(["shorts", "talk.edited.mp4", "--regenerate", "--topic", "教育", "--max-length", "60"])).toMatchObject({
+      ok: true,
+      command: { kind: "shorts", regenerate: true, topics: ["教育"], limits: { maxLength_s: 60 } },
+    });
+    const plain = parseCli(["shorts", "talk.edited.mp4"]);
+    expect(plain.ok && "regenerate" in plain.command).toBe(false);
+  });
+
   it("parses captions --regenerate and rejects it with --translate", () => {
     expect(parseCli(["captions", "talk.edited.mp4", "--regenerate"])).toMatchObject({ ok: true, command: { kind: "captions", regenerate: true } });
     const plain = parseCli(["captions", "talk.edited.mp4"]);

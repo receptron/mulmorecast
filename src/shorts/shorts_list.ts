@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { HandFixOrigin } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
 import type { ShortClip } from "./clip_plan.js";
 
@@ -7,7 +8,7 @@ export interface RenderedShort extends ShortClip {
 }
 
 // Times are on the clock of the video the shorts were cut from.
-export const serializeShortsList = (shorts: readonly RenderedShort[], topics: readonly string[] = []): string =>
+export const serializeShortsList = (shorts: readonly RenderedShort[], topics: readonly string[] = [], origin: HandFixOrigin = {}): string =>
   `${JSON.stringify(
     {
       shorts: shorts.map((short) => ({
@@ -20,6 +21,7 @@ export const serializeShortsList = (shorts: readonly RenderedShort[], topics: re
         ...(short.topic === undefined ? {} : { topic: topics.at(short.topic) }),
         reason: short.reason,
       })),
+      ...origin,
     },
     null,
     2,

@@ -55,6 +55,7 @@ export interface ShortsStepRequest extends InputAndOutputDir {
   stylePath?: string;
   limits?: ShortLimits;
   topics?: readonly string[];
+  regenerate?: boolean;
 }
 
 // Vertical clips of the moments that stand alone, listed in <name>.shorts.json.
@@ -72,7 +73,12 @@ export const makeShortsFor = async (
   };
   const limits = request.limits ?? DEFAULT_SHORTS_OPTIONS.limits;
   const topics = request.topics ?? DEFAULT_SHORTS_OPTIONS.topics;
-  const shorts = await makeShorts(request.inputPath, paths, { ...DEFAULT_SHORTS_OPTIONS, style, limits, topics }, tools);
+  const shorts = await makeShorts(
+    request.inputPath,
+    paths,
+    { ...DEFAULT_SHORTS_OPTIONS, style, limits, topics, regenerate: request.regenerate === true },
+    tools,
+  );
   return { shorts, listPath: outputPaths.shorts, captionsDataPath: outputPaths.captionsData };
 };
 

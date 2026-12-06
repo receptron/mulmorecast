@@ -157,6 +157,9 @@ const runThumbnail = async (command: ThumbnailCommand, tools: Toolkit): Promise<
 
 const runShorts = async (command: ShortsCommand, tools: Toolkit): Promise<void> => {
   const { shorts: result, listPath, captionsDataPath } = await makeShortsFor(command, tools);
+  if (result.reused) {
+    console.log("hand-fixed titles and hooks reused, no text model");
+  }
   if (!result.wordedCaptions) {
     console.log(`no ${captionsDataPath}: captions show the transcript's words (run "mulmorecast captions" first to word them)`);
   }
