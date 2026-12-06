@@ -16,7 +16,8 @@
 | `talk.edited.map.json`                                         | `video`（書き出しが成功した後）                             | `review`                                                                                                 |
 | `talk.edited.srt`                                              | `captions`                                                  | YouTube の字幕として登録します                                                                           |
 | `talk.edited.captioned.mp4`                                    | `captions`（スタイルに `opening` があれば頭にタイトル画面） | —                                                                                                        |
-| `talk.edited.captions.json`                                    | `captions`                                                  | `shorts`、`captions --translate`                                                                         |
+| `talk.edited.captions.json`                                    | `captions`、`review`（文言の直し）                          | `shorts`、`captions --translate`、次の `captions`（手で直した文言をそのまま使います）、`review`          |
+| `talk.edited.captions.old.json`、`.old-2.json` など            | `captions`（手で直した文言を作り直すとき）                  | あなた（よけておいた直し）                                                                               |
 | `talk.edited.en.srt`、`.en.captions.json`、`.en.captioned.mp4` | `captions --translate en`（どの言語タグでも）               | SRT を YouTube に別の字幕として登録します                                                                |
 | `talk.edited.short-01.mp4` など                                | `shorts`                                                    | —                                                                                                        |
 | `talk.edited.shorts.json`                                      | `shorts`                                                    | 次の `shorts`（載っている動画を消します）、`publish`                                                     |
@@ -40,7 +41,7 @@
 
 **対応表**（`*.edited.map.json`）: `{ "frameRate": { "numerator", "denominator" }, "frameRanges": [{ "first", "last" }, …] }`。編集後の動画が持つ収録のコマを順に並べたものです。`review` はこれを使って、編集後の動画の瞬間を収録の時刻に戻します。
 
-**整えた字幕**（`*.captions.json`）: `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }], "topics": [{ "start_s", "text" }], "rules": "youtube" }`。焼き込んだとおりの字幕、テロップ、話題ラベルで、`speaker` は `guest`、`host`、`other` のどれか（ないこともあります）です。話題ラベルは次のラベルが始まるまで出ます。`rules` は字幕を作ったときの決まりのひな形で、翻訳もこれに従います。`telops` や `topics` のないファイルは、それがないものとして読み、`rules` のないファイルは `youtube` として読みます。
+**整えた字幕**（`*.captions.json`）: `{ "cues": [{ "start_s", "end_s", "text", "speaker" }], "telops": [{ "start_s", "text" }], "topics": [{ "start_s", "text" }], "rules": "youtube" }`。焼き込んだとおりの字幕、テロップ、話題ラベルで、`speaker` は `guest`、`host`、`other` のどれか（ないこともあります）です。話題ラベルは次のラベルが始まるまで出ます。`rules` は字幕を作ったときの決まりのひな形で、翻訳もこれに従います。`telops` や `topics` のないファイルは、それがないものとして読み、`rules` のないファイルは `youtube` として読みます。`captions` は `madeFrom`（字幕を作ったもと、つまり文字起こし、字幕の決まり、手で書いたテロップ、話題ラベルを出すかどうかと一度に頼む字幕の数から計算した値）も書きます。レビューページの文言の直しを保存すると `"handFixed": true` が付きます。`handFixed` があり `madeFrom` が今の実行に合う間は、次の `captions` は文章モデルに聞かずにこの文言を焼き込みます。合わなくなったら（`--regenerate` のときも）ファイルを `*.captions.old.json`（すでにあれば空いている `*.captions.old-2.json`、`-3` など。前の写しは上書きしません）に写して知らせ、字幕を作り直します。
 
 **ショート動画の一覧**（`*.shorts.json`）: `{ "shorts": [{ "file", "start_s", "end_s", "title", "hook", "keywords", "topic", "reason" }] }`。時刻は切り出し元の動画の時刻です。`hook` は最初の一言（なければ空）、`keywords` は目立たせた言葉、`topic` はその場面が答えた `--topic`（付けなかったときは項目ごとありません）、`reason` は単独で成り立つ理由です。
 

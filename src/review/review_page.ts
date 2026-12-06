@@ -1,3 +1,4 @@
+import type { Cue } from "../captions/cues.js";
 import type { Telop } from "../captions/subtitle_files.js";
 import type { Correction } from "../transcript/corrections.js";
 import type { TimeRange } from "../video/plan_cuts.js";
@@ -13,6 +14,8 @@ export interface ReviewData {
   // The edits file's corrections, in its order.
   corrections: readonly Correction[];
   telops: readonly Telop[];
+  // The worded captions and telops on the edited video's clock, their file and what they were made from; absent before captions ran.
+  captions?: { cues: readonly Cue[]; telops: readonly Telop[]; madeFrom: string; path: string } | undefined;
   editsPath: string;
   // Why there is nothing to review, such as a render that failed before writing the edit map.
   problem?: string | undefined;
@@ -57,6 +60,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 .corrections li { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
 .corrections li.removing .fix { text-decoration: line-through; color: #777; }
 .fix-count { color: #999; min-width: 64px; }
+.wording li { display: grid; grid-template-columns: 64px 1fr; gap: 6px; align-items: center; padding: 2px 0; }
+.wording .time { color: #8fd8ff; font-variant-numeric: tabular-nums; cursor: pointer; }
+.wording input.changed { border-color: #ffe600; }
+.wording input.removing { border-color: #e8175d; text-decoration: line-through; }
 .status { color: #b9f5a0; min-height: 1.4em; }
 .status.error { color: #ff8080; }
 `;
@@ -183,6 +190,33 @@ const showPlaces = () => {
   document.getElementById("fix-count").textContent = from.trim() === "" ? "" : countPlaces(from) + " か所";
 };
 
+// Each caption line and telop as an input; a changed one is marked, a blank one is removed on save.
+const wordingRow = (item, list, index) => {
+  const input = element("input", { type: "text", value: item.text, oninput: () => {
+    input.className = input.value.trim() === "" ? "removing" : input.value === item.text ? "" : "changed";
+    showWordingSave();
+  } });
+  input.dataset.list = list;
+  input.dataset.index = String(index);
+  return element("li", {}, [element("span", { className: "time", textContent: format(item.start_s), onclick: () => { video.currentTime = item.start_s; } }), input]);
+};
+const wordingInputs = (list) => [...document.querySelectorAll('.wording input[data-list="' + list + '"]')];
+const wordingChanged = () => data.captions !== undefined && [...wordingInputs("cues"), ...wordingInputs("telops")].some((input) => input.className !== "");
+const showWordingSave = () => {
+  document.getElementById("save-wording").disabled = !wordingChanged();
+};
+const renderWording = () => {
+  if (data.captions === undefined) {
+    document.getElementById("wording-note").textContent = "captions を一度実行すると、ここで字幕とテロップの文言を直せます";
+    document.getElementById("wording-actions").style.display = "none";
+    return;
+  }
+  document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります）";
+  document.getElementById("caption-wording").replaceChildren(...data.captions.cues.map((cue, index) => wordingRow(cue, "cues", index)));
+  document.getElementById("telop-wording").replaceChildren(...data.captions.telops.map((telop, index) => wordingRow(telop, "telops", index)));
+  showWordingSave();
+};
+
 const render = () => {
   renderSegments();
   renderPending();
@@ -194,6 +228,9 @@ document.getElementById("existing").replaceChildren(...data.telops.map((telop) =
 ])));
 
 document.getElementById("cut-start").onclick = () => {
+  if (!canEdit()) {
+    return;
+  }
   cutStart = video.currentTime;
   render();
 };
@@ -249,7 +286,7 @@ document.getElementById("add-fix").onclick = () => {
 };
 document.getElementById("save").onclick = async () => {
   const button = document.getElementById("save");
-  if (button.disabled) {
+  if (button.disabled || !canEdit()) {
     return;
   }
   button.disabled = true;
@@ -269,6 +306,30 @@ document.getElementById("save").onclick = async () => {
   }
 };
 
+document.getElementById("save-wording").onclick = async () => {
+  const button = document.getElementById("save-wording");
+  if (button.disabled || !canEdit()) {
+    return;
+  }
+  button.disabled = true;
+  const texts = (list) => wordingInputs(list).map((input) => input.value);
+  const body = { madeFrom: data.captions.madeFrom, cues: texts("cues"), telops: texts("telops") };
+  try {
+    const response = await fetch("/captions", { method: "POST", headers: { "Content-Type": "application/json", "X-Review-Render": String(data.renderCount) }, body: JSON.stringify(body) });
+    const result = await response.json();
+    if (!response.ok) {
+      status(result.error || "保存できませんでした", true);
+      return;
+    }
+    sessionStorage.setItem("review-status", result.message);
+    location.reload();
+  } catch (error) {
+    status("保存できませんでした: " + error, true);
+  } finally {
+    showWordingSave();
+  }
+};
+
 video.addEventListener("timeupdate", () => {
   document.getElementById("now").textContent = format(video.currentTime);
   const index = data.lines.findIndex((line) => line.edited !== undefined && video.currentTime >= line.edited.start_s && video.currentTime < line.edited.end_s);
@@ -285,9 +346,16 @@ video.src = "/video?t=" + Date.now();
 const RENDER_POLL_MS = 2000;
 let sawRendering = false;
 
+// What is typed while a render runs would be dropped by the reload at its end, so nothing can be typed then.
+const EDIT_CONTROLS = "#cut-start, #cut-end, #add-telop, #add-fix, #telop-text, #fix-from, #fix-to, .wording input";
+
 const setRenderBusy = (busy) => {
   renderBusy = busy;
+  document.querySelectorAll(EDIT_CONTROLS).forEach((control) => {
+    control.disabled = busy;
+  });
   document.getElementById("render").disabled = busy;
+  document.getElementById("render-captions").disabled = busy || data.captions === undefined;
 };
 
 const showRender = (state) => {
@@ -326,7 +394,8 @@ const pollRender = async () => {
 
 const RENDER_RUNNING = 409;
 
-document.getElementById("render").onclick = async () => {
+// {} renders the video and then its captions; {"only": "captions"} burns the captions again on the same video.
+const startRender = async (request, question) => {
   if (renderBusy) {
     return;
   }
@@ -334,12 +403,16 @@ document.getElementById("render").onclick = async () => {
     status("保存前の変更があります。先に「edits.json に保存」を押してください", true);
     return;
   }
-  if (!confirm("edits.json のとおりに動画と字幕を書き出します。長い動画では数十分かかります。始めますか？")) {
+  if (wordingChanged()) {
+    status("保存前の文言の直しがあります。先に「文言を保存」を押してください", true);
+    return;
+  }
+  if (!confirm(question)) {
     return;
   }
   setRenderBusy(true);
   try {
-    const response = await fetch("/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const response = await fetch("/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
     const result = await response.json();
     if (!response.ok) {
       status(result.error || "書き出しを始められませんでした", true);
@@ -360,6 +433,9 @@ document.getElementById("render").onclick = async () => {
   }
 };
 
+document.getElementById("render").onclick = () => startRender({}, "edits.json のとおりに動画と字幕を書き出します。長い動画では数十分かかります。始めますか？");
+document.getElementById("render-captions").onclick = () => startRender({ only: "captions" }, "いまの動画に字幕とテロップを焼き直します。始めますか？");
+
 const saved = sessionStorage.getItem("review-status");
 if (saved !== null) {
   sessionStorage.removeItem("review-status");
@@ -369,6 +445,8 @@ if (data.problem) {
   status(data.problem, true);
 }
 render();
+renderWording();
+setRenderBusy(false);
 pollRender();
 `;
 
@@ -404,11 +482,21 @@ const BODY = `
   <h1>書き出し</h1>
   <div class="controls">
     <button id="render">書き出す（動画→字幕）</button>
+    <button id="render-captions">字幕だけ書き出す</button>
     <span class="status" id="render-status"></span>
   </div>
   <pre id="render-log"></pre>
   <h1>いまのテロップ（手動）</h1>
   <ul class="existing" id="existing"></ul>
+  <h1>字幕とテロップの文言</h1>
+  <p class="legend" id="wording-note"></p>
+  <div class="controls" id="wording-actions">
+    <button class="primary" id="save-wording" disabled>文言を保存</button>
+  </div>
+  <h1>字幕</h1>
+  <ul class="wording" id="caption-wording"></ul>
+  <h1>テロップ</h1>
+  <ul class="wording" id="telop-wording"></ul>
 </main>
 <aside>
   <div class="legend"><span class="run cut-hand">手でカット</span><span class="run cut-auto">自動でカット</span>（取り消し線は書き出しで消える部分）</div>

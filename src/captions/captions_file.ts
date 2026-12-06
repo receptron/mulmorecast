@@ -12,6 +12,10 @@ export interface CaptionsData {
   topics: TopicLabel[];
   // The caption rules the captions were worded and wrapped by; a translation wraps by the same. Absent means youtube.
   rules?: CaptionRuleName;
+  // What the captions were worded from (captionsSource); a hand fix is kept only while this still matches.
+  madeFrom?: string;
+  // True once the words were corrected by hand, so the next run burns them instead of wording again.
+  handFixed?: boolean;
 }
 
 export const serializeCaptions = (data: CaptionsData): string => `${JSON.stringify(data, null, 2)}\n`;
@@ -65,6 +69,17 @@ const readRuleName = (value: unknown): { rules?: CaptionRuleName } => {
   return { rules: rules.name };
 };
 
+const readOrigin = (record: Record<string, unknown>): Pick<CaptionsData, "madeFrom" | "handFixed"> => {
+  const { madeFrom, handFixed } = record;
+  if (madeFrom !== undefined && typeof madeFrom !== "string") {
+    throw new Error('"madeFrom" must be a string');
+  }
+  if (handFixed !== undefined && typeof handFixed !== "boolean") {
+    throw new Error('"handFixed" must be true or false');
+  }
+  return { ...(madeFrom === undefined ? {} : { madeFrom }), ...(handFixed === undefined ? {} : { handFixed }) };
+};
+
 // A file without "telops" or "topics" (written before they were kept) reads as having none.
 export const parseCaptionsData = (jsonText: string): CaptionsData => {
   const json: unknown = JSON.parse(jsonText);
@@ -74,5 +89,6 @@ export const parseCaptionsData = (jsonText: string): CaptionsData => {
     telops: readOptionalList(record["telops"], "telops"),
     topics: readOptionalList(record["topics"], "topics"),
     ...readRuleName(record["rules"]),
+    ...readOrigin(record),
   };
 };

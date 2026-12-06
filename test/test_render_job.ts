@@ -127,6 +127,19 @@ describe("createRenderJob", () => {
     expect(job.status()).toMatchObject({ state: "done", step: undefined, error: undefined });
   });
 
+  it("runs only the named step when asked, then reads back", async () => {
+    const calls: string[] = [];
+    const job = createRenderJob(STEPS, scriptedRunner(calls, new Map()), async () => {
+      calls.push("reread");
+      await Promise.resolve();
+    });
+    expect(job.start("captions")).toBe(true);
+    await settle();
+    await settle();
+    expect(calls).toEqual(["captions", "reread"]);
+    expect(job.status()).toMatchObject({ state: "done", log: ["$ captions out/talk.edited.mp4 out", "captions started"] });
+  });
+
   it("stops at a failed step, still reads back before it ends, and can start again", async () => {
     const calls: string[] = [];
     const gates = new Map([["video", deferred()]]);

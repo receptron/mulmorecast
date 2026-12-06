@@ -40,7 +40,8 @@ const sessionIn = (name: string, data: Omit<ReviewData, "title" | "editsPath">, 
     render,
     editedVideoPath,
     editsPath,
-    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions." },
+    captionsPath: path.join(workDir, `${name}.edited.captions.json`),
+    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions.", afterCaptionFixes: "Burn captions." },
   };
 };
 
@@ -203,6 +204,93 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
   );
 
   it(
+    "edits caption and telop wording in place, refuses a render while unsaved, saves the file, then burns the captions alone",
+    async () => {
+      const calls: string[] = [];
+      const gate = { open: (): void => undefined };
+      const held = new Promise<void>((resolve) => {
+        gate.open = resolve;
+      });
+      const job = createRenderJob(
+        [
+          { name: "video", args: ["video"] },
+          { name: "captions", args: ["captions"] },
+        ],
+        async (args) => {
+          calls.push(args.join(" "));
+          await held;
+        },
+        () => Promise.resolve(),
+      );
+      const captionsPath = path.join(workDir, "wording.edited.captions.json");
+      const captions = {
+        cues: [
+          { start_s: 0, end_s: 1, text: "<b>今日</b>は晴れ" },
+          { start_s: 1, end_s: 2, text: "です" },
+        ],
+        telops: [{ start_s: 0.5, text: "天気" }],
+        topics: [],
+        madeFrom: "abc",
+      };
+      writeFileSync(captionsPath, JSON.stringify(captions));
+      const session = sessionIn(
+        "wording",
+        { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0, captions: { ...captions, path: captionsPath } },
+        undefined,
+        job,
+      );
+      await onPage(session, async (page, dialogs) => {
+        const cueInputs = page.locator("#caption-wording input");
+        await expect(cueInputs.count()).resolves.toBe(2);
+        await expect(cueInputs.first().inputValue()).resolves.toBe("<b>今日</b>は晴れ");
+        await expect(page.locator("#caption-wording b").count()).resolves.toBe(0);
+        await expect(page.locator("#save-wording").isDisabled()).resolves.toBe(true);
+        await cueInputs.first().fill("今日は快晴");
+        await page.locator("#telop-wording input").fill("");
+        await expect(cueInputs.first().getAttribute("class")).resolves.toBe("changed");
+        await expect(page.locator("#telop-wording input").getAttribute("class")).resolves.toBe("removing");
+        await page.click("#render-captions");
+        await expect(page.locator("#status").textContent()).resolves.toContain("先に「文言を保存」");
+        expect(dialogs).toEqual([]);
+        await page.click("#save-wording");
+        await page.waitForSelector("#status:has-text('saved')");
+        await expect(page.locator("#status").textContent()).resolves.toMatch(/^2 captions and 0 telops saved .*Burn captions\.$/u);
+        await page.click("#render-captions");
+        await page.waitForSelector("#render-status:has-text('書き出し中: captions')");
+        await expect(page.locator("#caption-wording input").first().isDisabled()).resolves.toBe(true);
+        await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
+        gate.open();
+        await page.waitForSelector("#status:has-text('書き出しが終わりました')");
+      });
+      expect(JSON.parse(readFileSync(captionsPath, "utf8"))).toStrictEqual({
+        cues: [
+          { start_s: 0, end_s: 1, text: "今日は快晴" },
+          { start_s: 1, end_s: 2, text: "です" },
+        ],
+        telops: [],
+        topics: [],
+        madeFrom: "abc",
+        handFixed: true,
+      });
+      expect(calls).toEqual(["captions"]);
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "says how to get wording to fix before captions ran, and keeps the captions-only render off",
+    async () => {
+      const session = sessionIn("no-wording", { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0 }, undefined);
+      await onPage(session, async (page) => {
+        await expect(page.locator("#wording-note").textContent()).resolves.toContain("captions を一度実行すると");
+        await expect(page.locator("#wording-actions").isHidden()).resolves.toBe(true);
+        await expect(page.locator("#render-captions").isDisabled()).resolves.toBe(true);
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
     "renders from the page after asking, shows the step and its log, refuses with unsaved changes or edits while it runs, and reloads when done",
     async () => {
       const gate = { open: (): void => undefined };
@@ -229,9 +317,10 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator("#render-log").textContent()).resolves.toContain("speech level -17 dB");
         await expect(page.locator("#render").isDisabled()).resolves.toBe(true);
         await page.locator(".segment button", { hasText: "✂" }).click();
-        await page.fill("#telop-text", "late");
-        await page.click("#add-telop");
         await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
+        for (const control of ["#cut-start", "#cut-end", "#add-telop", "#add-fix", "#telop-text", "#fix-from", "#fix-to"]) {
+          await expect(page.locator(control).isDisabled()).resolves.toBe(true);
+        }
         await expect(page.locator(".pending button").count()).resolves.toBe(0);
         gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");
@@ -262,9 +351,8 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.locator(".pending button").click();
         await page.click("#render");
         await page.waitForSelector("#render-status:has-text('書き出し中: video')");
-        await page.fill("#fix-from", "はじめ");
-        await page.click("#add-fix");
-        await expect(page.locator("#status").textContent()).resolves.toContain("書き出し中は変更できません");
+        await expect(page.locator("#fix-from").isDisabled()).resolves.toBe(true);
+        await page.locator("#add-fix").dispatchEvent("click");
         await expect(page.locator(".pending li").count()).resolves.toBe(0);
         gate.open();
         await page.waitForSelector("#status:has-text('書き出しが終わりました')");
