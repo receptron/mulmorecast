@@ -5,6 +5,7 @@ import path from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ReviewData } from "../src/review/review_page.js";
+import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
 import type { ReviewSession } from "../src/review/review_server.js";
 import { listenForReview } from "../src/review/review_session.js";
 import { createRenderJob, type RenderJob } from "../src/review/render_job.js";
@@ -41,7 +42,8 @@ const sessionIn = (name: string, data: Omit<ReviewData, "title" | "editsPath">, 
     editedVideoPath,
     editsPath,
     captionsPath: path.join(workDir, `${name}.edited.captions.json`),
-    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions.", afterCaptionFixes: "Burn captions." },
+    thumbnailPlanPath: path.join(workDir, `${name}.edited.thumbnail.json`),
+    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions.", afterCaptionFixes: "Burn captions.", afterCatchLineFix: "Run thumbnail." },
   };
 };
 
@@ -300,7 +302,49 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator("#wording-actions").isHidden()).resolves.toBe(true);
         await expect(page.locator("#topic-heading").isHidden()).resolves.toBe(true);
         await expect(page.locator("#render-captions").isDisabled()).resolves.toBe(true);
+        await expect(page.locator("#catch-note").textContent()).resolves.toContain("thumbnail を一度実行すると");
+        await expect(page.locator("#catch-actions").isHidden()).resolves.toBe(true);
       });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "edits the thumbnail's catch line against its limit, refuses a render while unsaved, and saves the file",
+    async () => {
+      const planPath = path.join(workDir, "catch.edited.thumbnail.json");
+      const plan = { catchLine: "<b>仕様書</b>は要らない", moments_s: [2], madeFrom: "abc" };
+      writeFileSync(planPath, JSON.stringify(plan));
+      const thumbnail = { catchLine: plan.catchLine, madeFrom: "abc", path: planPath, maxChars: MAX_CATCH_CHARS };
+      const job = createRenderJob(
+        [{ name: "video", args: ["video"] }],
+        () => Promise.resolve(),
+        () => Promise.resolve(),
+      );
+      const session = sessionIn("catch", { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0, thumbnail }, undefined, job);
+      await onPage(session, async (page, dialogs) => {
+        const input = page.locator("#catch-line");
+        await expect(input.inputValue()).resolves.toBe("<b>仕様書</b>は要らない");
+        await expect(page.locator("#catch-actions b").count()).resolves.toBe(0);
+        await expect(page.locator("#save-catch").isDisabled()).resolves.toBe(true);
+        await input.fill("あ".repeat(MAX_CATCH_CHARS + 1));
+        await expect(page.locator("#catch-count").textContent()).resolves.toBe(`${String(MAX_CATCH_CHARS + 1)} / ${String(MAX_CATCH_CHARS)} 文字`);
+        await expect(page.locator("#catch-count").getAttribute("class")).resolves.toBe("over");
+        await expect(page.locator("#save-catch").isDisabled()).resolves.toBe(true);
+        await input.fill(" 仕様書は\t不要 ");
+        await expect(page.locator("#catch-count").textContent()).resolves.toBe(
+          `${String(Array.from("仕様書は 不要").length)} / ${String(MAX_CATCH_CHARS)} 文字`,
+        );
+        await expect(input.getAttribute("class")).resolves.toBe("changed");
+        await expect(page.locator("#save-catch").isDisabled()).resolves.toBe(false);
+        await page.click("#render");
+        await expect(page.locator("#status").textContent()).resolves.toContain("先に「見出しを保存」");
+        expect(dialogs).toEqual([]);
+        await page.click("#save-catch");
+        await page.waitForSelector("#status:has-text('saved')");
+        await expect(page.locator("#status").textContent()).resolves.toMatch(/^catch line "仕様書は 不要" saved .*Run thumbnail\.$/u);
+      });
+      expect(JSON.parse(readFileSync(planPath, "utf8"))).toStrictEqual({ ...plan, catchLine: "仕様書は 不要", handFixed: true });
     },
     BROWSER_TIMEOUT_MS,
   );
@@ -381,6 +425,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await page.click("#render");
         await page.waitForSelector("#render-status:has-text('書き出し中: video')");
         await expect(page.locator("#fix-from").isDisabled()).resolves.toBe(true);
+        await expect(page.locator("#catch-line").isDisabled()).resolves.toBe(true);
         await page.locator("#add-fix").dispatchEvent("click");
         await expect(page.locator(".pending li").count()).resolves.toBe(0);
         gate.open();

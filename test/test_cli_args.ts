@@ -177,6 +177,12 @@ describe("parseCli", () => {
     expect(failureMessage(["thumbnail", "talk.mp4", "--topic", " "])).toContain("--topic needs some words");
   });
 
+  it("parses thumbnail --regenerate", () => {
+    expect(parseCli(["thumbnail", "talk.edited.mp4", "--regenerate"])).toMatchObject({ ok: true, command: { kind: "thumbnail", regenerate: true } });
+    const plain = parseCli(["thumbnail", "talk.edited.mp4"]);
+    expect(plain.ok && "regenerate" in plain.command).toBe(false);
+  });
+
   it("parses captions --regenerate and rejects it with --translate", () => {
     expect(parseCli(["captions", "talk.edited.mp4", "--regenerate"])).toMatchObject({ ok: true, command: { kind: "captions", regenerate: true } });
     const plain = parseCli(["captions", "talk.edited.mp4"]);

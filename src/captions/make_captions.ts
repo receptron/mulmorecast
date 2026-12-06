@@ -1,5 +1,4 @@
-import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { builtinToolkit } from "../providers/load_toolkit.js";
@@ -8,7 +7,9 @@ import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
-import { captionsSource, decideCaptions } from "./caption_fixes.js";
+import { decideHandFixes } from "../hand_fixes.js";
+import { setAside } from "../set_aside.js";
+import { captionsSource } from "./caption_fixes.js";
 import { type CaptionsData, parseCaptionsData, serializeCaptions } from "./captions_file.js";
 import { readIfPresent } from "../side_files.js";
 import { DEFAULT_CUES_PER_BATCH, splitIntoBatches, transcriptForBatch } from "./caption_batches.js";
@@ -200,28 +201,6 @@ export interface CaptionResult extends CaptionEdit {
   reused: boolean;
 }
 
-// Where hand fixes go when this run words the captions again: <name>.captions.old.json beside the file, then
-// .old-2.json and on, so an earlier set of fixes is never written over.
-export const setAsidePath = (dataPath: string, attempt = 1): string =>
-  dataPath.replace(/\.json$/u, "") + (attempt === 1 ? ".old.json" : `.old-${String(attempt)}.json`);
-
-const isAlreadyThere = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "EEXIST";
-
-const MAX_SET_ASIDE = 100;
-
-const setAside = async (dataPath: string, attempt = 1): Promise<string> => {
-  const target = setAsidePath(dataPath, attempt);
-  try {
-    await copyFile(dataPath, target, constants.COPYFILE_EXCL);
-    return target;
-  } catch (error) {
-    if (isAlreadyThere(error) && attempt < MAX_SET_ASIDE) {
-      return setAside(dataPath, attempt + 1);
-    }
-    throw error;
-  }
-};
-
 const wordCaptions = async (transcript: Transcript, cues: readonly Cue[], options: CaptionOptions, text: TextModel): Promise<CaptionResult> => {
   const generated = await editCaptions(cues, transcript, options, text);
   const topics = await askTopics(transcript, options, text);
@@ -235,7 +214,7 @@ const captionsFor = async (transcript: Transcript, transcriptPath: string, paths
   const { rules, cuesPerBatch, handTelops } = options;
   const source = captionsSource(transcript, { rules: rules.name, showTopics: options.style.showTopics, cuesPerBatch, handTelops });
   const saved = await readIfPresent(paths.dataPath, parseCaptionsData);
-  const decision = decideCaptions(saved, source, options.regenerate);
+  const decision = decideHandFixes(saved, source, options.regenerate);
   if (decision.setsAsideHandFixes) {
     const keptPath = await setAside(paths.dataPath);
     options.warn(

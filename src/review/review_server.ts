@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { applyCaptionFixes, parseCaptionFixes } from "../captions/caption_fixes.js";
 import { parseCaptionsData, serializeCaptions } from "../captions/captions_file.js";
+import { applyCatchLineFix, parseCatchLineFix, parseThumbnailPlanFile, serializeThumbnailPlanFile } from "../thumbnail/thumbnail_plan_file.js";
 import { appendToEditsJson, removeFromEditsJson } from "./append_edits.js";
 import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
@@ -24,8 +25,10 @@ export interface ReviewSession {
   editsPath: string;
   // The worded captions of the edited video, which the page corrects in place.
   captionsPath: string;
+  // What the text model chose for the thumbnail, whose catch line the page corrects.
+  thumbnailPlanPath: string;
   // What to run after saving, shown on the page: cuts and telops change the edited video, corrections only the outputs.
-  nextSteps: { afterEdit: string; afterCorrections: string; afterCaptionFixes: string };
+  nextSteps: { afterEdit: string; afterCorrections: string; afterCaptionFixes: string; afterCatchLineFix: string };
   // Renders the final version from the page; undefined where the page cannot (the save tests).
   render?: RenderJob | undefined;
 }
@@ -160,6 +163,19 @@ const saveCaptionFixes = async (session: ReviewSession, request: IncomingMessage
   });
 };
 
+const saveCatchLine = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  requireCurrentPage(session, request);
+  const body = await readBody(request);
+  const fix = failingWith(HTTP_BAD_REQUEST, () => parseCatchLineFix(body));
+  const existing = await readExisting(session.thumbnailPlanPath);
+  if (existing === undefined) {
+    throw new RequestError(HTTP_CONFLICT, `no ${session.thumbnailPlanPath}: run thumbnail first`);
+  }
+  const fixed = failingWith(HTTP_CONFLICT, () => applyCatchLineFix(parseThumbnailPlanFile(existing), fix));
+  await writeFileAtomic(session.thumbnailPlanPath, serializeThumbnailPlanFile(fixed));
+  sendJson(response, HTTP_OK, { message: `catch line "${fixed.catchLine}" saved to ${session.thumbnailPlanPath}. ${session.nextSteps.afterCatchLineFix}` });
+};
+
 const startRender = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   requireJson(request);
   const body = await readBody(request);
@@ -243,6 +259,7 @@ type PostHandler = (session: ReviewSession, request: IncomingMessage, response: 
 const POSTS: ReadonlyMap<string, PostHandler> = new Map([
   ["/edits", saveEdits],
   ["/captions", saveCaptionFixes],
+  ["/thumbnail", saveCatchLine],
   ["/render", startRender],
 ]);
 

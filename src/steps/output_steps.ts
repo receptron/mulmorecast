@@ -28,14 +28,19 @@ export const makePodcastFor = async (request: InputAndOutputDir, tools: Toolkit)
 export interface ThumbnailStepRequest extends InputAndOutputDir {
   stylePath?: string;
   topic?: string;
+  regenerate?: boolean;
 }
 
-// A frame of the speaker with a catch line.
-export const makeThumbnailFor = async (request: ThumbnailStepRequest, tools: Toolkit): Promise<{ thumbnail: ThumbnailResult; thumbnailPath: string }> => {
+// A frame of the speaker with a catch line, kept in <name>.thumbnail.json so a fix from review is used again.
+export const makeThumbnailFor = async (
+  request: ThumbnailStepRequest,
+  tools: Toolkit,
+): Promise<{ thumbnail: ThumbnailResult; thumbnailPath: string; planPath: string }> => {
   const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
   const style: ThumbnailStyle = await readStyle(request.stylePath, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle);
-  const thumbnail = await makeThumbnail(request.inputPath, outputPaths.transcript, outputPaths.thumbnail, { style, topic: request.topic }, tools);
-  return { thumbnail, thumbnailPath: outputPaths.thumbnail };
+  const saving = { planPath: outputPaths.thumbnailPlan, regenerate: request.regenerate === true, warn: console.warn };
+  const thumbnail = await makeThumbnail(request.inputPath, outputPaths.transcript, outputPaths.thumbnail, { style, topic: request.topic, saving }, tools);
+  return { thumbnail, thumbnailPath: outputPaths.thumbnail, planPath: outputPaths.thumbnailPlan };
 };
 
 export interface ShortsStepRequest extends InputAndOutputDir {

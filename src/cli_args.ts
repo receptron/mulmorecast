@@ -35,6 +35,8 @@ const USAGE = [
   "  thumbnail    make <name>.thumbnail.jpg: a sharp, still frame near the moment the text model picks, with its catch line",
   "    --style           JSON file overriding the text style, line length and the dark band behind the text",
   '    --topic           what the thumbnail should be about, e.g. --topic "Bill Gates": its catch line and frame come from there',
+  "    --regenerate      ask the text model again even when <name>.thumbnail.json holds a catch line fixed in review",
+  "                      (it is kept in <name>.thumbnail.old.json, or .old-2.json and on)",
   "  shorts       cut <name>.short-01.mp4, ... (vertical 9:16, captions and a title) from moments the text model picks",
   "               as stand-alone, listed in <name>.shorts.json; uses <name>.captions.json from captions when present",
   "    --style           the captions style JSON (fonts, sizes, colours of the captions and of the title)",
@@ -104,6 +106,7 @@ export interface CaptionsCommand extends StyledCommand {
 export interface ThumbnailCommand extends StyledCommand {
   kind: "thumbnail";
   topic?: string;
+  regenerate?: boolean;
 }
 
 export interface ShortsCommand extends StyledCommand {
@@ -300,7 +303,7 @@ const readSingleTopic = (values: readonly string[] | undefined): string | undefi
   return topics[0];
 };
 
-const THUMBNAIL_OPTIONS = { ...CONFIG_OPTION, style: { type: "string" }, topic: { type: "string", multiple: true } } as const;
+const THUMBNAIL_OPTIONS = { ...CONFIG_OPTION, style: { type: "string" }, topic: { type: "string", multiple: true }, regenerate: { type: "boolean" } } as const;
 
 const parseThumbnailCommand = (argv: readonly string[]): ParsedCommand => {
   const { positionals, values, configPath } = parseWithConfig(parseArgs(argsFor(argv, THUMBNAIL_OPTIONS)));
@@ -311,6 +314,7 @@ const parseThumbnailCommand = (argv: readonly string[]): ParsedCommand => {
     ...readInputAndOutput(positionals),
     ...(stylePath === undefined ? {} : { stylePath }),
     ...(topic === undefined ? {} : { topic }),
+    ...(values.regenerate === true ? { regenerate: true } : {}),
   };
   return { command, configPath };
 };

@@ -3,7 +3,9 @@ import type { Server } from "node:http";
 import path from "node:path";
 import { parseCaptionsData } from "../captions/captions_file.js";
 import { parseTelopsFile } from "../captions/hand_telops.js";
-import { buildOutputPaths } from "../outputs.js";
+import { parseThumbnailPlanFile } from "../thumbnail/thumbnail_plan_file.js";
+import { MAX_CATCH_CHARS } from "../thumbnail/thumbnail_prompt.js";
+import { buildOutputPaths, type OutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
 import { applyCorrections } from "../transcript/corrections.js";
 import { parseTranscriptJson } from "../transcript/transcript.js";
@@ -41,10 +43,24 @@ const captionsForPage = async (captionsPath: string): Promise<ReviewData["captio
     : { cues: captions.cues, telops: captions.telops, topics: captions.topics, madeFrom: captions.madeFrom, path: captionsPath };
 };
 
+// Like the captions, a file from before thumbnail recorded what it was chosen from is not offered.
+const thumbnailForPage = async (planPath: string): Promise<ReviewData["thumbnail"]> => {
+  const plan = await readIfPresent(planPath, parseThumbnailPlanFile, "read");
+  return plan?.madeFrom === undefined ? undefined : { catchLine: plan.catchLine, madeFrom: plan.madeFrom, path: planPath, maxChars: MAX_CATCH_CHARS };
+};
+
+// What the page shows from the edited video's outputs: hand telops as placed, and the wording it can fix.
+const generatedForPage = async (editedPaths: OutputPaths): Promise<Pick<ReviewData, "telops" | "captions" | "thumbnail">> => ({
+  telops: (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [],
+  captions: await captionsForPage(editedPaths.captionsData),
+  thumbnail: await thumbnailForPage(editedPaths.thumbnailPlan),
+});
+
 const nextStepsFor = (inputPath: string, outputDir: string, editedVideoPath: string): ReviewSession["nextSteps"] => ({
   afterEdit: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${editedVideoPath} ${outputDir}`,
   afterCorrections: `To apply: mulmorecast captions ${editedVideoPath} ${outputDir}, then any other output again (no video run needed)`,
   afterCaptionFixes: `To apply: press 字幕だけ書き出す, or run mulmorecast captions ${editedVideoPath} ${outputDir} (the text model is not asked again)`,
+  afterCatchLineFix: `To apply: run mulmorecast thumbnail ${editedVideoPath} ${outputDir}, with the same --topic if one was given (the text model is not asked again)`,
 });
 
 // The session for one input: its edited video, the map back to the recording, and the files the page shows. With a
@@ -62,8 +78,7 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     const edits = await readIfPresent(outputPaths.edits, parseHandEdits);
     const handCuts = edits?.cuts ?? [];
     const corrections = edits?.corrections ?? [];
-    const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
-    const captions = await captionsForPage(editedPaths.captionsData);
+    const generated = await generatedForPage(editedPaths);
     const problem = map === undefined ? `no ${editedPaths.editMap}: the last render failed before writing it; render again` : undefined;
     const lines = transcript === undefined || map === undefined ? [] : buildRecordingLines(applyCorrections(transcript, corrections), map, handCuts);
     return {
@@ -71,8 +86,7 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
       lines,
       handCuts,
       corrections,
-      telops,
-      captions,
+      ...generated,
       editsPath: outputPaths.edits,
       problem,
       renderCount: shownRender,
@@ -97,6 +111,7 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,
     captionsPath: editedPaths.captionsData,
+    thumbnailPlanPath: editedPaths.thumbnailPlan,
     nextSteps: nextStepsFor(inputPath, outputDir, outputPaths.video),
   };
 };

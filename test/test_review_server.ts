@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parseCaptionsData } from "../src/captions/captions_file.js";
+import { parseThumbnailPlanFile } from "../src/thumbnail/thumbnail_plan_file.js";
+import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
 import { isRecord } from "../src/is_record.js";
 import { serializeEditMap } from "../src/review/edit_map.js";
 import { createRenderJob } from "../src/review/render_job.js";
@@ -55,7 +57,8 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
     editedVideoPath,
     editsPath,
     captionsPath: path.join(dir, "talk.edited.captions.json"),
-    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions.", afterCaptionFixes: "Burn captions." },
+    thumbnailPlanPath: path.join(dir, `talk.edited.thumbnail.json`),
+    nextSteps: { afterEdit: "Run video.", afterCorrections: "Run captions.", afterCaptionFixes: "Burn captions.", afterCatchLineFix: "Run thumbnail." },
   };
 };
 
@@ -544,6 +547,61 @@ describe("review server caption fixes", () => {
   });
 });
 
+describe("review server catch line fixes", () => {
+  const PLAN = { catchLine: "仕様書は要らない", moments_s: [2], madeFrom: "abc" };
+
+  const sessionWithPlan = (name: string, plan?: unknown): ReviewSession => {
+    const session = newSession(name);
+    if (plan !== undefined) {
+      writeFileSync(session.thumbnailPlanPath, JSON.stringify(plan));
+    }
+    return session;
+  };
+
+  const postCatch = async (port: number, body: unknown, headers: Record<string, string> = {}): Promise<Reply> =>
+    send(
+      port,
+      "POST",
+      "/thumbnail",
+      { "content-type": "application/json", origin: `http://127.0.0.1:${String(port)}`, "x-review-render": "0", ...headers },
+      typeof body === "string" ? body : JSON.stringify(body),
+    );
+
+  it("writes the fixed line into the plan file, marked hand-fixed, and says how to apply it", async () => {
+    const session = sessionWithPlan("catch", PLAN);
+    const port = await start(session);
+    const reply = await postCatch(port, { madeFrom: "abc", catchLine: " 仕様書は 不要 " });
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.body.toString("utf8"))).toEqual({ message: `catch line "仕様書は 不要" saved to ${session.thumbnailPlanPath}. Run thumbnail.` });
+    expect(parseThumbnailPlanFile(readFileSync(session.thumbnailPlanPath, "utf8"))).toEqual({ ...PLAN, catchLine: "仕様書は 不要", handFixed: true });
+  });
+
+  it.each([
+    ["a thumbnail made again since the page loaded", { madeFrom: "old", catchLine: "x" }, 409, "made again since this page was loaded"],
+    ["a blank line", { madeFrom: "abc", catchLine: " " }, 400, "the catch line must be 1 to"],
+    ["a line too long for the picture", { madeFrom: "abc", catchLine: "あ".repeat(MAX_CATCH_CHARS + 1) }, 400, "the catch line must be 1 to"],
+    ["a body of the wrong shape", { madeFrom: "abc" }, 400, "expected {"],
+    ["text that is not JSON", "{", 400, "JSON"],
+  ])("refuses %s and leaves the file as it was", async (name, body, status, message) => {
+    const session = sessionWithPlan(`catch-refuse-${String(name.length)}`, PLAN);
+    const before = readFileSync(session.thumbnailPlanPath, "utf8");
+    const port = await start(session);
+    const reply = await postCatch(port, body);
+    expect(reply.status).toBe(status);
+    expect(errorOf(reply)).toContain(message);
+    expect(readFileSync(session.thumbnailPlanPath, "utf8")).toBe(before);
+  });
+
+  it("refuses a save before thumbnail ran, from another page, or from an older render", async () => {
+    const port = await start(sessionWithPlan("no-plan"));
+    const missing = await postCatch(port, { madeFrom: "abc", catchLine: "x" });
+    expect(missing.status).toBe(409);
+    expect(errorOf(missing)).toContain("run thumbnail first");
+    expect((await postCatch(port, { madeFrom: "abc", catchLine: "x" }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await postCatch(port, { madeFrom: "abc", catchLine: "x" }, { "x-review-render": "1" })).status).toBe(409);
+  });
+});
+
 describe("loadReviewSession", () => {
   const prepare = (name: string, files: Record<string, string>): string => {
     const dir = path.join(workDir, name);
@@ -628,6 +686,22 @@ describe("loadReviewSession", () => {
       path: path.join(dir, "talk.edited.captions.json"),
     });
     expect(session.captionsPath).toBe(path.join(dir, "talk.edited.captions.json"));
+  });
+
+  it("offers the thumbnail's catch line for fixing only once its file records what it was chosen from", async () => {
+    const plan = { catchLine: "仕様書は要らない", moments_s: [2] };
+    const planPath = path.join(workDir, "page-thumbnail", "talk.edited.thumbnail.json");
+    const dir = prepare("page-thumbnail", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.edited.thumbnail.json": JSON.stringify(plan),
+    });
+    const session = await loadReviewSession("talk.mp4", dir);
+    expect(session.thumbnailPlanPath).toBe(planPath);
+    expect((await session.loadData()).thumbnail).toBeUndefined();
+    writeFileSync(planPath, JSON.stringify({ ...plan, madeFrom: "abc" }));
+    expect((await session.loadData()).thumbnail).toEqual({ catchLine: "仕様書は要らない", madeFrom: "abc", path: planPath, maxChars: MAX_CATCH_CHARS });
+    expect(session.nextSteps.afterCatchLineFix).toContain(`mulmorecast thumbnail ${path.join(dir, "talk.edited.mp4")} ${dir}`);
   });
 
   it("reads the edit map again after a render from the page, so later saves and loads use the new one", async () => {

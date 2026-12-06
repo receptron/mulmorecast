@@ -17,6 +17,8 @@ export interface ReviewData {
   telops: readonly Telop[];
   // The worded captions, telops and topic labels on the edited video's clock, their file and what they were made from; absent before captions ran.
   captions?: { cues: readonly Cue[]; telops: readonly Telop[]; topics: readonly TopicLabel[]; madeFrom: string; path: string } | undefined;
+  // The thumbnail's catch line, its file, what it was chosen from and how long it may be; absent before thumbnail ran.
+  thumbnail?: { catchLine: string; madeFrom: string; path: string; maxChars: number } | undefined;
   editsPath: string;
   // Why there is nothing to review, such as a render that failed before writing the edit map.
   problem?: string | undefined;
@@ -65,6 +67,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 .wording .time { color: #8fd8ff; font-variant-numeric: tabular-nums; cursor: pointer; }
 .wording input.changed { border-color: #ffe600; }
 .wording input.removing { border-color: #e8175d; text-decoration: line-through; }
+#catch-line { flex: 1; }
+#catch-line.changed { border-color: #ffe600; }
+#catch-count { color: #999; font-size: 13px; }
+#catch-count.over { color: #ff8080; }
 .status { color: #b9f5a0; min-height: 1.4em; }
 .status.error { color: #ff8080; }
 `;
@@ -334,6 +340,57 @@ document.getElementById("save-wording").onclick = async () => {
   }
 };
 
+// The thumbnail's catch line in one box; it has to fit on the picture, so the length is shown against the limit.
+const catchInput = document.getElementById("catch-line");
+const catchChanged = () => data.thumbnail !== undefined && catchInput.value !== data.thumbnail.catchLine;
+const catchLength = () => Array.from(catchInput.value.replace(/\\s+/g, " ").trim()).length;
+const showCatchSave = () => {
+  if (data.thumbnail === undefined) {
+    return;
+  }
+  const length = catchLength();
+  const fits = length > 0 && length <= data.thumbnail.maxChars;
+  const count = document.getElementById("catch-count");
+  count.textContent = length + " / " + data.thumbnail.maxChars + " 文字";
+  count.className = fits ? "" : "over";
+  catchInput.className = catchChanged() ? "changed" : "";
+  document.getElementById("save-catch").disabled = !catchChanged() || !fits;
+};
+const renderCatch = () => {
+  if (data.thumbnail === undefined) {
+    document.getElementById("catch-note").textContent = "thumbnail を一度実行すると、ここでサムネイルの見出しを直せます";
+    document.getElementById("catch-actions").style.display = "none";
+    return;
+  }
+  document.getElementById("catch-note").textContent = data.thumbnail.path + " を直します。保存した見出しは、次の thumbnail で文章モデルに聞き直さずに使われます（文字起こしや置き換え、--topic を変えると選び直しになります）";
+  catchInput.value = data.thumbnail.catchLine;
+  catchInput.oninput = showCatchSave;
+  showCatchSave();
+};
+
+document.getElementById("save-catch").onclick = async () => {
+  const button = document.getElementById("save-catch");
+  if (button.disabled || !canEdit()) {
+    return;
+  }
+  button.disabled = true;
+  const body = { madeFrom: data.thumbnail.madeFrom, catchLine: catchInput.value };
+  try {
+    const response = await fetch("/thumbnail", { method: "POST", headers: { "Content-Type": "application/json", "X-Review-Render": String(data.renderCount) }, body: JSON.stringify(body) });
+    const result = await response.json();
+    if (!response.ok) {
+      status(result.error || "保存できませんでした", true);
+      return;
+    }
+    sessionStorage.setItem("review-status", result.message);
+    location.reload();
+  } catch (error) {
+    status("保存できませんでした: " + error, true);
+  } finally {
+    showCatchSave();
+  }
+};
+
 video.addEventListener("timeupdate", () => {
   document.getElementById("now").textContent = format(video.currentTime);
   const index = data.lines.findIndex((line) => line.edited !== undefined && video.currentTime >= line.edited.start_s && video.currentTime < line.edited.end_s);
@@ -351,7 +408,7 @@ const RENDER_POLL_MS = 2000;
 let sawRendering = false;
 
 // What is typed while a render runs would be dropped by the reload at its end, so nothing can be typed then.
-const EDIT_CONTROLS = "#cut-start, #cut-end, #add-telop, #add-fix, #telop-text, #fix-from, #fix-to, .wording input";
+const EDIT_CONTROLS = "#cut-start, #cut-end, #add-telop, #add-fix, #telop-text, #fix-from, #fix-to, .wording input, #catch-line";
 
 const setRenderBusy = (busy) => {
   renderBusy = busy;
@@ -411,6 +468,10 @@ const startRender = async (request, question) => {
     status("保存前の文言の直しがあります。先に「文言を保存」を押してください", true);
     return;
   }
+  if (catchChanged()) {
+    status("保存前の見出しの直しがあります。先に「見出しを保存」を押してください", true);
+    return;
+  }
   if (!confirm(question)) {
     return;
   }
@@ -450,6 +511,7 @@ if (data.problem) {
 }
 render();
 renderWording();
+renderCatch();
 setRenderBusy(false);
 pollRender();
 `;
@@ -503,6 +565,13 @@ const BODY = `
   <ul class="wording" id="telop-wording"></ul>
   <h1 id="topic-heading">話題ラベル</h1>
   <ul class="wording" id="topic-wording"></ul>
+  <h1>サムネイルの見出し</h1>
+  <p class="legend" id="catch-note"></p>
+  <div class="controls" id="catch-actions">
+    <input type="text" id="catch-line">
+    <span id="catch-count"></span>
+    <button class="primary" id="save-catch" disabled>見出しを保存</button>
+  </div>
 </main>
 <aside>
   <div class="legend"><span class="run cut-hand">手でカット</span><span class="run cut-auto">自動でカット</span>（取り消し線は書き出しで消える部分）</div>
