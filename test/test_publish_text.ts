@@ -215,6 +215,9 @@ describe("parseShortsList", () => {
     ["no shorts list", "{}", /has no "shorts" list/],
     ["an entry without a title", '{"shorts":[{"file":"a.mp4","start_s":0,"end_s":1}]}', /short 1 has no file, title or times/],
     ["an entry ending before it starts", '{"shorts":[{"file":"a.mp4","start_s":5,"end_s":1,"title":"t"}]}', /short 1/],
+    ["an empty file name", '{"shorts":[{"file":" ","start_s":0,"end_s":1,"title":"t"}]}', /short 1/],
+    ["an empty title", '{"shorts":[{"file":"a.mp4","start_s":0,"end_s":1,"title":""}]}', /short 1/],
+    ["a negative start", '{"shorts":[{"file":"a.mp4","start_s":-1,"end_s":1,"title":"t"}]}', /short 1/],
   ])("refuses %s", (_name, json, message) => {
     expect(() => parseShortsList(json, "x.shorts.json")).toThrow(message);
   });
@@ -409,6 +412,14 @@ describe("writePublishText", () => {
     const fake = fakeClaude([overLong, overLong]);
     await expect(writePublishText(paths, builtinToolkit(fake.run))).rejects.toThrow(/after one retry: title 3 is 101 characters/);
     expect(existsSync(paths.youtubePath)).toBe(false);
+  });
+
+  it("writes neither file when the shorts text fails after the YouTube text passed", async () => {
+    const paths = prepare("shorts-fail", shortsListJson);
+    const fake = fakeClaude([youtubeReply(), "なし", "なし"]);
+    await expect(writePublishText(paths, builtinToolkit(fake.run))).rejects.toThrow(/no JSON with shorts/);
+    expect(existsSync(paths.youtubePath)).toBe(false);
+    expect(existsSync(paths.shortsTextPath)).toBe(false);
   });
 
   it("refuses a malformed shorts list before asking the model", async () => {

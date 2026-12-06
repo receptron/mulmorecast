@@ -24,7 +24,7 @@
 | `talk.edited.podcast.mp3`                                      | `podcast`                                                   | —                                                                                                        |
 | `talk.edited.blog.md`                                          | `blog`                                                      | —                                                                                                        |
 | `talk.edited.youtube.md`                                       | `publish`                                                   | YouTube のタイトル、概要欄、タグの欄に貼り付けます                                                       |
-| `talk.edited.shorts.md`                                        | `publish`（`talk.edited.shorts.json` にショートがあるとき） | ショートごとのタイトルと説明の欄に貼り付けます                                                           |
+| `talk.edited.shorts.md`                                        | `publish`（`talk.edited.shorts.json` にショートがあるとき） | ショートごとのタイトルと説明の欄に貼り付けます（ハッシュタグも含みます）                                 |
 
 どのコマンドも、渡された動画の `<name>.transcript.json` を読みます。編集後の動画なら、`video` が書いた、すでに編集後の時刻になっているものです。
 

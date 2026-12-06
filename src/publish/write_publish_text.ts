@@ -35,17 +35,14 @@ const readShortsListIfPresent = async (listPath: string): Promise<ListedShort[] 
   }
 };
 
-const writeYouTubeText = async (text: TextModel, transcript: Transcript, youtubePath: string): Promise<YouTubePost> => {
-  const post = await askWithOneRetry(text, buildYouTubePrompt(transcript), (reply) => parseYouTubeReply(reply, transcript), checkYouTubePost);
-  await writeFileAtomic(youtubePath, renderYouTubeText(post));
-  return post;
-};
+const askYouTubePost = (text: TextModel, transcript: Transcript): Promise<YouTubePost> =>
+  askWithOneRetry(text, buildYouTubePrompt(transcript), (reply) => parseYouTubeReply(reply, transcript), checkYouTubePost);
 
-const writeShortsText = async (text: TextModel, transcript: Transcript, shorts: readonly ListedShort[], shortsTextPath: string): Promise<void> => {
+const askShortsText = async (text: TextModel, transcript: Transcript, shorts: readonly ListedShort[]): Promise<string> => {
   const posts = await askWithOneRetry(text, buildShortPostsPrompt(shorts, transcript), parseShortPostsReply, (answer) =>
     checkShortPosts(answer, shorts.length),
   );
-  await writeFileAtomic(shortsTextPath, renderShortPosts(shorts, posts));
+  return renderShortPosts(shorts, posts);
 };
 
 export const writePublishText = async (paths: PublishTextPaths, tools: Toolkit = builtinToolkit()): Promise<PublishTextResult> => {
@@ -53,12 +50,15 @@ export const writePublishText = async (paths: PublishTextPaths, tools: Toolkit =
   if (!hasSpeech(transcript)) {
     throw new Error(`${paths.transcriptPath} has no speech to write about`);
   }
-  const shorts = await readShortsListIfPresent(paths.shortsListPath);
+  const listed = await readShortsListIfPresent(paths.shortsListPath);
+  const shorts = listed === undefined || listed.length === 0 ? undefined : listed;
+  // Both answers are checked before either file is written, so a failure leaves no half of the pair behind.
+  const post = await askYouTubePost(tools.text, transcript);
+  const shortsText = shorts === undefined ? undefined : await askShortsText(tools.text, transcript, shorts);
   await mkdir(path.dirname(paths.youtubePath), { recursive: true });
-  const post = await writeYouTubeText(tools.text, transcript, paths.youtubePath);
-  if (shorts === undefined || shorts.length === 0) {
-    return { post, shortCount: undefined };
+  await writeFileAtomic(paths.youtubePath, renderYouTubeText(post));
+  if (shortsText !== undefined) {
+    await writeFileAtomic(paths.shortsTextPath, shortsText);
   }
-  await writeShortsText(tools.text, transcript, shorts, paths.shortsTextPath);
-  return { post, shortCount: shorts.length };
+  return { post, shortCount: shorts?.length };
 };

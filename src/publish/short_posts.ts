@@ -25,8 +25,8 @@ const toListedShort = (entry: unknown): ListedShort | undefined => {
     return undefined;
   }
   const { file, start_s, end_s, title, hook } = entry;
-  const textsOk = typeof file === "string" && typeof title === "string";
-  const timesOk = typeof start_s === "number" && typeof end_s === "number" && end_s > start_s;
+  const textsOk = typeof file === "string" && file.trim() !== "" && typeof title === "string" && title.trim() !== "";
+  const timesOk = typeof start_s === "number" && typeof end_s === "number" && start_s >= 0 && Number.isFinite(end_s) && end_s > start_s;
   return textsOk && timesOk ? { file, start_s, end_s, title, hook: typeof hook === "string" ? hook : "" } : undefined;
 };
 

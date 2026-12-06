@@ -24,7 +24,7 @@ For a recording `talk.mp4`:
 | `talk.edited.podcast.mp3`                                      | `podcast`                                                       | —                                                                                                     |
 | `talk.edited.blog.md`                                          | `blog`                                                          | —                                                                                                     |
 | `talk.edited.youtube.md`                                       | `publish`                                                       | paste into YouTube's title, description and tags fields                                               |
-| `talk.edited.shorts.md`                                        | `publish` (when `talk.edited.shorts.json` lists shorts)         | paste into each short's title and description                                                         |
+| `talk.edited.shorts.md`                                        | `publish` (when `talk.edited.shorts.json` lists shorts)         | paste into each short's title and description (hashtags included)                                     |
 
 Every command reads `<name>.transcript.json` of the video it is given: for the edited video that is the one `video` wrote, already on the edited clock.
 
