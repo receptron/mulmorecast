@@ -99,11 +99,14 @@ The request also takes `cutOptions`, as `makeEditedVideo` does, and `stylePath` 
 - **Progress.** `onProgress` is called when each step starts and when it is done. A step that fails reports no `done`.
 - **Cancel.** The signal is checked before each step, including after `onProgress` reports it started. When it
   aborts, the command running at that moment (ffmpeg, ffprobe, or the text model through the built-in runner) is
-  stopped, and the call rejects with the signal's reason. A cancel after the captions are done has no effect: the final
-  version is complete. A command run by a `run` of the host's own in the toolkit is not stopped; the render stops after
-  it. A cancel during the video leaves no edit map (it is removed before the video is rendered), so `review` and the
-  next run see that the render did not finish. A cancel during the captions leaves the edited video and its edit map,
-  and the captions as far as they got. Render again to make the final version.
+  stopped, and the call rejects with the signal's reason. A command run by a `run` of the host's own in the toolkit is
+  not stopped. A step whose work finishes despite the cancel (its last command had already ended, or the host's own
+  `run` did not stop) keeps what it made: after the video the render stops before the captions, and after the captions
+  the call returns the final version.
+- **Files after a cancel.** A cancel while the video is being rendered leaves no edit map (it is removed before the
+  video is rendered), so `review` and the next run see that the render did not finish. Once the video step is done,
+  the edited video and its edit map stay. A cancel while the captions are being made leaves them as far as they got.
+  Render again to make the final version.
 - **Lock.** A render waits for the text-fix saves already under way for its edited video, so it reads the fixed
   words. While it runs, the text-fix saves for its edited video throw `TextFixError` with reason `rendering`, and a
   second `renderFinalVersion` for the same output rejects at once. `isFinalRenderRunning({ editedVideoPath, outputDir })`

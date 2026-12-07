@@ -179,6 +179,28 @@ describe("renderFinalVersion", () => {
     });
   });
 
+  it("keeps a step's result when its work finishes despite the cancel: the captions return the final version", async () => {
+    const controller = new AbortController();
+    captions.mockImplementation(() => {
+      controller.abort(new Error("cancelled"));
+      return Promise.resolve(captionsResult);
+    });
+    await expect(renderFinalVersion({ inputPath, outputDir: workDir, signal: controller.signal }, tools)).resolves.toEqual({
+      video: videoResult,
+      captions: captionsResult,
+    });
+  });
+
+  it("stops before the captions when the video finishes despite the cancel", async () => {
+    const controller = new AbortController();
+    video.mockImplementation(() => {
+      controller.abort(new Error("cancelled"));
+      return Promise.resolve(videoResult);
+    });
+    await expect(renderFinalVersion({ inputPath, outputDir: workDir, signal: controller.signal }, tools)).rejects.toThrow("cancelled");
+    expect(captions).not.toHaveBeenCalled();
+  });
+
   it("stops a command the step is running when cancelled", async () => {
     const controller = new AbortController();
     video.mockImplementation(async () => {
