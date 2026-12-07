@@ -13,13 +13,17 @@ frames with `select`, so its output is always in source order at normal speed. `
 
 ## Render
 
-- Audio, when there is a track: align it onto the video's clock into a WAV; one input per segment seeking into that WAV,
-  each cut to its source samples, `atempo`, then padded and trimmed to exactly its output frames' samples, with the edit
+- Each segment opens its source inside the filter script (`movie` / `amovie`), so the command line does not grow with
+  the segment count (a Windows command line is limited).
+- Audio, when there is a track: align it onto the video's clock into a WAV; each segment seeks into that WAV, is cut to
+  its source samples, `atempo`, then padded and trimmed to exactly its output frames' samples, with the edit
   render's 5 ms fades; concat; loudnorm in a pass of its own (in the joining graph it ended the audio early).
-- Video: one input per segment, opened with `-seek_timestamp 1 -ss` half a frame before its first frame and read for
-  its length; `trim`, retime by the speed, `fps` onto the grid, `tpad` + `trim` to exactly its output frames; concat;
+- Video: each segment seeks from the container's start (never after the video's), then `trim` keeps its frames by their
+  own timestamps, half a frame early, whether the video starts late or before zero; retime by the speed, `fps` onto the grid, `tpad` + `trim` to exactly its output frames; concat;
   the audio made exactly as long as the frames, as `renderPlan` does.
-- The output goes to a temp file beside it and is renamed into place, so a cancel or failure keeps the previous file.
+- The output goes to a temp file beside it and is renamed into place, so a cancel or failure keeps the previous file;
+  output folders this call made are removed again on failure.
+- Negative times and speeds too slow to count their frames are refused.
 - Progress steps `probe`, `audio`, `video` through the step helper shared with `renderFinalVersion`; the signal reaches
   every ffprobe/ffmpeg through `runWithAbortSignal`.
 

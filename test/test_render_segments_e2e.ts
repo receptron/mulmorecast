@@ -19,6 +19,8 @@ const BEEP_AT_S = 0.6;
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-segments-e2e-"));
 const sourcePath = path.join(workDir, "numbered.mp4");
 const silentPath = path.join(workDir, "silent.mp4");
+const lateVideoPath = path.join(workDir, "late-video.mp4");
+const LATE_VIDEO_S = 0.3;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
@@ -36,6 +38,26 @@ beforeAll(async () => {
   const encode = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12"];
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", sourcePath]);
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, silentPath]);
+  // The video stream starts after the audio and the container, so frame times are offset from the file's start.
+  await ffmpeg([
+    "-itsoffset",
+    String(LATE_VIDEO_S),
+    "-i",
+    silentPath,
+    "-f",
+    "lavfi",
+    "-i",
+    BEEPING_SOUND,
+    "-map",
+    "0:v",
+    "-map",
+    "1:a",
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    lateVideoPath,
+  ]);
 });
 
 const sourceFrameNumbers = async (filePath: string): Promise<number[]> => {
@@ -129,6 +151,22 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       expect(result.segments.map((segment) => segment.outputFrames)).toEqual([2, 2, 2, 2, 20]);
       // The beep is 0.2s into the last segment, which starts after eight frames.
       expect(Math.abs((await beepStart_s(path.join(workDir, "drift.mp4"))) - 0.52)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "starts each segment on its own frame when the video stream starts after the file",
+    async () => {
+      await render(
+        "late-video",
+        [
+          { start_s: 1.2, end_s: 1.6, speed: 1 },
+          { start_s: 0, end_s: 0.4, speed: 1 },
+        ],
+        lateVideoPath,
+      );
+      expect(await sourceFrameNumbers(path.join(workDir, "late-video.mp4"))).toEqual([...range(30, 39), ...range(0, 9)]);
     },
     E2E_TIMEOUT_MS,
   );

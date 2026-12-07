@@ -44,6 +44,9 @@ describe("planSegments", () => {
     ["a speed that is not a number", [segment(0, 1, Number.NaN)]],
     ["a start that is not a number", [segment(Number.NaN, 1)]],
     ["an infinite end", [segment(0, Number.POSITIVE_INFINITY)]],
+    ["a negative start", [segment(-1, 1)]],
+    ["a negative end", [segment(0, -1)]],
+    ["a speed too slow to count its frames", [segment(0, 1, Number.MIN_VALUE)]],
   ])("refuses %s", (_name, segments) => {
     expect(() => planSegments(segments, RATE_25, 6)).toThrow();
   });

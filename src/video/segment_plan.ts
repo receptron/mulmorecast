@@ -19,17 +19,22 @@ const describe = (index: number, segment: PlayedSegment): string =>
 
 const isUsableSpeed = (speed: number): boolean => Number.isFinite(speed) && speed > 0;
 
+const isUsableTime = (time_s: number): boolean => Number.isFinite(time_s) && time_s >= 0;
+
 const planSegment = (segment: PlayedSegment, index: number, frameRate: FrameRate, sourceFrames: number): PlannedSegment => {
-  if (!Number.isFinite(segment.start_s) || !Number.isFinite(segment.end_s) || !isUsableSpeed(segment.speed)) {
-    throw new Error(`${describe(index, segment)}: times must be numbers and the speed a number above zero`);
+  if (!isUsableTime(segment.start_s) || !isUsableTime(segment.end_s) || !isUsableSpeed(segment.speed)) {
+    throw new Error(`${describe(index, segment)}: times must be numbers from zero and the speed a number above zero`);
   }
   const first = toFrameIndex(segment.start_s, frameRate);
   const end = Math.min(toFrameIndex(segment.end_s, frameRate), sourceFrames);
   if (end <= first) {
     throw new Error(`${describe(index, segment)}: holds no frame of a ${String(sourceFrames)}-frame video`);
   }
-  const frameCount = end - first;
-  return { source: { first, last: end - 1 }, speed: segment.speed, outputFrames: Math.max(1, Math.round(frameCount / segment.speed)) };
+  const outputFrames = Math.max(1, Math.round((end - first) / segment.speed));
+  if (!Number.isSafeInteger(outputFrames)) {
+    throw new Error(`${describe(index, segment)}: the speed is too slow to render`);
+  }
+  return { source: { first, last: end - 1 }, speed: segment.speed, outputFrames };
 };
 
 // Each segment on the frame grid, in the order given. A segment's output length is its frames divided by its speed,

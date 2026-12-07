@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { renderFileAtomic } from "../atomic_write.js";
@@ -14,10 +14,8 @@ import {
   buildAlignAudioArgs,
   buildJoinAudioArgs,
   buildLoudnessPassArgs,
-  buildSegmentAudioInputs,
   buildSegmentAudioScript,
   buildSegmentVideoArgs,
-  buildSegmentVideoInputs,
   buildSegmentVideoScript,
 } from "./segment_filter.js";
 import { countOutputFrames, type PlannedSegment, type PlayedSegment, planSegments } from "./segment_plan.js";
@@ -60,21 +58,43 @@ const renderAudio = async (render: SegmentRender): Promise<string> => {
   const joinedPath = path.join(workDir, "joined.wav");
   const audioPath = path.join(workDir, "audio.wav");
   await inPass("align", run("ffmpeg", buildAlignAudioArgs(render.request.inputPath, timeline, sampleRate_hz, alignedPath)));
-  await writeFile(scriptPath, buildSegmentAudioScript(planned, frameSamples, sampleRate_hz));
-  const inputs = buildSegmentAudioInputs(planned, alignedPath, frameSamples, sampleRate_hz);
-  await inPass("audio", run("ffmpeg", buildJoinAudioArgs(inputs, scriptPath, joinedPath)));
+  await writeFile(scriptPath, buildSegmentAudioScript(planned, { alignedPath, frameSamples, sampleRate_hz }));
+  await inPass("audio", run("ffmpeg", buildJoinAudioArgs(scriptPath, joinedPath)));
   await inPass("loudness", run("ffmpeg", buildLoudnessPassArgs(joinedPath, audioPath)));
   return audioPath;
+};
+
+// Folders this call made for the output are removed again when the render fails, so a cancel leaves nothing behind.
+const removeMadeFolders = async (outputDir: string, firstMade: string): Promise<void> => {
+  const made = [outputDir];
+  while (made.at(-1) !== firstMade && path.dirname(made.at(-1) ?? firstMade) !== made.at(-1)) {
+    made.push(path.dirname(made.at(-1) ?? firstMade));
+  }
+  await made.reduce(async (previous, folder) => {
+    await previous;
+    await rmdir(folder).catch(() => undefined);
+  }, Promise.resolve());
+};
+
+const renderInto = async (outputPath: string, render: (tempPath: string) => Promise<void>): Promise<void> => {
+  const outputDir = path.dirname(outputPath);
+  const firstMade = await mkdir(outputDir, { recursive: true });
+  try {
+    await renderFileAtomic(outputPath, render);
+  } catch (error) {
+    if (firstMade !== undefined) {
+      await removeMadeFolders(outputDir, firstMade);
+    }
+    throw error;
+  }
 };
 
 const renderVideo = async (render: SegmentRender, audioPath: string | undefined): Promise<void> => {
   const { request, planned, timeline, workDir, run } = render;
   const scriptPath = path.join(workDir, "video-filter.txt");
-  await writeFile(scriptPath, buildSegmentVideoScript(planned, timeline.frameRate, audioPath !== undefined));
-  await mkdir(path.dirname(request.outputPath), { recursive: true });
-  const inputs = buildSegmentVideoInputs(planned, request.inputPath, timeline);
-  await renderFileAtomic(request.outputPath, async (tempPath) =>
-    inPass("video", run("ffmpeg", buildSegmentVideoArgs(inputs, scriptPath, audioPath, tempPath, timeline.frameRate))),
+  await writeFile(scriptPath, buildSegmentVideoScript(planned, request.inputPath, timeline, audioPath !== undefined));
+  await renderInto(request.outputPath, async (tempPath) =>
+    inPass("video", run("ffmpeg", buildSegmentVideoArgs(scriptPath, audioPath, tempPath, timeline.frameRate))),
   );
 };
 

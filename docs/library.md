@@ -33,18 +33,20 @@ outputDir).transcript` (`<name>.edited.transcript.json`).
 `renderSegments({ inputPath, outputPath, segments, signal?, onProgress? })` renders parts of the recording in the
 order given, with no silence analysis. Each segment is `{ start_s, end_s, speed }` on the video's own clock: a segment
 may come before an earlier part, repeat one, and play faster (`speed` above 1) or slower. Times are snapped to the
-frame grid, and a segment lasts its frames divided by its speed, rounded to a whole frame.
+frame grid, and a segment lasts its frames divided by its speed, rounded to a whole frame. Negative times, a segment
+with no frame, and a speed that is not a number above zero are refused, naming the segment.
 
 - The audio follows the speed (`atempo`, keeping the pitch), is cut to exactly each segment's frames so it stays in
   sync at every join, fades at each join, and is normalised to the same loudness as `renderPlan`'s.
 - A recording with no audio track is rendered as video alone.
 - `onProgress` gets `{ step, state }` for the steps `probe`, `audio` (absent with no audio track) and `video`. An
   `AbortSignal` stops the running ffprobe or ffmpeg. The output file is replaced only when the render finishes, so a
-  cancelled or failed render leaves the previous one in place.
+  cancelled or failed render leaves the previous one in place, and removes the folders it made for it.
 - It resolves to the planned segments (source frames and output frames each), the frame rate, the frame count, the
   duration and whether there is audio.
-- Each segment is read from where it starts by seeking, which is exact in MP4, MOV, Matroska and WebM. MPEG-TS seeks
-  inexactly, so a TS recording should be remuxed first.
+- Each segment opens the recording inside ffmpeg's filter script, not on the command line, so any number of segments
+  fits. It seeks to where the segment starts and keeps its frames by their timestamps, which is exact in MP4, MOV,
+  Matroska and WebM. MPEG-TS seeks inexactly, so a TS recording should be remuxed first.
 - The edited transcript is not written: `remapTranscript` assumes the source order at normal speed.
 
 ## Fixing generated text
