@@ -16,6 +16,8 @@
 
 `planEdit(inputPath, cutOptions?, transcript?, handCuts?)` は書き出さずに編集を決め、`renderPlan(inputPath, outputPath, plan)` で後から書き出せます。編集ファイルと確認ページの書き起こしの行も出しています（`parseHandEdits`、`appendToEditsJson`、`removeFromEditsJson`、`buildRecordingLines`）。
 
+`renderPlan` で書き出すホストは、編集後の書き起こしを自分で書きます。そうすると、編集後の動画を受け取る関数がそれを読めます。`remapTranscript(transcript, plan.frameRanges, plan.timeline.frameRate)` は、録画の書き起こしを `makeEditedVideo` と同じ決まりで編集後の動画の時刻に移します。保存先は `buildOutputPaths(editedVideoPath, outputDir).transcript`（`<name>.edited.transcript.json`）です。
+
 ## 生成した文章を直す
 
 確認ページでは、文章モデルが書いた言葉を人が直せます。次の関数で同じ直しができます。種類ごとに、いまの文章を読む関数と、直しを保存する関数があります。どちらも `{ editedVideoPath, outputDir }`（出力の元にした編集後の動画と、出力のフォルダー）を受け取ります。
