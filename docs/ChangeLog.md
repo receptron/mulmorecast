@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0 (2026-12-08)
+
+A host can now make captions for an edit rendered with `renderSegments`: reordered, sped up or slowed down, or
+repeating a part.
+
+### Library
+
+- **`remapTranscriptToSegments`** (#107, #106): moves a recording's transcript onto the clock of a `renderSegments`
+  render, given the segments and frame rate it returned, so a host can write `<name>.edited.transcript.json` and make
+  captions for any edit it rendered.
+  - Segments are taken in play order; a part played twice yields its words twice.
+  - Each word is timed by the frames the render actually made of it, so a faster part's words are shorter and frame
+    rounding is followed.
+  - Segments that go on forward through the source are moved together by `remapTranscript`'s rule, so for segments in
+    source order the words and text are `remapTranscript`'s at any speed. A jump back or a repeat splits a transcript
+    segment it runs through, and each part's text is rebuilt from its words.
+  - Words keep the transcript's order, so a word stamped out of order is still left for the caption step to drop.
+- [Using it as a library](library.md) documents it.
+
 ## 0.4.0 (2026-12-07)
 
 A host card can now render any edit it can show, and make captions for an edit it rendered itself.
