@@ -30,7 +30,7 @@ export type { ProviderDefinition, TextModel, Toolkit, Transcriber } from "./prov
 
 export { parseTranscriptJson, type Transcript, type TranscriptSegment, type TranscriptWord } from "./transcript/transcript.js";
 export { applyCorrections, type Correction } from "./transcript/corrections.js";
-export { toEditedTime, toSourceSpan, toSourceTime } from "./transcript/remap.js";
+export { remapTranscript, toEditedTime, toSourceSpan, toSourceTime } from "./transcript/remap.js";
 export { parseHandEdits, type HandEdits, type HandTelop } from "./video/hand_edits.js";
 export { appendToEditsJson, removeFromEditsJson, type ReviewAdditions, type ReviewRemovals } from "./review/append_edits.js";
 export { parseEditMap, type EditMap } from "./review/edit_map.js";

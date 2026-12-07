@@ -30,6 +30,7 @@ const PUBLIC_FUNCTIONS = [
   "appendToEditsJson",
   "removeFromEditsJson",
   "parseEditMap",
+  "remapTranscript",
   "buildRecordingLines",
   "readCaptionsToFix",
   "saveCaptionsFix",

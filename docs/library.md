@@ -23,6 +23,11 @@ Each takes `{ inputPath, outputDir, … }`. All but `makeEditedVideo` also take 
 `renderPlan(inputPath, outputPath, plan)` renders a plan later. The edits file and the review page's transcript lines
 are exported too: `parseHandEdits`, `appendToEditsJson`, `removeFromEditsJson`, `buildRecordingLines`.
 
+A host that renders with `renderPlan` writes the edited transcript itself, so the steps that take the edited video can
+read it: `remapTranscript(transcript, plan.frameRanges, plan.timeline.frameRate)` moves the recording's transcript onto
+the edited video's clock by the same rule as `makeEditedVideo`. Save it as `buildOutputPaths(editedVideoPath,
+outputDir).transcript` (`<name>.edited.transcript.json`).
+
 ## Fixing generated text
 
 The review page lets a person fix the words the text model wrote; these calls make the same fixes. Each kind has a
