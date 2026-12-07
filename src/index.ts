@@ -3,6 +3,14 @@ export { makeEditedVideo, type VideoStepRequest, type VideoStepResult } from "./
 export { checkVideoTranscript, transcribeVideo, type InputAndOutputDir } from "./steps/transcribe_step.js";
 export { makeCaptionsFor, translateCaptionsFor, type CaptionFilePaths, type CaptionsStepRequest } from "./steps/captions_step.js";
 export {
+  isFinalRenderRunning,
+  renderFinalVersion,
+  type FinalRenderProgress,
+  type FinalRenderRequest,
+  type FinalRenderResult,
+  type FinalRenderStep,
+} from "./steps/final_render_step.js";
+export {
   makePodcastFor,
   makeShortsFor,
   makeThumbnailFor,

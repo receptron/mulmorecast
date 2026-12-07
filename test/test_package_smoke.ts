@@ -40,6 +40,8 @@ const PUBLIC_FUNCTIONS = [
   "readShortsToFix",
   "saveShortsFix",
   "TextFixError",
+  "renderFinalVersion",
+  "isFinalRenderRunning",
 ];
 
 // Runs the two steps that need an optional peer as far as the peer, with ffprobe and the text model faked, and prints why each stopped, one line each.

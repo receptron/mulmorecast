@@ -25,6 +25,7 @@ import {
   type ShortsListFile,
 } from "./shorts/shorts_list_file.js";
 import { DEFAULT_SHORT_LIMITS } from "./shorts/shorts_prompt.js";
+import { isRenderingInto } from "./render_lock.js";
 import { readIfPresent } from "./side_files.js";
 import {
   applyCatchLineFix,
@@ -63,8 +64,9 @@ export interface TextFix {
 }
 
 // malformed: the fix itself is wrong. missing: the command has not written the file yet. stale: the file was made
-// again since the text was read, or the fix no longer lines up with it.
-export type TextFixFailure = "malformed" | "missing" | "stale";
+// again since the text was read, or the fix no longer lines up with it. rendering: a final render of the edited video
+// is running in this process.
+export type TextFixFailure = "malformed" | "missing" | "stale" | "rendering";
 
 export class TextFixError extends Error {
   readonly reason: TextFixFailure;
@@ -214,24 +216,27 @@ export const SHORTS_TEXT = fixable(SHORTS);
 
 const pathFor = <Shown>(text: FixableText<Shown>, target: TextFixTarget): string => text.pathIn(buildOutputPaths(target.editedVideoPath, target.outputDir));
 
+const saveTo = async <Shown>(text: FixableText<Shown>, target: TextFixTarget, fix: unknown): Promise<SavedTextFix> => {
+  if (isRenderingInto(target.editedVideoPath)) {
+    throw new TextFixError("rendering", `a final render of ${target.editedVideoPath} is running: save again when it is done`);
+  }
+  return text.save(pathFor(text, target), JSON.stringify(fix));
+};
+
 // Each read gives the text as its command left it beside the edited video, or undefined before it ran (or from a
 // version that did not record what the text was made from). Each save writes a fix the way the review page does,
 // marked hand-fixed, and the command's next run uses it without the text model. Saves to one file must not overlap:
-// each reads what the previous one wrote.
+// each reads what the previous one wrote. A save during a final render in this process is refused.
 export const readCaptionsToFix = async (target: TextFixTarget): Promise<TextToFix["captions"] | undefined> =>
   CAPTIONS_TEXT.read(pathFor(CAPTIONS_TEXT, target));
-export const saveCaptionsFix = async (target: TextFixTarget, fix: TextFix["captions"]): Promise<SavedTextFix> =>
-  CAPTIONS_TEXT.save(pathFor(CAPTIONS_TEXT, target), JSON.stringify(fix));
+export const saveCaptionsFix = async (target: TextFixTarget, fix: TextFix["captions"]): Promise<SavedTextFix> => saveTo(CAPTIONS_TEXT, target, fix);
 
 export const readCatchLineToFix = async (target: TextFixTarget): Promise<TextToFix["thumbnail"] | undefined> =>
   THUMBNAIL_TEXT.read(pathFor(THUMBNAIL_TEXT, target));
-export const saveCatchLineFix = async (target: TextFixTarget, fix: TextFix["thumbnail"]): Promise<SavedTextFix> =>
-  THUMBNAIL_TEXT.save(pathFor(THUMBNAIL_TEXT, target), JSON.stringify(fix));
+export const saveCatchLineFix = async (target: TextFixTarget, fix: TextFix["thumbnail"]): Promise<SavedTextFix> => saveTo(THUMBNAIL_TEXT, target, fix);
 
 export const readPodcastToFix = async (target: TextFixTarget): Promise<TextToFix["podcast"] | undefined> => PODCAST_TEXT.read(pathFor(PODCAST_TEXT, target));
-export const savePodcastFix = async (target: TextFixTarget, fix: TextFix["podcast"]): Promise<SavedTextFix> =>
-  PODCAST_TEXT.save(pathFor(PODCAST_TEXT, target), JSON.stringify(fix));
+export const savePodcastFix = async (target: TextFixTarget, fix: TextFix["podcast"]): Promise<SavedTextFix> => saveTo(PODCAST_TEXT, target, fix);
 
 export const readShortsToFix = async (target: TextFixTarget): Promise<TextToFix["shorts"] | undefined> => SHORTS_TEXT.read(pathFor(SHORTS_TEXT, target));
-export const saveShortsFix = async (target: TextFixTarget, fix: TextFix["shorts"]): Promise<SavedTextFix> =>
-  SHORTS_TEXT.save(pathFor(SHORTS_TEXT, target), JSON.stringify(fix));
+export const saveShortsFix = async (target: TextFixTarget, fix: TextFix["shorts"]): Promise<SavedTextFix> => saveTo(SHORTS_TEXT, target, fix);

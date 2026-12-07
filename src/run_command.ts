@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { currentAbortSignal } from "./command_signal.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -15,10 +16,12 @@ const describeFailure = (error: unknown): string => {
 
 export type CommandRunner = (command: string, args: readonly string[], input?: string) => Promise<string>;
 
-// input goes to stdin: a long prompt would overflow a command line (32 K characters on Windows).
+// input goes to stdin: a long prompt would overflow a command line (32 K characters on Windows). A command run under
+// a render's abort signal is stopped when the render is cancelled.
 export const runCommand: CommandRunner = async (command, args, input) => {
   try {
-    const pending = execFileAsync(command, args, { maxBuffer: MAX_OUTPUT_BYTES });
+    const signal = currentAbortSignal();
+    const pending = execFileAsync(command, args, { maxBuffer: MAX_OUTPUT_BYTES, ...(signal === undefined ? {} : { signal }) });
     const stdinErrors: Error[] = [];
     if (input !== undefined) {
       // A child that exits early closes the pipe (EPIPE; EOF on Windows). A failure exit is reported as such; a success is not trusted.

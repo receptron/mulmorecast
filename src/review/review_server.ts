@@ -157,8 +157,14 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   });
 };
 
-// A malformed fix is the page's fault (400); a missing file or a fix that no longer lines up with it is a stale page (409).
-const HAND_FIX_STATUS: Readonly<Record<TextFixFailure, number>> = { malformed: HTTP_BAD_REQUEST, missing: HTTP_CONFLICT, stale: HTTP_CONFLICT };
+// A malformed fix is the page's fault (400); a missing file, a fix that no longer lines up with it, or a render in
+// progress is a conflict with what is on disk (409).
+const HAND_FIX_STATUS: Readonly<Record<TextFixFailure, number>> = {
+  malformed: HTTP_BAD_REQUEST,
+  missing: HTTP_CONFLICT,
+  stale: HTTP_CONFLICT,
+  rendering: HTTP_CONFLICT,
+};
 
 // The session's file for one kind, and what to run to use the saved words.
 const saveHandFix =
