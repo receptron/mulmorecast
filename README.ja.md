@@ -175,7 +175,7 @@ YouTube の上限（タイトル、概要欄、タグの文字数、`<` と `>` 
 
 `import { … } from "mulmorecast"` で、各コマンドを関数として呼べます。結果は表示せずに値で返し、入力の横に置くファイルの名前はコマンドと同じです: `transcribeVideo`、`checkVideoTranscript`、`makeEditedVideo`、`makeCaptionsFor`、`translateCaptionsFor`、`makeThumbnailFor`、`makeShortsFor`、`makePodcastFor`、`writeBlogFor`、`writePublishTextFor`。どれも `{ inputPath, outputDir, … }` を受け取り、`makeEditedVideo` 以外は道具一式も受け取ります（`loadToolkit()` はコマンドと同じく `mulmorecast.config.json` を読みます）。
 
-`planEdit(inputPath, cutOptions?, transcript?, handCuts?)` は、書き出さずに編集を決めます。残すフレームの範囲と、切る静かな部分・言いよどみを返すので、ホストは計画を見せてから、後で `renderPlan(inputPath, outputPath, plan)` で書き出せます。編集ファイルとレビューの書き起こしの行も出しています（`parseHandEdits`、`appendToEditsJson`、`removeFromEditsJson`、`buildRecordingLines`）。`renderSegments` は、渡した区間の並びを、どの順でもどの速さでも、静かな部分の解析なしに書き出します（[docs/ja/library.md](docs/ja/library.md#区間の並びを書き出す)）。
+`planEdit(inputPath, cutOptions?, transcript?, handCuts?)` は、書き出さずに編集を決めます。残すフレームの範囲と、切る静かな部分・言いよどみを返すので、ホストは計画を見せてから、後で `renderPlan(inputPath, outputPath, plan)` で書き出せます。編集ファイルとレビューの書き起こしの行も出しています（`parseHandEdits`、`appendToEditsJson`、`removeFromEditsJson`、`buildRecordingLines`）。`renderSegments` は、渡した区間の並びを、どの順でもどの速さでも、静かな部分の解析なしに書き出します。`remapTranscriptToSegments` は書き起こしをその時刻に移します（[docs/ja/library.md](docs/ja/library.md#区間の並びを書き出す)）。
 
 確認ページでする生成した文章の直しも関数で呼べます: `readCaptionsToFix` / `saveCaptionsFix`、`readCatchLineToFix` / `saveCatchLineFix`、`readPodcastToFix` / `savePodcastFix`、`readShortsToFix` / `saveShortsFix`。同じファイルに書くので、次のコマンドが直した言葉を使います。`renderFinalVersion` は最後の書き出し（編集後の動画、続いてその字幕）を一度の呼び出しでします。段階ごとに進み具合を知らせ、`AbortSignal` で取り消せ、実行中は文章の直しを受け付けません。[ライブラリとして使う](docs/ja/library.md)を参照してください。
 

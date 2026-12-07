@@ -47,7 +47,12 @@ with no frame, and a speed that is not a number above zero are refused, naming t
 - Each segment opens the recording inside ffmpeg's filter script, not on the command line, so any number of segments
   fits. It seeks to where the segment starts and keeps its frames by their timestamps, which is exact in MP4, MOV,
   Matroska and WebM. MPEG-TS seeks inexactly, so a TS recording should be remuxed first.
-- The edited transcript is not written: `remapTranscript` assumes the source order at normal speed.
+- The edited transcript is not written. `remapTranscriptToSegments(transcript, result.segments, result.frameRate)`
+  moves the recording's transcript onto the render's clock, so the steps that take the edited video (captions first)
+  can read it: the segments in play order, a part played twice said twice, and each word timed by the frames the render
+  actually made of it, so a faster part's words are shorter. A transcript segment that a jump back or a repeat runs
+  through is split there, its text rebuilt from the words in each part. For segments in source order at normal speed it
+  gives what `remapTranscript` gives. Save it as `buildOutputPaths(outputPath, outputDir).transcript`.
 
 ## Fixing generated text
 
