@@ -104,7 +104,8 @@ The request also takes `cutOptions`, as `makeEditedVideo` does, and `stylePath` 
   it. A cancel during the video leaves no edit map (it is removed before the video is rendered), so `review` and the
   next run see that the render did not finish. A cancel during the captions leaves the edited video and its edit map,
   and the captions as far as they got. Render again to make the final version.
-- **Lock.** While it runs, the text-fix saves for its edited video throw `TextFixError` with reason `rendering`, and a
+- **Lock.** A render waits for the text-fix saves already under way for its edited video, so it reads the fixed
+  words. While it runs, the text-fix saves for its edited video throw `TextFixError` with reason `rendering`, and a
   second `renderFinalVersion` for the same output rejects at once. `isFinalRenderRunning({ editedVideoPath, outputDir })`
   says whether one is running, for a host to hold back its own edits, including writes to `<name>.edits.json`. The lock
   covers this process only.

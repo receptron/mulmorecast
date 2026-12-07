@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -111,6 +111,22 @@ describe("renderFinalVersion", () => {
     expect(captions).not.toHaveBeenCalled();
     expect(isFinalRenderRunning(target)).toBe(false);
     await expect(saveCatchLineFix(target, { madeFrom: "abc", catchLine: "後" })).resolves.toMatchObject({ saved: 'catch line "後"' });
+  });
+
+  it("waits for a text fix already being saved before it renders, so the render reads the fixed words", async () => {
+    const planPath = path.join(workDir, "talk.edited.thumbnail.json");
+    writeFileSync(planPath, JSON.stringify({ catchLine: "前", moments_s: [1], madeFrom: "abc" }));
+    const seenByRender: unknown[] = [];
+    video.mockImplementation(() => {
+      seenByRender.push(JSON.parse(readFileSync(planPath, "utf8")));
+      return Promise.resolve(videoResult);
+    });
+    const saving = saveCatchLineFix(target, { madeFrom: "abc", catchLine: "後" });
+    const render = renderFinalVersion({ inputPath, outputDir: workDir }, tools);
+    await expect(failureOf(async () => saveCatchLineFix(target, { madeFrom: "abc", catchLine: "次" }))).resolves.toMatch(/^rendering: /);
+    await expect(saving).resolves.toMatchObject({ saved: 'catch line "後"' });
+    await expect(render).resolves.toMatchObject({ video: videoResult });
+    expect(seenByRender).toMatchObject([{ catchLine: "後", handFixed: true }]);
   });
 
   it("runs nothing when cancelled before it starts", async () => {

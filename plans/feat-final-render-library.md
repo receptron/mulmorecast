@@ -28,6 +28,8 @@ in) with one call, sees which step is running, can cancel it, and cannot save a 
   - The lock is per process, keyed by the edited video's resolved path. A render and a save in different processes are
     not covered; the docs say so.
   - A second `renderFinalVersion` for the same output while one runs rejects at once.
+  - A render waits for the saves already under way for its edited video. Each save checks the lock and starts in one
+    turn, so no render can begin between the check and the write.
 - Docs: a "Rendering the final version" section in `docs/library.md` and `docs/ja/library.md`, and in both READMEs'
   library paragraph.
 

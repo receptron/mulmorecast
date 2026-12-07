@@ -25,7 +25,7 @@ import {
   type ShortsListFile,
 } from "./shorts/shorts_list_file.js";
 import { DEFAULT_SHORT_LIMITS } from "./shorts/shorts_prompt.js";
-import { isRenderingInto } from "./render_lock.js";
+import { holdSaveLease } from "./render_lock.js";
 import { readIfPresent } from "./side_files.js";
 import {
   applyCatchLineFix,
@@ -216,12 +216,12 @@ export const SHORTS_TEXT = fixable(SHORTS);
 
 const pathFor = <Shown>(text: FixableText<Shown>, target: TextFixTarget): string => text.pathIn(buildOutputPaths(target.editedVideoPath, target.outputDir));
 
-const saveTo = async <Shown>(text: FixableText<Shown>, target: TextFixTarget, fix: unknown): Promise<SavedTextFix> => {
-  if (isRenderingInto(target.editedVideoPath)) {
-    throw new TextFixError("rendering", `a final render of ${target.editedVideoPath} is running: save again when it is done`);
-  }
-  return text.save(pathFor(text, target), JSON.stringify(fix));
-};
+const saveTo = async <Shown>(text: FixableText<Shown>, target: TextFixTarget, fix: unknown): Promise<SavedTextFix> =>
+  holdSaveLease(
+    target.editedVideoPath,
+    () => new TextFixError("rendering", `a final render of ${target.editedVideoPath} is running: save again when it is done`),
+    async () => text.save(pathFor(text, target), JSON.stringify(fix)),
+  );
 
 // Each read gives the text as its command left it beside the edited video, or undefined before it ran (or from a
 // version that did not record what the text was made from). Each save writes a fix the way the review page does,
