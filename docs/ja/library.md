@@ -54,8 +54,33 @@ await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] });
 - `malformed`: 直しそのものが誤っています（題が空、文言が上限を超えているなど）。
 - `missing`: コマンドがまだファイルを書いていません。メッセージにファイル名が入ります。
 - `stale`: 読んだ後にファイルが作り直された（`madeFrom` が違う）、項目の数が違う、またはファイルが読めなくなっています。読み直してから直してください。
+- `rendering`: この編集後の動画の `renderFinalVersion` が同じプロセスで実行中です。終わってから保存し直してください。
 
-一つのファイルへの保存を重ねないでください。それぞれが前の保存の結果を読むからです。そのファイルを書き直す書き出し（`video` のあと `captions`）の最中にも保存しないでください。
+一つのファイルへの保存を重ねないでください。それぞれが前の保存の結果を読むからです。そのファイルを書き直す書き出し（`video` のあと `captions`）の最中にも保存しないでください。保存が断るのは、同じプロセスで始めた書き出しだけです。
+
+## 最後の書き出し
+
+`renderFinalVersion(request, tools)` は、`review` の書き出しと同じく最後の版を作ります。まず編集後の動画（`makeEditedVideo`）、次にその動画に字幕を焼き込みます（編集後の動画に対する `makeCaptionsFor`）。二つの段階の結果を `{ video, captions }` で返します。
+
+```ts
+const controller = new AbortController();
+const { video, captions } = await renderFinalVersion(
+  {
+    inputPath: "talk.mp4", // 収録した動画
+    outputDir: "output",
+    signal: controller.signal, // 省略可
+    onProgress: ({ step, state }) => showStatus(`${step} ${state}`), // "video" | "captions"、"started" | "done"
+  },
+  await loadToolkit(),
+);
+```
+
+ほかに、`makeEditedVideo` と同じ `cutOptions`、`makeCaptionsFor` と同じ `stylePath` と `rules` も受け取ります。
+
+- **進み具合**: `onProgress` は各段階の始まりと終わりに呼ばれます。失敗した段階には `done` を知らせません。
+- **取り消し**: 各段階の前に `signal` を確かめます。`onProgress` が段階の始まりを知らせた直後にも確かめます。取り消されると、その時に動いているコマンド（ffmpeg、ffprobe、組み込みの実行で動かす文章モデル）を止め、`signal` の理由で失敗します。道具一式にホスト独自の `run` を渡した場合、そのコマンドは止めません。取り消しが届いても段階の仕事が終わった場合（最後のコマンドがもう終わっていた、またはホスト独自の `run` が止まらなかった）は、作ったものを残します。動画の段階なら字幕の前で止まり、字幕の段階なら最後の版を返します。
+- **取り消した後のファイル**: 動画を書き出している最中の取り消しでは、編集の対応表は残りません（動画を書き出す前に消すため）。そのため `review` や次の実行は、書き出しが終わらなかったことが分かります。動画の段階が終わった後なら、編集後の動画とその対応表は残ります。字幕を作っている最中の取り消しでは、字幕は途中までのものが残ります。最後の版を作るには、もう一度書き出してください。
+- **書き出し中の保存の禁止**: 書き出しは、その編集後の動画への文章の直しで保存中のものを待ってから始めるので、直した言葉を読みます。実行中は、その編集後の動画への文章の直しの保存が `TextFixError`（`reason` は `rendering`）を投げ、同じ出力への二つ目の `renderFinalVersion` もすぐ失敗します。`isFinalRenderRunning({ editedVideoPath, outputDir })` で実行中かどうか分かるので、ホストは自分の編集（`<name>.edits.json` への書き込みを含む）を控えられます。この禁止は同じプロセスの中だけで効きます。
 
 ## コマンドや `review` と共有するファイル
 
