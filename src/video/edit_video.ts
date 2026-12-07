@@ -37,7 +37,7 @@ const analyze = async (inputPath: string, options: CutOptions): Promise<Analysis
   return { plan: planCuts(windows, probe.videoDuration_s, options), windows, originalDuration_s: probe.videoDuration_s, timeline };
 };
 
-const inPass = async (pass: string, command: Promise<string>): Promise<void> => {
+export const inPass = async (pass: string, command: Promise<string>): Promise<void> => {
   try {
     await command;
   } catch (error) {
