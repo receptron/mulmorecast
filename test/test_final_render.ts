@@ -176,6 +176,20 @@ describe("renderFinalVersion", () => {
     controller.abort(new Error("cancelled"));
     await expect(render).rejects.toThrow("cancelled");
   });
+  it("stops a command the captions run through the toolkit, input and all, and releases the lock", async () => {
+    const controller = new AbortController();
+    captions.mockImplementation(async (_request, toolkit) => {
+      await toolkit.run(process.execPath, ["-e", "process.stdin.resume(); setTimeout(() => {}, 60000)"], "prompt");
+      return captionsResult;
+    });
+    const render = renderFinalVersion({ inputPath, outputDir: workDir, signal: controller.signal }, builtinToolkit(runCommand));
+    await vi.waitFor(() => {
+      expect(captions).toHaveBeenCalled();
+    });
+    controller.abort(new Error("cancelled"));
+    await expect(render).rejects.toThrow("cancelled");
+    expect(isFinalRenderRunning(target)).toBe(false);
+  });
 });
 
 describe("runCommand under an abort signal", () => {
