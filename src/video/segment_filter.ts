@@ -1,0 +1,96 @@
+import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn_args.js";
+import { type FrameRate, framesDuration_s } from "./frame_grid.js";
+import { buildAlignedAudioFilters, buildLoudnormFilter, fadeFilters, JOIN_FADE_S, OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
+import { atempoFactors, countOutputFrames, type PlannedSegment } from "./segment_plan.js";
+
+const QUIET_ARGS = ["-hide_banner", "-nostats", "-loglevel", "error", "-y"];
+const FLOAT_WAV_ARGS = ["-c:a", "pcm_f32le", "-rf64", "auto"];
+
+// Every segment's audio is cut from this file, so it is the input's audio on the video's clock, as long as the video.
+export const buildAlignAudioArgs = (inputPath: string, timeline: RenderTimeline, sampleRate_hz: number, alignedPath: string): string[] => [
+  ...QUIET_ARGS,
+  ...["-i", inputPath, "-map", "0:a:0", "-af", buildAlignedAudioFilters(sampleRate_hz, timeline).join(","), ...FLOAT_WAV_ARGS, alignedPath],
+];
+
+const tempoFilters = (speed: number): string =>
+  atempoFactors(speed)
+    .map((factor) => `atempo=${String(factor)},`)
+    .join("");
+
+export interface SegmentAudioSource {
+  alignedPath: string;
+  frameSamples: number;
+  sampleRate_hz: number;
+}
+
+// Each segment opens the aligned WAV itself, inside the script: one input per segment on the command line would pass a
+// Windows command line's length after a few hundred segments. A WAV seeks to the sample; atrim drops anything before.
+// The source samples are played at the segment's speed, then padded or trimmed to exactly its output frames' samples.
+const segmentAudioChain = (segment: PlannedSegment, index: number, source: SegmentAudioSource, pathStyle: PathStyle): string => {
+  const start_s = String((segment.source.first * source.frameSamples) / source.sampleRate_hz);
+  const sourceSamples = (segment.source.last - segment.source.first + 1) * source.frameSamples;
+  const outputSamples = segment.outputFrames * source.frameSamples;
+  const fades = fadeFilters({ start: 0, end: outputSamples }, Math.round(JOIN_FADE_S * source.sampleRate_hz));
+  const opened = `amovie=filename=${quoteFilterPath(source.alignedPath, pathStyle)}:seek_point=${start_s},atrim=start=${start_s},asetpts=N/SR/TB`;
+  return `${opened},atrim=end_sample=${String(sourceSamples)},${tempoFilters(segment.speed)}apad,atrim=end_sample=${String(outputSamples)},${fades}[a${String(index)}];`;
+};
+
+export const buildSegmentAudioScript = (planned: readonly PlannedSegment[], source: SegmentAudioSource, pathStyle: PathStyle = hostPathStyle()): string => {
+  const labels = planned.map((_segment, index) => `[a${String(index)}]`).join("");
+  const chains = planned.map((segment, index) => segmentAudioChain(segment, index, source, pathStyle));
+  return [...chains, `${labels}concat=n=${String(planned.length)}:v=0:a=1[a]`].join("\n");
+};
+
+export const buildJoinAudioArgs = (scriptPath: string, joinedPath: string): string[] => [
+  ...QUIET_ARGS,
+  ...["-/filter_complex", scriptPath, "-map", "[a]", ...FLOAT_WAV_ARGS, joinedPath],
+];
+
+// In the graph that joins the segments, loudnorm ends the audio early; on the joined file in a pass of its own it does not.
+export const buildLoudnessPassArgs = (joinedPath: string, audioPath: string): string[] => [
+  ...QUIET_ARGS,
+  ...["-i", joinedPath, "-af", `${buildLoudnormFilter()},aresample=${String(OUTPUT_SAMPLE_RATE_HZ)}`, ...FLOAT_WAV_ARGS, audioPath],
+];
+
+// Each segment opens the input itself, as the audio does. The seek point counts from the container's start, which is
+// never after the video's, so it lands at or before the segment; trim then keeps exactly its frames by their own
+// timestamps (half a frame early, so rounding cannot drop the first), whether the video starts late or before zero.
+// The frames are retimed by the speed, put on the frame grid (which also gives tpad the rate it needs), and made exactly
+// the output frames long, holding the last frame if the source has fewer frames than the grid promises.
+const segmentVideoChain = (segment: PlannedSegment, index: number, inputPath: string, timeline: RenderTimeline, pathStyle: PathStyle): string => {
+  const frame_s = framesDuration_s(1, timeline.frameRate);
+  const seek_s = Math.max(0, segment.source.first * frame_s - frame_s / 2);
+  const start_s = timeline.videoStart_s + segment.source.first * frame_s - frame_s / 2;
+  const end_s = timeline.videoStart_s + (segment.source.last + 1) * frame_s - frame_s / 2;
+  const opened = `movie=filename=${quoteFilterPath(inputPath, pathStyle)}:seek_point=${String(seek_s)}:streams=v,trim=start=${String(start_s)}:end=${String(end_s)}`;
+  const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${String(segment.speed)}`;
+  const grid = `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}`;
+  return `${opened},${retime},${grid},tpad=stop_mode=clone:stop=-1,trim=end_frame=${String(segment.outputFrames)}[v${String(index)}];`;
+};
+
+// The audio, when there is one, is the only input and is made exactly as long as the frames: a fixed end lets the
+// render stop without -shortest's race, as the edit render does.
+export const buildSegmentVideoScript = (
+  planned: readonly PlannedSegment[],
+  inputPath: string,
+  timeline: RenderTimeline,
+  hasAudio: boolean,
+  pathStyle: PathStyle = hostPathStyle(),
+): string => {
+  const labels = planned.map((_segment, index) => `[v${String(index)}]`).join("");
+  const duration_s = String(framesDuration_s(countOutputFrames(planned), timeline.frameRate));
+  const join = `${labels}concat=n=${String(planned.length)}:v=1:a=0[v]`;
+  const audio = `[0:a:0]apad=whole_dur=${duration_s},atrim=duration=${duration_s}[a]`;
+  const chains = planned.map((segment, index) => segmentVideoChain(segment, index, inputPath, timeline, pathStyle));
+  return [...chains, ...(hasAudio ? [`${join};`, audio] : [join])].join("\n");
+};
+
+export const buildSegmentVideoArgs = (scriptPath: string, audioPath: string | undefined, outputPath: string, frameRate: FrameRate): string[] => {
+  const audio = audioPath === undefined ? { inputs: [], maps: ["-an"] } : { inputs: ["-i", audioPath], maps: ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"] };
+  return [
+    ...QUIET_ARGS,
+    ...audio.inputs,
+    ...["-/filter_complex", scriptPath, "-map", "[v]", ...audio.maps, "-r", `${String(frameRate.numerator)}/${String(frameRate.denominator)}`],
+    ...["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-movflags", "+faststart", outputPath],
+  ];
+};

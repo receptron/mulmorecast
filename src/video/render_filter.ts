@@ -9,7 +9,7 @@ export interface LoudnessTarget {
 // -14 LUFS is what YouTube and most streaming services normalize to.
 const DEFAULT_LOUDNESS_TARGET: LoudnessTarget = { integratedLufs: -14, truePeakDb: -1.5, loudnessRangeLu: 11 };
 
-const OUTPUT_SAMPLE_RATE_HZ = 48_000;
+export const OUTPUT_SAMPLE_RATE_HZ = 48_000;
 
 export const buildSelectExpression = (ranges: readonly FrameRange[]): string => ranges.map((range) => `between(n,${range.first},${range.last})`).join("+");
 
@@ -31,9 +31,9 @@ export const buildAlignedAudioFilters = (sampleRate_hz: number, timeline: Render
 
 // A cut joins two places in the waveform; without a fade the jump between them is heard as a click. A few
 // milliseconds is too short to hear as a fade and long enough to smooth the step.
-const JOIN_FADE_S = 0.005;
+export const JOIN_FADE_S = 0.005;
 
-interface SampleRange {
+export interface SampleRange {
   start: number;
   end: number;
 }
@@ -61,7 +61,7 @@ const toSegments = (kept: readonly SampleRange[]): Segment[] => {
   return segments;
 };
 
-const fadeFilters = (range: SampleRange, fadeSamples: number): string => {
+export const fadeFilters = (range: SampleRange, fadeSamples: number): string => {
   const length = Math.min(fadeSamples, Math.floor((range.end - range.start) / 2));
   return length < 1 ? "anull" : `afade=t=in:ss=${String(range.start)}:ns=${String(length)},afade=t=out:ss=${String(range.end - length)}:ns=${String(length)}`;
 };
@@ -105,12 +105,15 @@ export const buildVideoFilterScript = (ranges: readonly FrameRange[], frameRate:
   return `[0:v:0]select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=whole_dur=${String(duration_s)},atrim=duration=${String(duration_s)}[a]`;
 };
 
+export const buildLoudnormFilter = (target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string =>
+  `loudnorm=I=${target.integratedLufs}:TP=${target.truePeakDb}:LRA=${target.loudnessRangeLu}`;
+
 // The audio is rendered in a pass of its own: in the video's graph, thousands of join filters stall a long render.
 export const buildAudioFilterScript = (ranges: readonly FrameRange[], timeline: RenderTimeline, target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string => {
   requireRanges(ranges);
   const selectionRate_hz = selectionSampleRate(timeline.frameRate, OUTPUT_SAMPLE_RATE_HZ);
   const frameSamples = samplesPerFrame(selectionRate_hz, timeline.frameRate);
-  const loudnorm = `loudnorm=I=${target.integratedLufs}:TP=${target.truePeakDb}:LRA=${target.loudnessRangeLu}`;
+  const loudnorm = buildLoudnormFilter(target);
   const prepared = [...buildAlignedAudioFilters(selectionRate_hz, timeline), `asetnsamples=n=${frameSamples}:p=1`].join(",");
   return `[0:a:0]${prepared},${buildAudioJoinGraph(ranges, frameSamples, selectionRate_hz).join("\n")},asetpts=N/SR/TB,${loudnorm},aresample=${String(OUTPUT_SAMPLE_RATE_HZ)}[a]`;
 };
