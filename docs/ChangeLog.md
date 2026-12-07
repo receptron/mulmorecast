@@ -1,0 +1,47 @@
+# Changelog
+
+## 0.3.0 (2026-12-07)
+
+A host can now do as a library what the review page does: fix the generated text and render the final version
+(#96). The review page can fix every kind of generated text (#35), the captioned video can open with a title screen
+and use its own fonts and telop designs (#34), and `publish` writes the text to paste when uploading (#24).
+
+### Library (#96)
+
+- **Hand fixes as library calls** (#97): `readCaptionsToFix` / `saveCaptionsFix`, `readCatchLineToFix` /
+  `saveCatchLineFix`, `readPodcastToFix` / `savePodcastFix`, `readShortsToFix` / `saveShortsFix`. They write the same
+  side files as the review page, atomically with `handFixed: true`, and throw `TextFixError` (`malformed`, `missing`,
+  `stale`, `rendering`). The review server now saves through the same calls.
+- **The final render as one call** (#98): `renderFinalVersion(request, tools)` renders the edited video, then its
+  captions, in-process with the host's toolkit. It reports progress per step, can be cancelled with an `AbortSignal`
+  (stopping the running ffmpeg, ffprobe or text-model command), refuses text fixes while it runs, and waits for saves
+  already under way. `isFinalRenderRunning(target)` tells a host whether one is running.
+- New [Using it as a library](library.md) page: the calls, the fix shapes, and the side files a host shares with the
+  CLI and `review`, whose shapes are now part of the package's interface.
+
+### Fixing generated text on the review page (#35)
+
+- **Captions and telops** (#90): every caption line and telop is editable; `captions` records `madeFrom` and reuses a
+  hand-fixed file while it matches. `captions --regenerate` words them again. The page can render the captions alone.
+- **Topic labels** (#91): editable next to the captions.
+- **Thumbnail catch line** (#92): `thumbnail` keeps its choice in `<name>.thumbnail.json`; the fixed line is reused
+  while `madeFrom` matches. `thumbnail --regenerate`.
+- **Podcast title and chapter titles** (#94): `podcast` keeps its outline in `<name>.podcast.json`.
+  `podcast --regenerate`.
+- **Shorts titles and hooks** (#95): `<name>.shorts.json` records `madeFrom`; a hand-fixed list is rendered again with
+  the fixed words. `shorts --regenerate`. A failed shorts run removes the clips it made, and an unreadable list is
+  replaced instead of failing.
+- A hand-fixed file that no longer matches is copied to `.old.json` (`.old-2.json`, …) before the model is asked again;
+  a file nobody fixed is written over (#93 clarified the docs).
+
+### Captioned video style (#34)
+
+- **Fonts** (#87): a style file can list `.ttf` / `.otf` files by family name for any `font` field, with no install.
+- **Telop designs** (#88): `htmlTelop.template` picks `banner`, `bar` or `card`, each with an entrance
+  (`htmlTelop.entrance_s`).
+- **Opening** (#89): `opening` in the caption style puts a title screen before the captioned video, crossfaded in.
+
+### Publish text (#24)
+
+- **`publish`** (#86): writes `<name>.youtube.md` (title candidates, description with chapters, tags) and
+  `<name>.shorts.md` (a title, description and hashtags per short), with YouTube's limits checked in code.
