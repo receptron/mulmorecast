@@ -1,0 +1,146 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runCommand } from "../src/run_command.js";
+import { renderSegments, type SegmentRenderResult } from "../src/video/render_segments.js";
+import type { PlayedSegment } from "../src/video/segment_plan.js";
+import { ffmpegReady } from "./ffmpeg_ready.js";
+
+const FRAME_S = 0.04;
+const AAC_FRAME_S = 1024 / 48_000;
+const DURATION_EPSILON_S = 0.002;
+const E2E_TIMEOUT_MS = 120_000;
+// Each source frame's brightness is four times its number, so a rendered frame says which source frame it shows.
+const LUMA_PER_FRAME = 4;
+const SOURCE_S = 2.4;
+const BEEP_AT_S = 0.6;
+
+const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-segments-e2e-"));
+const sourcePath = path.join(workDir, "numbered.mp4");
+const silentPath = path.join(workDir, "silent.mp4");
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+const ffmpeg = (args: readonly string[]): Promise<string> => runCommand("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args]);
+
+const NUMBERED_VIDEO = `color=c=black:s=64x64:r=25:d=${String(SOURCE_S)},geq=lum='N*${String(LUMA_PER_FRAME)}':cb=128:cr=128`;
+// A steady 440 Hz tone with a 2 kHz beep, which the highpass below hears alone.
+const BEEPING_SOUND = `aevalsrc=0.3*sin(2*PI*440*t)+between(t\\,${String(BEEP_AT_S)}\\,${String(BEEP_AT_S + 0.1)})*0.5*sin(2*PI*2000*t):s=48000:d=${String(SOURCE_S)}`;
+
+beforeAll(async () => {
+  if (!ffmpegReady) {
+    return;
+  }
+  const encode = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12"];
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", sourcePath]);
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, silentPath]);
+});
+
+const sourceFrameNumbers = async (filePath: string): Promise<number[]> => {
+  const stdout = await ffmpeg([
+    "-nostats",
+    "-i",
+    filePath,
+    "-an",
+    "-vf",
+    "signalstats,metadata=mode=print:key=lavfi.signalstats.YAVG:file=-",
+    "-f",
+    "null",
+    "-",
+  ]);
+  return stdout
+    .split(/\r?\n/u)
+    .filter((line) => line.startsWith("lavfi.signalstats.YAVG="))
+    .map((line) => Math.round(Number(line.split("=")[1]) / LUMA_PER_FRAME));
+};
+
+const streamDurations_s = async (filePath: string): Promise<number[]> =>
+  (await runCommand("ffprobe", ["-v", "error", "-show_entries", "stream=duration", "-of", "csv=p=0", filePath])).trim().split(/\r?\n/u).map(Number);
+
+const BEEP_MIN_S = 0.05;
+
+// Where the first sound at least BEEP_MIN_S long starts: a join's fade leaves a click of a few milliseconds above 1.5 kHz,
+// which the beep must not be mistaken for.
+const beepStart_s = async (filePath: string): Promise<number> => {
+  const filters = "highpass=f=1500,highpass=f=1500,silencedetect=n=-30dB:d=0.02,ametadata=mode=print:file=-";
+  const stdout = await ffmpeg(["-nostats", "-i", filePath, "-vn", "-af", filters, "-f", "null", "-"]);
+  const marks = stdout.split(/\r?\n/u).flatMap((line) => {
+    const match = /^lavfi\.silence_(start|end)=([\d.]+)/u.exec(line);
+    return match === null ? [] : [{ kind: match[1], at_s: Number(match[2]) }];
+  });
+  const beep = marks.find((mark, index) => mark.kind === "end" && (marks[index + 1]?.at_s ?? Number.POSITIVE_INFINITY) - mark.at_s >= BEEP_MIN_S);
+  return beep?.at_s ?? Number.NaN;
+};
+
+const render = (name: string, segments: readonly PlayedSegment[], inputPath = sourcePath): Promise<SegmentRenderResult> =>
+  renderSegments({ inputPath, outputPath: path.join(workDir, `${name}.mp4`), segments });
+
+const range = (first: number, last: number): number[] => Array.from({ length: last - first + 1 }, (_unused, index) => first + index);
+
+describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () => {
+  it(
+    "plays segments in the order given, repeating and going back, with the audio exactly as long",
+    async () => {
+      const result = await render("order", [
+        { start_s: 1.2, end_s: 2, speed: 1 },
+        { start_s: 0.4, end_s: 1, speed: 1 },
+        { start_s: 1.2, end_s: 1.6, speed: 1 },
+      ]);
+      const outputPath = path.join(workDir, "order.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual([...range(30, 49), ...range(10, 24), ...range(30, 39)]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+      // The beep at 0.6s of the source is 0.2s into the second segment, which starts 0.8s into the output.
+      expect(Math.abs((await beepStart_s(outputPath)) - 1)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "changes speed per segment, keeping the beep on its frame",
+    async () => {
+      const result = await render("speed", [
+        { start_s: 0, end_s: 0.4, speed: 0.5 },
+        { start_s: 0.4, end_s: 1.2, speed: 2 },
+      ]);
+      const outputPath = path.join(workDir, "speed.mp4");
+      const frames = await sourceFrameNumbers(outputPath);
+      expect(result.segments.map((segment) => segment.outputFrames)).toEqual([20, 10]);
+      expect(frames).toHaveLength(30);
+      expect(frames.slice(0, 20)).toEqual(range(0, 9).flatMap((frame) => [frame, frame]));
+      expect(frames.slice(20)).toEqual(range(0, 9).map((step) => 10 + step * 2));
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+      // 0.2s into the doubled segment is 0.1s of output after the slowed 0.8s.
+      expect(Math.abs((await beepStart_s(outputPath)) - 0.9)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps the audio on its frames across joins whose speed does not divide their frames",
+    async () => {
+      // Three frames at double speed last two frames, not one and a half: each segment's audio must be held to that.
+      const shortened = { start_s: 0, end_s: 0.12, speed: 2 };
+      const result = await render("drift", [shortened, shortened, shortened, shortened, { start_s: 0.4, end_s: 1.2, speed: 1 }]);
+      expect(result.segments.map((segment) => segment.outputFrames)).toEqual([2, 2, 2, 2, 20]);
+      // The beep is 0.2s into the last segment, which starts after eight frames.
+      expect(Math.abs((await beepStart_s(path.join(workDir, "drift.mp4"))) - 0.52)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "renders a video with no audio track",
+    async () => {
+      const result = await render("silent", [{ start_s: 1, end_s: 2, speed: 1 }], silentPath);
+      expect(result.hasAudio).toBe(false);
+      expect(await sourceFrameNumbers(path.join(workDir, "silent.mp4"))).toEqual(range(25, 49));
+      expect(await streamDurations_s(path.join(workDir, "silent.mp4"))).toHaveLength(1);
+    },
+    E2E_TIMEOUT_MS,
+  );
+});

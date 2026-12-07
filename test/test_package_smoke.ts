@@ -22,6 +22,7 @@ const PUBLIC_FUNCTIONS = [
   "writeBlogFor",
   "planEdit",
   "renderPlan",
+  "renderSegments",
   "editVideo",
   "loadToolkit",
   "builtinToolkit",
