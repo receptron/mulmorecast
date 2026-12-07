@@ -1,15 +1,10 @@
 import { stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import path from "node:path";
-import { parseCaptionsData } from "../captions/captions_file.js";
 import { parseTelopsFile } from "../captions/hand_telops.js";
-import { parsePodcastOutlineFile } from "../podcast/podcast_outline_file.js";
-import { readKeptShortsList } from "../shorts/shorts_list_file.js";
-import { DEFAULT_SHORT_LIMITS } from "../shorts/shorts_prompt.js";
-import { parseThumbnailPlanFile } from "../thumbnail/thumbnail_plan_file.js";
-import { MAX_CATCH_CHARS } from "../thumbnail/thumbnail_prompt.js";
 import { buildOutputPaths, type OutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
+import { CAPTIONS_TEXT, PODCAST_TEXT, SHORTS_TEXT, THUMBNAIL_TEXT } from "../text_fixes.js";
 import { applyCorrections } from "../transcript/corrections.js";
 import { parseTranscriptJson } from "../transcript/transcript.js";
 import { parseHandEdits } from "../video/hand_edits.js";
@@ -38,49 +33,13 @@ const readMap = async (mapPath: string, runVideoFirst: string): Promise<EditMap>
   return map;
 };
 
-// A file from before captions recorded what it was made from cannot be checked against a save, so it is not offered.
-const captionsForPage = async (captionsPath: string): Promise<ReviewData["captions"]> => {
-  const captions = await readIfPresent(captionsPath, parseCaptionsData, "read");
-  return captions?.madeFrom === undefined
-    ? undefined
-    : { cues: captions.cues, telops: captions.telops, topics: captions.topics, madeFrom: captions.madeFrom, path: captionsPath };
-};
-
-// Like the captions, a file from before thumbnail recorded what it was chosen from is not offered.
-const thumbnailForPage = async (planPath: string): Promise<ReviewData["thumbnail"]> => {
-  const plan = await readIfPresent(planPath, parseThumbnailPlanFile, "read");
-  return plan?.madeFrom === undefined ? undefined : { catchLine: plan.catchLine, madeFrom: plan.madeFrom, path: planPath, maxChars: MAX_CATCH_CHARS };
-};
-
-// Like the captions, a file from before podcast recorded what it was made from is not offered.
-const podcastForPage = async (outlinePath: string): Promise<ReviewData["podcast"]> => {
-  const outline = await readIfPresent(outlinePath, parsePodcastOutlineFile, "read");
-  return outline?.madeFrom === undefined ? undefined : { title: outline.title, chapters: outline.chapters, madeFrom: outline.madeFrom, path: outlinePath };
-};
-
-// A list from before shorts recorded what it was made from is not offered, nor one that does not read as a list.
-const shortsForPage = async (listPath: string): Promise<ReviewData["shorts"]> => {
-  const list = await readIfPresent(listPath, readKeptShortsList, "read");
-  if (list?.madeFrom === undefined || list.shorts.length === 0) {
-    return undefined;
-  }
-  const shorts = list.shorts.map(({ start_s, end_s, title, hook }) => ({ start_s, end_s, title, hook }));
-  return {
-    shorts,
-    madeFrom: list.madeFrom,
-    path: listPath,
-    maxTitleChars: DEFAULT_SHORT_LIMITS.maxTitleChars,
-    maxHookChars: DEFAULT_SHORT_LIMITS.maxHookChars,
-  };
-};
-
 // What the page shows from the edited video's outputs: hand telops as placed, and the wording it can fix.
 const generatedForPage = async (editedPaths: OutputPaths): Promise<Pick<ReviewData, "telops" | "captions" | "thumbnail" | "podcast" | "shorts">> => ({
   telops: (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [],
-  captions: await captionsForPage(editedPaths.captionsData),
-  thumbnail: await thumbnailForPage(editedPaths.thumbnailPlan),
-  podcast: await podcastForPage(editedPaths.podcastOutline),
-  shorts: await shortsForPage(editedPaths.shorts),
+  captions: await CAPTIONS_TEXT.read(editedPaths.captionsData),
+  thumbnail: await THUMBNAIL_TEXT.read(editedPaths.thumbnailPlan),
+  podcast: await PODCAST_TEXT.read(editedPaths.podcastOutline),
+  shorts: await SHORTS_TEXT.read(editedPaths.shorts),
 });
 
 // The generated files whose words the page corrects.

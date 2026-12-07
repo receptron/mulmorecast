@@ -26,4 +26,21 @@ export { toEditedTime, toSourceSpan, toSourceTime } from "./transcript/remap.js"
 export { parseHandEdits, type HandEdits, type HandTelop } from "./video/hand_edits.js";
 export { appendToEditsJson, removeFromEditsJson, type ReviewAdditions, type ReviewRemovals } from "./review/append_edits.js";
 export { parseEditMap, type EditMap } from "./review/edit_map.js";
+export {
+  readCaptionsToFix,
+  readCatchLineToFix,
+  readPodcastToFix,
+  readShortsToFix,
+  saveCaptionsFix,
+  saveCatchLineFix,
+  savePodcastFix,
+  saveShortsFix,
+  TextFixError,
+  type SavedTextFix,
+  type ShortWording,
+  type TextFix,
+  type TextFixFailure,
+  type TextFixTarget,
+  type TextToFix,
+} from "./text_fixes.js";
 export { buildRecordingLines, type CutKind, type LineRun, type RecordingLine } from "./review/recording_lines.js";
