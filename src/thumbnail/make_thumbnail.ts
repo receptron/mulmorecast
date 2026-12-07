@@ -34,7 +34,11 @@ export interface ThumbnailOptions {
   topic: string | undefined;
   // Where the model's choice is kept, so a catch line fixed on the review page is used again; absent keeps nothing.
   saving?: HandFixSaving;
+  // "none" picks the frame without looking for a face, so the optional face-detection packages are not needed.
+  faces?: FaceSearch | undefined;
 }
+
+export type FaceSearch = "detect" | "none";
 
 export const DEFAULT_THUMBNAIL_OPTIONS: ThumbnailOptions = { style: DEFAULT_THUMBNAIL_STYLE, topic: undefined };
 
@@ -43,6 +47,8 @@ export interface ThumbnailResult {
   time_s: number;
   candidateCount: number;
   faceFound: boolean;
+  // False when no face was looked for (faces: "none"), so a false faceFound does not mean none was there.
+  faceSearched: boolean;
   // True when the hand-fixed catch line was used as saved, without the text model.
   reused: boolean;
 }
@@ -121,6 +127,11 @@ const chooseFrame = async (reader: FrameReader, times: readonly number[]): Promi
   return best;
 };
 
+const NO_FACE: FaceDetector = () => Promise.resolve(undefined);
+
+const faceDetectorFor = async (faces: FaceSearch | undefined, detectFace: FaceDetector | undefined): Promise<FaceDetector> =>
+  detectFace ?? (faces === "none" ? NO_FACE : await createFaceDetector());
+
 export const makeThumbnail = async (
   inputPath: string,
   transcriptPath: string,
@@ -144,7 +155,7 @@ export const makeThumbnail = async (
   }
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-thumbnail-"));
   try {
-    const reader = { inputPath, workDir, run, detectFace: detectFace ?? (await createFaceDetector()) };
+    const reader = { inputPath, workDir, run, detectFace: await faceDetectorFor(options.faces, detectFace) };
     const { time_s, measures } = await chooseFrame(reader, times);
     const assPath = path.join(workDir, "catch.ass");
     const composition = composeThumbnail(measures.face?.box, style.maxZoom);
@@ -152,7 +163,14 @@ export const makeThumbnail = async (
     await mkdir(path.dirname(outputPath), { recursive: true });
     const ass = { assPath, fontsDir: await stageFonts(style.fonts, workDir) };
     await run("ffmpeg", buildThumbnailArgs(inputPath, time_s, buildThumbnailFilter(style, composition, ass), outputPath));
-    return { catchLine: plan.catchLine, time_s, candidateCount: times.length, faceFound: measures.face !== undefined, reused };
+    return {
+      catchLine: plan.catchLine,
+      time_s,
+      candidateCount: times.length,
+      faceFound: measures.face !== undefined,
+      faceSearched: detectFace !== undefined || options.faces !== "none",
+      reused,
+    };
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }

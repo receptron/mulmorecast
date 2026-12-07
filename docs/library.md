@@ -19,6 +19,11 @@ as the CLI:
 Each takes `{ inputPath, outputDir, … }`. All but `makeEditedVideo` also take a toolkit: `loadToolkit()` reads
 `mulmorecast.config.json` as the CLI does, and `builtinToolkit()` uses Claude Code and whisper.cpp.
 
+`makeThumbnailFor` looks for the speaker's face with the optional face-detection packages (`@vladmandic/human` and
+three `@tensorflow/tfjs-*`). A host that does not install them passes `faces: "none"`: the frame is picked without a
+face and the catch line goes at the bottom of the full frame. The result's `faceSearched` is then `false`, so a `false`
+`faceFound` does not mean no face was there.
+
 `planEdit(inputPath, cutOptions?, transcript?, handCuts?)` decides the edit without rendering it, and
 `renderPlan(inputPath, outputPath, plan)` renders a plan later. The edits file and the review page's transcript lines
 are exported too: `parseHandEdits`, `appendToEditsJson`, `removeFromEditsJson`, `buildRecordingLines`.
