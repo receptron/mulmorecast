@@ -70,9 +70,42 @@ A save that cannot be made throws a `TextFixError` with a `reason`, and leaves t
 - `missing`: the command has not written the file yet; the message names it.
 - `stale`: the file was made again since it was read (another `madeFrom`), the number of entries differs, or the file no
   longer reads. Read it again before fixing.
+- `rendering`: a `renderFinalVersion` of this edited video is running in this process. Save again when it is done.
 
 Saves to one file must not overlap, since each reads what the previous one wrote. Do not save while a render that
-rewrites the file (`video` then `captions`) runs.
+rewrites the file (`video` then `captions`) runs; a save refuses only a render started in the same process.
+
+## Rendering the final version
+
+`renderFinalVersion(request, tools)` makes the final version the way `review`'s render does: the edited video
+(`makeEditedVideo`), then its captions burned in (`makeCaptionsFor` on the edited video). It returns both steps'
+results as `{ video, captions }`.
+
+```ts
+const controller = new AbortController();
+const { video, captions } = await renderFinalVersion(
+  {
+    inputPath: "talk.mp4", // the recording
+    outputDir: "output",
+    signal: controller.signal, // optional
+    onProgress: ({ step, state }) => showStatus(`${step} ${state}`), // "video" | "captions", "started" | "done"
+  },
+  await loadToolkit(),
+);
+```
+
+The request also takes `cutOptions`, as `makeEditedVideo` does, and `stylePath` and `rules`, as `makeCaptionsFor` does.
+
+- **Progress.** `onProgress` is called when each step starts and when it is done. A step that fails reports no `done`.
+- **Cancel.** The signal is checked before each step. When it aborts, the command running at that moment (ffmpeg,
+  ffprobe, or the text model through the built-in runner) is stopped, and the call rejects with the signal's reason.
+  A command run by a `run` of the host's own in the toolkit is not stopped; the render stops after it. A cancelled
+  render leaves the files as a failed one does: the edit map is removed before the video is rendered, so `review` and
+  the next run see that it did not finish. Render again to make the final version.
+- **Lock.** While it runs, the text-fix saves for its edited video throw `TextFixError` with reason `rendering`, and a
+  second `renderFinalVersion` for the same output rejects at once. `isFinalRenderRunning({ editedVideoPath, outputDir })`
+  says whether one is running, for a host to hold back its own edits, including writes to `<name>.edits.json`. The lock
+  covers this process only.
 
 ## Files shared with the CLI and `review`
 
