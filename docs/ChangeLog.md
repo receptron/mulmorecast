@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.0 (2026-12-07)
+
+A host card can now render any edit it can show, and make captions for an edit it rendered itself.
+
+### Library
+
+- **`renderSegments`** (#103, #100): renders a list of `{ start_s, end_s, speed }` segments in the order given; a
+  segment may come before an earlier part, repeat one, or play faster or slower. There is no silence analysis, and a
+  recording with no audio track renders as video alone.
+  - The audio follows the speed (`atempo`), is held to each segment's frames so it stays in sync at every join, fades
+    at each join, and is normalised like `renderPlan`'s.
+  - Progress is reported per step (`probe`, `audio`, `video`), and an `AbortSignal` stops every ffprobe/ffmpeg it starts.
+  - The output is replaced only when the render finishes; a failed render removes the output folders it made.
+  - Each segment opens the recording inside the filter script, so any number of segments fits a Windows command line.
+    Negative times and speeds too slow to count are refused.
+  - MPEG-TS recordings should be remuxed first, since they seek inexactly.
+- **`remapTranscript` is exported** (#102, #101): a host that renders with `planEdit` + `renderPlan` can write
+  `<name>.edited.transcript.json` itself, by the same rule as `makeEditedVideo`, and then make captions for it.
+- [Using it as a library](library.md) documents both.
+
 ## 0.3.0 (2026-12-07)
 
 A host can now do as a library what the review page does: fix the generated text and render the final version
