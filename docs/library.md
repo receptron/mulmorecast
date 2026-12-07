@@ -36,8 +36,8 @@ video the outputs were made from and their folder.
 | the podcast's title and chapter titles | `readPodcastToFix`   | `savePodcastFix`   | `<name>.podcast.json`   | `podcast`        |
 | each short's title and hook            | `readShortsToFix`    | `saveShortsFix`    | `<name>.shorts.json`    | `shorts`         |
 
-A read returns the words with their times on the edited video's clock, `madeFrom`, the file's `path`, and the
-limits where there are any (`maxChars` for the catch line; `maxTitleChars` and `maxHookChars` for shorts). It returns
+A read returns the words (with their times on the edited video's clock, for every kind but the catch line),
+`madeFrom`, the file's `path`, and the limits where there are any (`maxChars` for the catch line; `maxTitleChars` and `maxHookChars` for shorts). It returns
 `undefined` before the command has run, and for a file written before the command recorded `madeFrom`; such a file
 cannot be checked against a fix.
 
@@ -57,7 +57,8 @@ The rules for each kind are the review page's:
 - **Titles.** Titles cannot be blank.
 - **Lengths.** The catch line, short titles and hooks are held to their limits.
 - **Every text.** Line breaks and runs of spaces become one space.
-- **What never changes.** Times, the number of entries and everything else in the file stay as they are.
+- **What never changes.** Times and everything else in the file stay as they are. Only a blank caption, telop or topic
+  label removes an entry; the podcast's chapters and the shorts keep their number.
 
 The fix is written atomically with `"handFixed": true`, and the call returns `{ path, saved }`. The command's next run
 uses the fixed words without asking the text model, until what the text was made from changes (see each file in
