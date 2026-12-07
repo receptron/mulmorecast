@@ -135,6 +135,34 @@ describe("renderFinalVersion", () => {
     expect(isFinalRenderRunning(target)).toBe(false);
   });
 
+  it.each([
+    ["started", "video", 0],
+    ["started", "captions", 1],
+    ["done", "video", 1],
+  ] as const)("sees a cancel made when %s is reported for the %s, before the next step runs", async (state, step, stepsRun) => {
+    const controller = new AbortController();
+    const onProgress = (event: FinalRenderProgress): void => {
+      if (event.step === step && event.state === state) {
+        controller.abort(new Error("cancelled"));
+      }
+    };
+    await expect(renderFinalVersion({ inputPath, outputDir: workDir, signal: controller.signal, onProgress }, tools)).rejects.toThrow("cancelled");
+    expect(video.mock.calls.length + captions.mock.calls.length).toBe(stepsRun);
+  });
+
+  it("finishes when cancelled only after the captions are done, since the final version is then complete", async () => {
+    const controller = new AbortController();
+    const onProgress = (event: FinalRenderProgress): void => {
+      if (event.step === "captions" && event.state === "done") {
+        controller.abort(new Error("cancelled"));
+      }
+    };
+    await expect(renderFinalVersion({ inputPath, outputDir: workDir, signal: controller.signal, onProgress }, tools)).resolves.toEqual({
+      video: videoResult,
+      captions: captionsResult,
+    });
+  });
+
   it("stops a command the step is running when cancelled", async () => {
     const controller = new AbortController();
     video.mockImplementation(async () => {

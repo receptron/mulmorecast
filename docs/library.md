@@ -97,11 +97,13 @@ const { video, captions } = await renderFinalVersion(
 The request also takes `cutOptions`, as `makeEditedVideo` does, and `stylePath` and `rules`, as `makeCaptionsFor` does.
 
 - **Progress.** `onProgress` is called when each step starts and when it is done. A step that fails reports no `done`.
-- **Cancel.** The signal is checked before each step. When it aborts, the command running at that moment (ffmpeg,
-  ffprobe, or the text model through the built-in runner) is stopped, and the call rejects with the signal's reason.
-  A command run by a `run` of the host's own in the toolkit is not stopped; the render stops after it. A cancelled
-  render leaves the files as a failed one does: the edit map is removed before the video is rendered, so `review` and
-  the next run see that it did not finish. Render again to make the final version.
+- **Cancel.** The signal is checked before each step, including after `onProgress` reports it started. When it
+  aborts, the command running at that moment (ffmpeg, ffprobe, or the text model through the built-in runner) is
+  stopped, and the call rejects with the signal's reason. A cancel after the captions are done has no effect: the final
+  version is complete. A command run by a `run` of the host's own in the toolkit is not stopped; the render stops after
+  it. A cancel during the video leaves no edit map (it is removed before the video is rendered), so `review` and the
+  next run see that the render did not finish. A cancel during the captions leaves the edited video and its edit map,
+  and the captions as far as they got. Render again to make the final version.
 - **Lock.** While it runs, the text-fix saves for its edited video throw `TextFixError` with reason `rendering`, and a
   second `renderFinalVersion` for the same output rejects at once. `isFinalRenderRunning({ editedVideoPath, outputDir })`
   says whether one is running, for a host to hold back its own edits, including writes to `<name>.edits.json`. The lock

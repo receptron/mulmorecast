@@ -33,10 +33,12 @@ export interface FinalRenderResult {
   captions: { captions: CaptionResult; paths: CaptionFilePaths };
 }
 
-// A step that failed because the render was cancelled reports the cancel, not the stopped command.
+// A step that failed because the render was cancelled reports the cancel, not the stopped command. A cancel from the
+// progress callback is seen before the step starts; one after a step is done is seen by the next step.
 const runStep = async <Result>(request: FinalRenderRequest, step: FinalRenderStep, work: () => Promise<Result>): Promise<Result> => {
   request.signal?.throwIfAborted();
   request.onProgress?.({ step, state: "started" });
+  request.signal?.throwIfAborted();
   try {
     const result = await work();
     request.onProgress?.({ step, state: "done" });
