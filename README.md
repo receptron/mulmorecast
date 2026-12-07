@@ -23,6 +23,7 @@ Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output
 - [How it works](docs/how-it-works.md): what each step does, and why
 - [Configuration](docs/configuration.md): every JSON file (hand edits, caption and thumbnail styles, providers), with its fields and defaults
 - [Output files](docs/outputs.md): every file the commands write, and which command reads it
+- [Using it as a library](docs/library.md): the functions a host calls, fixing generated text, and the files shared with the CLI
 
 ## Using it with Claude Code
 
@@ -175,6 +176,8 @@ YouTube's limits (title, description and tag lengths, no `<` or `>`) and a short
 `import { … } from "mulmorecast"` gives each command as a function that returns what it made instead of printing it, with the same file names beside the input as the CLI: `transcribeVideo`, `checkVideoTranscript`, `makeEditedVideo`, `makeCaptionsFor`, `translateCaptionsFor`, `makeThumbnailFor`, `makeShortsFor`, `makePodcastFor`, `writeBlogFor`, `writePublishTextFor`. Each takes `{ inputPath, outputDir, … }`; all but `makeEditedVideo` also take a toolkit (`loadToolkit()` reads `mulmorecast.config.json` as the CLI does).
 
 `planEdit(inputPath, cutOptions?, transcript?, handCuts?)` decides the edit without rendering it: the frame ranges kept, the quiet parts and the fillers cut. A host can show the plan and render it later with `renderPlan(inputPath, outputPath, plan)`. The edits file and the review's transcript lines are exported too (`parseHandEdits`, `appendToEditsJson`, `removeFromEditsJson`, `buildRecordingLines`).
+
+The fixes the review page makes to generated text are calls too: `readCaptionsToFix` / `saveCaptionsFix`, `readCatchLineToFix` / `saveCatchLineFix`, `readPodcastToFix` / `savePodcastFix`, `readShortsToFix` / `saveShortsFix`. They write the same files, so the next command uses the fixed words. See [Using it as a library](docs/library.md).
 
 ## Development
 

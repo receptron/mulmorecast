@@ -31,6 +31,15 @@ const PUBLIC_FUNCTIONS = [
   "removeFromEditsJson",
   "parseEditMap",
   "buildRecordingLines",
+  "readCaptionsToFix",
+  "saveCaptionsFix",
+  "readCatchLineToFix",
+  "saveCatchLineFix",
+  "readPodcastToFix",
+  "savePodcastFix",
+  "readShortsToFix",
+  "saveShortsFix",
+  "TextFixError",
 ];
 
 // Runs the two steps that need an optional peer as far as the peer, with ffprobe and the text model faked, and prints why each stopped, one line each.

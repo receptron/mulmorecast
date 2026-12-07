@@ -1,19 +1,9 @@
-import type { Cue } from "../captions/cues.js";
 import type { Telop } from "../captions/subtitle_files.js";
-import type { TopicLabel } from "../captions/topic_labels.js";
-import type { Chapter } from "../podcast/chapters.js";
+import type { TextToFix } from "../text_fixes.js";
 import type { Correction } from "../transcript/corrections.js";
 import type { TimeRange } from "../video/plan_cuts.js";
 import { GENERATED_TEXT_SCRIPT } from "./generated_text_script.js";
 import type { RecordingLine } from "./recording_lines.js";
-
-// One short as the page shows it: where it is cut from, and the words burned into it.
-interface ShortWording {
-  start_s: number;
-  end_s: number;
-  title: string;
-  hook: string;
-}
 
 // The lines show the recording's transcript with the corrections applied. The lines and hand cuts are on the recording's clock, with each line's place in the edited video; telops and
 // what the page saves are on the edited video's clock, moved back to the recording's by the server.
@@ -26,13 +16,13 @@ export interface ReviewData {
   corrections: readonly Correction[];
   telops: readonly Telop[];
   // The worded captions, telops and topic labels on the edited video's clock, their file and what they were made from; absent before captions ran.
-  captions?: { cues: readonly Cue[]; telops: readonly Telop[]; topics: readonly TopicLabel[]; madeFrom: string; path: string } | undefined;
+  captions?: TextToFix["captions"] | undefined;
   // The thumbnail's catch line, its file, what it was chosen from and how long it may be; absent before thumbnail ran.
-  thumbnail?: { catchLine: string; madeFrom: string; path: string; maxChars: number } | undefined;
+  thumbnail?: TextToFix["thumbnail"] | undefined;
   // The podcast's title and chapters (on the edited video's clock), its file and what it was made from; absent before podcast ran.
-  podcast?: { title: string; chapters: readonly Chapter[]; madeFrom: string; path: string } | undefined;
+  podcast?: TextToFix["podcast"] | undefined;
   // Each short's place (on the edited video's clock), title and hook, the list's file and limits; absent before shorts ran.
-  shorts?: { shorts: readonly ShortWording[]; madeFrom: string; path: string; maxTitleChars: number; maxHookChars: number } | undefined;
+  shorts?: TextToFix["shorts"] | undefined;
   editsPath: string;
   // Why there is nothing to review, such as a render that failed before writing the edit map.
   problem?: string | undefined;

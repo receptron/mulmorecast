@@ -3,33 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { writeFileAtomic } from "../atomic_write.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { applyCaptionFixes, type CaptionFixes, parseCaptionFixes } from "../captions/caption_fixes.js";
-import { type CaptionsData, parseCaptionsData, serializeCaptions } from "../captions/captions_file.js";
-import {
-  applyPodcastFix,
-  parsePodcastFix,
-  parsePodcastOutlineFile,
-  type PodcastFix,
-  type PodcastOutlineFile,
-  serializePodcastOutlineFile,
-} from "../podcast/podcast_outline_file.js";
-import {
-  applyCatchLineFix,
-  type CatchLineFix,
-  parseCatchLineFix,
-  parseThumbnailPlanFile,
-  serializeThumbnailPlanFile,
-  type ThumbnailPlanFile,
-} from "../thumbnail/thumbnail_plan_file.js";
-import {
-  applyShortsFix,
-  parseShortsFix,
-  parseShortsListFile,
-  serializeShortsListFile,
-  type ShortsFix,
-  type ShortsListFile,
-} from "../shorts/shorts_list_file.js";
-import { DEFAULT_SHORT_LIMITS } from "../shorts/shorts_prompt.js";
+import { CAPTIONS_TEXT, type FixableText, PODCAST_TEXT, SHORTS_TEXT, TextFixError, type TextFixFailure, THUMBNAIL_TEXT } from "../text_fixes.js";
 import { appendToEditsJson, removeFromEditsJson } from "./append_edits.js";
 import { parseByteRange } from "./byte_range.js";
 import type { EditMap } from "./edit_map.js";
@@ -183,68 +157,23 @@ const saveEdits = async (session: ReviewSession, request: IncomingMessage, respo
   });
 };
 
-// One kind of generated file the page fixes: where it is, how a fix is read and applied, and what the save says.
-interface HandFixEndpoint<Fix, File> {
-  path: (session: ReviewSession) => string;
-  // The command that writes the file, named when it is not there yet.
-  madeBy: string;
-  parseFix: (body: string) => Fix;
-  parseFile: (text: string) => File;
-  apply: (saved: File, fix: Fix) => File;
-  serialize: (file: File) => string;
-  saved: (fixed: File) => string;
-  nextStep: (session: ReviewSession) => string;
-}
+// A malformed fix is the page's fault (400); a missing file or a fix that no longer lines up with it is a stale page (409).
+const HAND_FIX_STATUS: Readonly<Record<TextFixFailure, number>> = { malformed: HTTP_BAD_REQUEST, missing: HTTP_CONFLICT, stale: HTTP_CONFLICT };
 
-// A malformed fix is the page's fault (400); a fix that no longer lines up with the file is a stale page (409).
+// The session's file for one kind, and what to run to use the saved words.
 const saveHandFix =
-  <Fix, File>(endpoint: HandFixEndpoint<Fix, File>) =>
+  (text: FixableText<unknown>, place: (session: ReviewSession) => { path: string; nextStep: string }) =>
   async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
     requireCurrentPage(session, request);
     const body = await readBody(request);
-    const fix = failingWith(HTTP_BAD_REQUEST, () => endpoint.parseFix(body));
-    const filePath = endpoint.path(session);
-    const existing = await readExisting(filePath);
-    if (existing === undefined) {
-      throw new RequestError(HTTP_CONFLICT, `no ${filePath}: run ${endpoint.madeBy} first`);
+    const { path, nextStep } = place(session);
+    try {
+      const { saved } = await text.save(path, body);
+      sendJson(response, HTTP_OK, { message: `${saved} saved to ${path}. ${nextStep}` });
+    } catch (error) {
+      throw error instanceof TextFixError ? new RequestError(HAND_FIX_STATUS[error.reason], error.message) : error;
     }
-    const fixed = failingWith(HTTP_CONFLICT, () => endpoint.apply(endpoint.parseFile(existing), fix));
-    await writeFileAtomic(filePath, endpoint.serialize(fixed));
-    sendJson(response, HTTP_OK, { message: `${endpoint.saved(fixed)} saved to ${filePath}. ${endpoint.nextStep(session)}` });
   };
-
-const CAPTION_FIXES: HandFixEndpoint<CaptionFixes, CaptionsData> = {
-  path: (session) => session.captionsPath,
-  madeBy: "captions",
-  parseFix: parseCaptionFixes,
-  parseFile: parseCaptionsData,
-  apply: applyCaptionFixes,
-  serialize: serializeCaptions,
-  saved: (fixed) => `${String(fixed.cues.length)} captions, ${String(fixed.telops.length)} telops and ${String(fixed.topics.length)} topic labels`,
-  nextStep: (session) => session.nextSteps.afterCaptionFixes,
-};
-
-const CATCH_LINE_FIX: HandFixEndpoint<CatchLineFix, ThumbnailPlanFile> = {
-  path: (session) => session.thumbnailPlanPath,
-  madeBy: "thumbnail",
-  parseFix: parseCatchLineFix,
-  parseFile: parseThumbnailPlanFile,
-  apply: applyCatchLineFix,
-  serialize: serializeThumbnailPlanFile,
-  saved: (fixed) => `catch line "${fixed.catchLine}"`,
-  nextStep: (session) => session.nextSteps.afterCatchLineFix,
-};
-
-const PODCAST_FIX: HandFixEndpoint<PodcastFix, PodcastOutlineFile> = {
-  path: (session) => session.podcastOutlinePath,
-  madeBy: "podcast",
-  parseFix: parsePodcastFix,
-  parseFile: parsePodcastOutlineFile,
-  apply: applyPodcastFix,
-  serialize: serializePodcastOutlineFile,
-  saved: (fixed) => `title "${fixed.title}" and ${String(fixed.chapters.length)} chapter titles`,
-  nextStep: (session) => session.nextSteps.afterPodcastFix,
-};
 
 const startRender = async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
   requireJson(request);
@@ -324,26 +253,14 @@ const routeRead = async (session: ReviewSession, path: string, request: Incoming
   return false;
 };
 
-// Title and hook lengths are the ones the model is held to; the command line does not change them.
-const SHORTS_FIX: HandFixEndpoint<ShortsFix, ShortsListFile> = {
-  path: (session) => session.shortsListPath,
-  madeBy: "shorts",
-  parseFix: (body) => parseShortsFix(body, DEFAULT_SHORT_LIMITS),
-  parseFile: parseShortsListFile,
-  apply: applyShortsFix,
-  serialize: serializeShortsListFile,
-  saved: (fixed) => `titles and hooks of ${String(fixed.shorts.length)} shorts`,
-  nextStep: (session) => session.nextSteps.afterShortsFix,
-};
-
 type PostHandler = (session: ReviewSession, request: IncomingMessage, response: ServerResponse) => Promise<void>;
 
 const POSTS: ReadonlyMap<string, PostHandler> = new Map([
   ["/edits", saveEdits],
-  ["/captions", saveHandFix(CAPTION_FIXES)],
-  ["/thumbnail", saveHandFix(CATCH_LINE_FIX)],
-  ["/podcast", saveHandFix(PODCAST_FIX)],
-  ["/shorts", saveHandFix(SHORTS_FIX)],
+  ["/captions", saveHandFix(CAPTIONS_TEXT, (session) => ({ path: session.captionsPath, nextStep: session.nextSteps.afterCaptionFixes }))],
+  ["/thumbnail", saveHandFix(THUMBNAIL_TEXT, (session) => ({ path: session.thumbnailPlanPath, nextStep: session.nextSteps.afterCatchLineFix }))],
+  ["/podcast", saveHandFix(PODCAST_TEXT, (session) => ({ path: session.podcastOutlinePath, nextStep: session.nextSteps.afterPodcastFix }))],
+  ["/shorts", saveHandFix(SHORTS_TEXT, (session) => ({ path: session.shortsListPath, nextStep: session.nextSteps.afterShortsFix }))],
   ["/render", startRender],
 ]);
 
