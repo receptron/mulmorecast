@@ -23,6 +23,7 @@
 - [仕組み](docs/ja/how-it-works.md): 各工程が何をしているか、なぜそうしているか
 - [設定](docs/ja/configuration.md): すべての JSON ファイル（手での編集、字幕とサムネイルの見た目、モデルの選択）の項目と既定値
 - [出力ファイル](docs/ja/outputs.md): 各コマンドが書くファイルと、それを読むコマンド
+- [ライブラリとして使う](docs/ja/library.md): ホストが呼ぶ関数、生成した文章の直し、コマンドと共有するファイル
 
 ## Claude Code と使う
 
@@ -175,6 +176,8 @@ YouTube の上限（タイトル、概要欄、タグの文字数、`<` と `>` 
 `import { … } from "mulmorecast"` で、各コマンドを関数として呼べます。結果は表示せずに値で返し、入力の横に置くファイルの名前はコマンドと同じです: `transcribeVideo`、`checkVideoTranscript`、`makeEditedVideo`、`makeCaptionsFor`、`translateCaptionsFor`、`makeThumbnailFor`、`makeShortsFor`、`makePodcastFor`、`writeBlogFor`、`writePublishTextFor`。どれも `{ inputPath, outputDir, … }` を受け取り、`makeEditedVideo` 以外は道具一式も受け取ります（`loadToolkit()` はコマンドと同じく `mulmorecast.config.json` を読みます）。
 
 `planEdit(inputPath, cutOptions?, transcript?, handCuts?)` は、書き出さずに編集を決めます。残すフレームの範囲と、切る静かな部分・言いよどみを返すので、ホストは計画を見せてから、後で `renderPlan(inputPath, outputPath, plan)` で書き出せます。編集ファイルとレビューの書き起こしの行も出しています（`parseHandEdits`、`appendToEditsJson`、`removeFromEditsJson`、`buildRecordingLines`）。
+
+確認ページでする生成した文章の直しも関数で呼べます: `readCaptionsToFix` / `saveCaptionsFix`、`readCatchLineToFix` / `saveCatchLineFix`、`readPodcastToFix` / `savePodcastFix`、`readShortsToFix` / `saveShortsFix`。同じファイルに書くので、次のコマンドが直した言葉を使います。[ライブラリとして使う](docs/ja/library.md)を参照してください。
 
 ## 開発
 

@@ -1,0 +1,87 @@
+# Using mulmorecast as a library
+
+[日本語](ja/library.md)
+
+`import { … } from "mulmorecast"` gives what the CLI and the review page do as functions. A host (an editor, a chat
+app's card) calls them instead of spawning the CLI, and writes the same files beside the video, so a later CLI run or
+`review` picks up where it left off.
+
+## The commands
+
+Each command is a function that returns what it made instead of printing it, with the same file names beside the input
+as the CLI:
+
+- `transcribeVideo` and `checkVideoTranscript` take the recording.
+- `makeEditedVideo` takes the recording.
+- `makeCaptionsFor`, `translateCaptionsFor`, `makeThumbnailFor`, `makeShortsFor`, `makePodcastFor`, `writeBlogFor` and
+  `writePublishTextFor` take the edited video.
+
+Each takes `{ inputPath, outputDir, … }`. All but `makeEditedVideo` also take a toolkit: `loadToolkit()` reads
+`mulmorecast.config.json` as the CLI does, and `builtinToolkit()` uses Claude Code and whisper.cpp.
+
+`planEdit(inputPath, cutOptions?, transcript?, handCuts?)` decides the edit without rendering it, and
+`renderPlan(inputPath, outputPath, plan)` renders a plan later. The edits file and the review page's transcript lines
+are exported too: `parseHandEdits`, `appendToEditsJson`, `removeFromEditsJson`, `buildRecordingLines`.
+
+## Fixing generated text
+
+The review page lets a person fix the words the text model wrote; these calls make the same fixes. Each kind has a
+call that reads the current text and a call that saves a fix. Both take `{ editedVideoPath, outputDir }`, the edited
+video the outputs were made from and their folder.
+
+| Kind                                   | Read                 | Save               | File                    | Used by the next |
+| -------------------------------------- | -------------------- | ------------------ | ----------------------- | ---------------- |
+| caption lines, telops and topic labels | `readCaptionsToFix`  | `saveCaptionsFix`  | `<name>.captions.json`  | `captions`       |
+| the thumbnail's catch line             | `readCatchLineToFix` | `saveCatchLineFix` | `<name>.thumbnail.json` | `thumbnail`      |
+| the podcast's title and chapter titles | `readPodcastToFix`   | `savePodcastFix`   | `<name>.podcast.json`   | `podcast`        |
+| each short's title and hook            | `readShortsToFix`    | `saveShortsFix`    | `<name>.shorts.json`    | `shorts`         |
+
+A read returns the words with their times on the edited video's clock, `madeFrom`, the file's `path`, and the
+limits where there are any (`maxChars` for the catch line; `maxTitleChars` and `maxHookChars` for shorts). It returns
+`undefined` before the command has run, and for a file written before the command recorded `madeFrom`; such a file
+cannot be checked against a fix.
+
+A save takes the `madeFrom` the text was read with and every text of that kind, in the file's order:
+
+```ts
+await saveCaptionsFix(target, { madeFrom, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // without topics, they stay as they are
+await saveCatchLineFix(target, { madeFrom, catchLine: "…" });
+await savePodcastFix(target, { madeFrom, title: "…", chapters: ["…", "…"] });
+await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] }); // a blank hook means none
+```
+
+The rules for each kind are the review page's:
+
+- **Captions and telops.** A blank caption or telop removes that line.
+- **Topic labels.** A blank topic label lets the one before it run on.
+- **Titles.** Titles cannot be blank.
+- **Lengths.** The catch line, short titles and hooks are held to their limits.
+- **Every text.** Line breaks and runs of spaces become one space.
+- **What never changes.** Times, the number of entries and everything else in the file stay as they are.
+
+The fix is written atomically with `"handFixed": true`, and the call returns `{ path, saved }`. The command's next run
+uses the fixed words without asking the text model, until what the text was made from changes (see each file in
+[Output files](outputs.md#formats)).
+
+A save that cannot be made throws a `TextFixError` with a `reason`, and leaves the file as it was:
+
+- `malformed`: the fix itself is wrong, for example a blank title or a text over its limit.
+- `missing`: the command has not written the file yet; the message names it.
+- `stale`: the file was made again since it was read (another `madeFrom`), the number of entries differs, or the file no
+  longer reads. Read it again before fixing.
+
+Saves to one file must not overlap, since each reads what the previous one wrote. Do not save while a render that
+rewrites the file (`video` then `captions`) runs.
+
+## Files shared with the CLI and `review`
+
+A host and `review` both write these files, and the CLI reads them. Their fields are listed in
+[Output files](outputs.md#formats) and, for the edits file, [Configuration](configuration.md#hand-edits-nameeditsjson):
+
+- `<name>.edits.json`: hand cuts, telops and corrections, on the recording's clock;
+- `<name>.edited.captions.json`, `<name>.edited.thumbnail.json`, `<name>.edited.podcast.json`,
+  `<name>.edited.shorts.json`: the generated text, with `madeFrom` and `handFixed`;
+- the fix objects above.
+
+These shapes are part of the package's interface. A change that an older host or an older file would not read is a
+breaking change, and the version number says so.
