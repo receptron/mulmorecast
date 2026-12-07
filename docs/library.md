@@ -50,9 +50,10 @@ with no frame, and a speed that is not a number above zero are refused, naming t
 - The edited transcript is not written. `remapTranscriptToSegments(transcript, result.segments, result.frameRate)`
   moves the recording's transcript onto the render's clock, so the steps that take the edited video (captions first)
   can read it: the segments in play order, a part played twice said twice, and each word timed by the frames the render
-  actually made of it, so a faster part's words are shorter. A transcript segment that a jump back or a repeat runs
-  through is split there, its text rebuilt from the words in each part. For segments in source order at normal speed it
-  gives what `remapTranscript` gives. Save it as `buildOutputPaths(outputPath, outputDir).transcript`.
+  actually made of it, so a faster part's words are shorter. The segments that go on forward through the source are
+  moved together by `remapTranscript`'s rule, so for segments in source order it gives `remapTranscript`'s words and
+  text at any speed (and its times too at normal speed); a jump back or a repeat starts again from there, splitting a
+  transcript segment it runs through and rebuilding each part's text from its words. Save it as `buildOutputPaths(outputPath, outputDir).transcript`.
 
 ## Fixing generated text
 

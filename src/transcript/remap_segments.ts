@@ -31,68 +31,50 @@ const toPlayedPieces = (segments: readonly PlannedSegment[], frameRate: FrameRat
   ).pieces;
 };
 
-const holds = (piece: PlayedPiece, time_s: number): boolean => time_s >= piece.sourceStart_s && time_s < piece.sourceEnd_s;
+// Pieces that go on forward through the source, each after the one before ends: what one run plays, the source's
+// own order. A jump back, a repeat or an overlap starts the next run.
+const toForwardRuns = (pieces: readonly PlayedPiece[]): PlayedPiece[][] =>
+  pieces.reduce<PlayedPiece[][]>((runs, piece) => {
+    const run = runs.at(-1);
+    const before = run?.at(-1);
+    if (run === undefined || before === undefined || piece.sourceStart_s < before.sourceEnd_s) return [...runs, [piece]];
+    return [...runs.slice(0, -1), [...run, piece]];
+  }, []);
+
+const pieceAt = (run: readonly PlayedPiece[], time_s: number): PlayedPiece | undefined =>
+  run.find((piece) => time_s >= piece.sourceStart_s && time_s < piece.sourceEnd_s);
 
 const toPlayed = (piece: PlayedPiece, time_s: number): number =>
   piece.outputStart_s + (Math.min(Math.max(time_s, piece.sourceStart_s), piece.sourceEnd_s) - piece.sourceStart_s) * piece.scale;
 
 const middle = (span: { start_s: number; end_s: number }): number => (span.start_s + span.end_s) / 2;
 
-// What one piece plays of one transcript segment: its words whose middle the piece holds, by remapTranscript's rule.
-interface Played {
-  segmentIndex: number;
-  wordIndices: number[];
-  segment: TranscriptSegment;
-}
-
-const playedWords = (segment: TranscriptSegment, piece: PlayedPiece): { indices: number[]; words: TranscriptWord[] } => {
-  const kept = segment.words.flatMap((word, index) =>
-    holds(piece, middle(word)) ? [{ index, word: { ...word, start_s: toPlayed(piece, word.start_s), end_s: toPlayed(piece, word.end_s) } }] : [],
-  );
-  return { indices: kept.map((each) => each.index), words: kept.map((each) => each.word) };
+// remapTranscript's rule within one run: a word stays when its middle was played, its edges clamped to its piece.
+const playWord = (word: TranscriptWord, run: readonly PlayedPiece[]): TranscriptWord[] => {
+  const piece = pieceAt(run, middle(word));
+  return piece === undefined ? [] : [{ ...word, start_s: toPlayed(piece, word.start_s), end_s: toPlayed(piece, word.end_s) }];
 };
 
-const playedSegment = (segment: TranscriptSegment, segmentIndex: number, piece: PlayedPiece): Played | undefined => {
+const playSegment = (segment: TranscriptSegment, run: readonly PlayedPiece[]): TranscriptSegment[] => {
   if (segment.words.length === 0) {
-    if (!holds(piece, middle(segment))) return undefined;
-    return { segmentIndex, wordIndices: [0], segment: { ...segment, start_s: toPlayed(piece, segment.start_s), end_s: toPlayed(piece, segment.end_s) } };
+    const piece = pieceAt(run, middle(segment));
+    return piece === undefined ? [] : [{ ...segment, start_s: toPlayed(piece, segment.start_s), end_s: toPlayed(piece, segment.end_s) }];
   }
-  const { indices, words } = playedWords(segment, piece);
+  const words = segment.words.flatMap((word) => playWord(word, run));
   const first = words[0];
   const last = words.at(-1);
-  if (first === undefined || last === undefined) return undefined;
-  return { segmentIndex, wordIndices: indices, segment: { ...segment, start_s: first.start_s, end_s: last.end_s, words } };
-};
-
-// Two plays of one transcript segment side by side are one segment when the second goes on forward from the first,
-// as across a cut in source order; a jump back or a repeat starts a segment of its own.
-const goesOn = (before: Played | undefined, next: Played): before is Played =>
-  before?.segmentIndex === next.segmentIndex && (next.wordIndices[0] ?? 0) > (before.wordIndices.at(-1) ?? 0);
-
-const joinPlays = (plays: readonly Played[]): Played[] =>
-  plays.reduce<Played[]>((joined, next) => {
-    const before = joined.at(-1);
-    if (!goesOn(before, next)) return [...joined, next];
-    const words = [...before.segment.words, ...next.segment.words];
-    const segment = { ...before.segment, end_s: next.segment.end_s, words };
-    return [...joined.slice(0, -1), { segmentIndex: before.segmentIndex, wordIndices: [...before.wordIndices, ...next.wordIndices], segment }];
-  }, []);
-
-// The source's text stays when every word was played; otherwise it is rebuilt from the words played.
-const withText = (play: Played, transcript: Transcript): TranscriptSegment => {
-  const source = transcript.segments[play.segmentIndex];
-  const whole = source === undefined || source.words.length === 0 || play.wordIndices.length === source.words.length;
-  return whole ? play.segment : { ...play.segment, text: joinWords(play.segment.words.map((word) => word.text)) };
+  if (first === undefined || last === undefined) return [];
+  // When words were cut the source's text would still say them, so it is rebuilt from the words played.
+  const text = words.length === segment.words.length ? segment.text : joinWords(words.map((word) => word.text));
+  return [{ ...segment, start_s: first.start_s, end_s: last.end_s, text, words }];
 };
 
 // Moves a transcript of the source onto the clock of a renderSegments render: in play order, a part played twice said
-// twice, a faster part's words shorter. For segments in source order at normal speed it is remapTranscript's result.
+// twice, a faster part's words shorter. Each forward run is remapTranscript's rule on its own pieces, so for segments in
+// source order it is remapTranscript's result, at any speed. Words keep the transcript's order within a run: a word
+// stamped out of order stays so, for dropStrayWords to find when captions are made, rather than being sorted into a
+// place it was never said.
 export const remapTranscriptToSegments = (transcript: Transcript, segments: readonly PlannedSegment[], frameRate: FrameRate): Transcript => {
-  const plays = toPlayedPieces(segments, frameRate).flatMap((piece) =>
-    transcript.segments.flatMap((segment, index) => {
-      const played = playedSegment(segment, index, piece);
-      return played === undefined ? [] : [played];
-    }),
-  );
-  return { ...transcript, segments: joinPlays(plays).map((play) => withText(play, transcript)) };
+  const runs = toForwardRuns(toPlayedPieces(segments, frameRate));
+  return { ...transcript, segments: runs.flatMap((run) => transcript.segments.flatMap((segment) => playSegment(segment, run))) };
 };

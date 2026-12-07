@@ -99,6 +99,16 @@ describe("remapTranscriptToSegments", () => {
     expect(remapTranscriptToSegments(edge, [played(1, 2)], PAL).segments.map((segment) => segment.text)).toEqual(["edge"]);
   });
 
+  it("keeps a word stamped out of order where the transcript has it, as remapTranscript does", () => {
+    const stray: Transcript = {
+      language: "en",
+      segments: [{ start_s: 0, end_s: 2, text: "b a", words: [word("b", 1, 2), word("a", 0, 1)] }],
+    };
+    const remapped = remapTranscriptToSegments(stray, [played(0, 2)], PAL);
+    expect(remapped).toEqual(remapTranscript(stray, [{ first: 0, last: 49 }], PAL));
+    expect(remapped.segments[0]?.words.map((each) => each.text)).toEqual(["b", "a"]);
+  });
+
   it("keeps nothing for no segments, and the transcript's other fields", () => {
     expect(remapTranscriptToSegments(transcript, [], PAL)).toEqual({ language: "ja", segments: [] });
   });
@@ -119,16 +129,32 @@ const SEED = 106;
 const CASES = 400;
 const WORDS = ["a", "b", "c", "日", "本", "x1"];
 
-const generateTranscript = (random: () => number): Transcript => {
+// What whisper writes and an ordered transcript never has: segments that overlap, a word stamped out of order, a word
+// with no length. Off, a transcript is in order.
+interface Irregular {
+  overlaps: boolean;
+  outOfOrder: boolean;
+}
+
+const ORDERED: Irregular = { overlaps: false, outOfOrder: false };
+const IRREGULAR: Irregular = { overlaps: true, outOfOrder: true };
+
+const generateWords = (random: () => number, start_s: number, irregular: Irregular) => {
+  const words = Array.from({ length: Math.floor(random() * 5) }, (_unused, index) => {
+    const begin = start_s + index * 0.4;
+    const length_s = random() < 0.15 ? 0 : 0.1 + Math.floor(random() * 7) * FRAME_S;
+    return word(WORDS[Math.floor(random() * WORDS.length)] ?? "a", begin, begin + length_s);
+  });
+  return irregular.outOfOrder && words.length > 1 && random() < 0.3 ? [...words.slice(1), ...words.slice(0, 1)] : words;
+};
+
+const generateTranscript = (random: () => number, irregular: Irregular = ORDERED): Transcript => {
   const cursor = { time_s: 0 };
   const segments = Array.from({ length: 1 + Math.floor(random() * 6) }, (): TranscriptSegment => {
-    const start_s = cursor.time_s + Math.floor(random() * 20) * FRAME_S;
-    const wordCount = Math.floor(random() * 5);
-    const words = Array.from({ length: wordCount }, (_unused, index) => {
-      const begin = start_s + index * 0.4;
-      return word(WORDS[Math.floor(random() * WORDS.length)] ?? "a", begin, begin + 0.1 + Math.floor(random() * 7) * FRAME_S);
-    });
-    const end_s = words.at(-1)?.end_s ?? start_s + 0.5;
+    const back_s = irregular.overlaps && random() < 0.3 ? Math.floor(random() * 10) * FRAME_S : 0;
+    const start_s = Math.max(0, cursor.time_s - back_s) + Math.floor(random() * 20) * FRAME_S;
+    const words = generateWords(random, start_s, irregular);
+    const end_s = Math.max(start_s, ...words.map((each) => each.end_s), words.length === 0 ? start_s + 0.5 : start_s);
     cursor.time_s = end_s;
     return { start_s, end_s, text: words.map((each) => each.text).join(" ") || "silence", words };
   });
@@ -153,6 +179,14 @@ const generateAnyOrder = (random: () => number): PlannedSegment[] =>
     return { source: { first, last }, speed, outputFrames: Math.max(1, Math.round((last - first + 1) / speed)) };
   });
 
+// Each span lasts no less than nothing and starts no earlier than the one before it.
+const expectInPlayOrder = (spans: readonly { start_s: number; end_s: number }[]): void => {
+  spans.forEach((span, index) => {
+    expect(span.end_s).toBeGreaterThanOrEqual(span.start_s - 1e-9);
+    expect(span.start_s).toBeGreaterThanOrEqual((index === 0 ? 0 : (spans.at(index - 1)?.start_s ?? 0)) - 1e-9);
+  });
+};
+
 const shape = (remapped: Transcript) => remapped.segments.map((segment) => ({ text: segment.text, words: segment.words.map((each) => each.text) }));
 const times = (remapped: Transcript) =>
   remapped.segments.flatMap((segment) => [segment.start_s, segment.end_s, ...segment.words.flatMap((each) => [each.start_s, each.end_s])]);
@@ -161,7 +195,7 @@ describe(`remapTranscriptToSegments over generated input (seed ${String(SEED)}, 
   it("is remapTranscript for segments in source order at normal speed", () => {
     const random = seeded(SEED);
     Array.from({ length: CASES }).forEach(() => {
-      const source = generateTranscript(random);
+      const source = generateTranscript(random, IRREGULAR);
       const ranges = generateInOrder(random);
       const atNormalSpeed = ranges.map((range) => ({ source: range, speed: 1, outputFrames: range.last - range.first + 1 }));
       const expected = remapTranscript(source, ranges, PAL);
@@ -171,6 +205,19 @@ describe(`remapTranscriptToSegments over generated input (seed ${String(SEED)}, 
       times(actual).forEach((time_s, index) => {
         closeTo(time_s, expectedTimes.at(index) ?? Number.NaN);
       });
+    });
+  });
+
+  it("keeps remapTranscript's words and text for segments in source order at any speed", () => {
+    const random = seeded(SEED + 2);
+    Array.from({ length: CASES }).forEach(() => {
+      const source = generateTranscript(random, IRREGULAR);
+      const ranges = generateInOrder(random);
+      const atAnySpeed = ranges.map((range) => {
+        const speed = [0.25, 0.5, 1, 1.5, 2, 4][Math.floor(random() * 6)] ?? 1;
+        return { source: range, speed, outputFrames: Math.max(1, Math.round((range.last - range.first + 1) / speed)) };
+      });
+      expect(shape(remapTranscriptToSegments(source, atAnySpeed, PAL))).toEqual(shape(remapTranscript(source, ranges, PAL)));
     });
   });
 
@@ -186,12 +233,15 @@ describe(`remapTranscriptToSegments over generated input (seed ${String(SEED)}, 
         expect(time_s).toBeGreaterThanOrEqual(-1e-9);
         expect(time_s).toBeLessThanOrEqual(length_s + 1e-9);
       });
-      const starts = remapped.segments.map((segment) => segment.start_s);
-      starts.forEach((start_s, index) => {
-        expect(start_s).toBeGreaterThanOrEqual((index === 0 ? 0 : (starts.at(index - 1) ?? 0)) - 1e-9);
+      const words = remapped.segments.flatMap((segment) => segment.words);
+      expectInPlayOrder(remapped.segments);
+      expectInPlayOrder(words);
+      const doubled = remapTranscriptToSegments(source, [...segments, ...segments], PAL).segments.flatMap((segment) => segment.words);
+      expect(doubled.map((each) => each.text)).toEqual([...words, ...words].map((each) => each.text));
+      doubled.slice(words.length).forEach((again, index) => {
+        closeTo(again.start_s, (words.at(index)?.start_s ?? Number.NaN) + length_s);
+        closeTo(again.end_s, (words.at(index)?.end_s ?? Number.NaN) + length_s);
       });
-      const doubled = remapTranscriptToSegments(source, [...segments, ...segments], PAL);
-      expect(doubled.segments.flatMap((segment) => segment.words)).toHaveLength(2 * remapped.segments.flatMap((segment) => segment.words).length);
     });
   });
 });
