@@ -14,6 +14,8 @@
 
 どれも `{ inputPath, outputDir, … }` を受け取り、`makeEditedVideo` 以外は道具一式も受け取ります。`loadToolkit()` はコマンドと同じく `mulmorecast.config.json` を読み、`builtinToolkit()` は Claude Code と whisper.cpp を使います。
 
+`makeThumbnailFor` は、入れなくてもよい顔の検出のパッケージ（`@vladmandic/human` と三つの `@tensorflow/tfjs-*`）で話している人の顔を探します。それを入れないホストは `faces: "none"` を渡します。顔を探さずにコマを選び、キャッチコピーはコマ全体の下に置きます。このとき結果の `faceSearched` は `false` で、`faceFound` が `false` でも顔がなかったという意味にはなりません。
+
 `planEdit(inputPath, cutOptions?, transcript?, handCuts?)` は書き出さずに編集を決め、`renderPlan(inputPath, outputPath, plan)` で後から書き出せます。編集ファイルと確認ページの書き起こしの行も出しています（`parseHandEdits`、`appendToEditsJson`、`removeFromEditsJson`、`buildRecordingLines`）。
 
 `renderPlan` で書き出すホストは、編集後の書き起こしを自分で書きます。そうすると、編集後の動画を受け取る関数がそれを読めます。`remapTranscript(transcript, plan.frameRanges, plan.timeline.frameRate)` は、録画の書き起こしを `makeEditedVideo` と同じ決まりで編集後の動画の時刻に移します。保存先は `buildOutputPaths(editedVideoPath, outputDir).transcript`（`<name>.edited.transcript.json`）です。

@@ -6,7 +6,7 @@ import type { Toolkit } from "../providers/types.js";
 import { type PublishTextResult, writePublishText } from "../publish/write_publish_text.js";
 import { DEFAULT_SHORTS_OPTIONS, makeShorts, type ShortsResult } from "../shorts/make_shorts.js";
 import type { ShortLimits } from "../shorts/shorts_prompt.js";
-import { makeThumbnail, type ThumbnailResult } from "../thumbnail/make_thumbnail.js";
+import { type FaceSearch, makeThumbnail, type ThumbnailResult } from "../thumbnail/make_thumbnail.js";
 import { DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle, type ThumbnailStyle } from "../thumbnail/thumbnail_style.js";
 import { readStyle } from "./read_style.js";
 import type { InputAndOutputDir } from "./transcribe_step.js";
@@ -37,6 +37,8 @@ export interface ThumbnailStepRequest extends InputAndOutputDir {
   stylePath?: string;
   topic?: string;
   regenerate?: boolean;
+  // "none" makes the thumbnail without the optional face-detection packages; the default looks for a face.
+  faces?: FaceSearch;
 }
 
 // A frame of the speaker with a catch line, kept in <name>.thumbnail.json so a fix from review is used again.
@@ -47,7 +49,13 @@ export const makeThumbnailFor = async (
   const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
   const style: ThumbnailStyle = await readStyle(request.stylePath, DEFAULT_THUMBNAIL_STYLE, parseThumbnailStyle);
   const saving = { path: outputPaths.thumbnailPlan, regenerate: request.regenerate === true, warn: console.warn };
-  const thumbnail = await makeThumbnail(request.inputPath, outputPaths.transcript, outputPaths.thumbnail, { style, topic: request.topic, saving }, tools);
+  const thumbnail = await makeThumbnail(
+    request.inputPath,
+    outputPaths.transcript,
+    outputPaths.thumbnail,
+    { style, topic: request.topic, saving, faces: request.faces },
+    tools,
+  );
   return { thumbnail, thumbnailPath: outputPaths.thumbnail, planPath: outputPaths.thumbnailPlan };
 };
 
