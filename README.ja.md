@@ -173,7 +173,7 @@ YouTube の上限（タイトル、概要欄、タグの文字数、`<` と `>` 
 
 ## ライブラリとして使う
 
-`import { … } from "mulmorecast"` で、各コマンドを関数として呼べます。結果は表示せずに値で返し、入力の横に置くファイルの名前はコマンドと同じです: `transcribeVideo`、`checkVideoTranscript`、`makeEditedVideo`、`makeCaptionsFor`、`translateCaptionsFor`、`makeThumbnailFor`、`makeShortsFor`、`makePodcastFor`、`writeBlogFor`、`writePublishTextFor`。どれも `{ inputPath, outputDir, … }` を受け取り、`makeEditedVideo` 以外は道具一式も受け取ります（`loadToolkit()` はコマンドと同じく `mulmorecast.config.json` を読みます）。
+`import { … } from "mulmorecast"` で、各コマンドを関数として呼べます。結果は表示せずに値で返し、入力の横に置くファイルの名前はコマンドと同じです: `transcribeVideo`、`checkVideoTranscript`、`makeEditedVideo`、`makeCaptionsFor`、`translateCaptionsFor`、`makeThumbnailFor`、`makeShortsFor`、`makePodcastFor`、`writeBlogFor`、`writePublishTextFor`。どれも `{ inputPath, outputDir, … }` を受け取り、`makeEditedVideo` 以外は道具一式も受け取ります（`loadToolkit()` はコマンドと同じく `mulmorecast.config.json` を読みます）。`makeThumbnailFor` に `faces: "none"` を渡すと、入れなくてもよい顔の検出のパッケージがなくても動きます。このとき結果の `faceSearched` は `false` です（[docs/ja/library.md](docs/ja/library.md#コマンド)）。
 
 `planEdit(inputPath, cutOptions?, transcript?, handCuts?)` は、書き出さずに編集を決めます。残すフレームの範囲と、切る静かな部分・言いよどみを返すので、ホストは計画を見せてから、後で `renderPlan(inputPath, outputPath, plan)` で書き出せます。編集ファイルとレビューの書き起こしの行も出しています（`parseHandEdits`、`appendToEditsJson`、`removeFromEditsJson`、`buildRecordingLines`）。`renderSegments` は、渡した区間の並びを、どの順でもどの速さでも、静かな部分の解析なしに書き出します。`remapTranscriptToSegments` は書き起こしをその時刻に移します（[docs/ja/library.md](docs/ja/library.md#区間の並びを書き出す)）。
 

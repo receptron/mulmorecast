@@ -12,4 +12,4 @@
 
 ## Tests
 
-`test/test_thumbnail_without_faces.ts` mocks `optional_packages` so asking for or importing a face package fails, as on a machine without them. With `faces: "none"` the thumbnail is written (1280x720 JPEG) and no face package is asked for; by default the packages are asked for. It needs ffmpeg 7+ with libass, like the existing thumbnail end-to-end test.
+`test/test_thumbnail_without_faces.ts` runs `makeThumbnailFor` in a separate node started with `test/without_faces/hide_face_packages.ts`, a resolve hook under which the four packages cannot be resolved by import, require or `import.meta.resolve`, as on a machine without them. With `faces: "none"` a 1280x720 JPEG is written; by default the run is refused naming the packages. A second test pins `faceSearched` for each combination of `faces` and a passed detector. Both need ffmpeg 7+ with libass, like the existing thumbnail end-to-end test.
