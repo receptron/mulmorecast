@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 (2026-12-08)
+
+A host can now make a thumbnail without installing the optional face-detection packages.
+
+### Library
+
+- **`faces: "none"`** on `makeThumbnailFor` (and `faces` on `makeThumbnail`'s options) (#109, #105): the frame is picked
+  without looking for a face, so `@vladmandic/human` and the three `@tensorflow/tfjs-*` packages are neither required
+  nor loaded. The catch line goes at the bottom of the full frame, as when no face is found. The default, `"detect"`,
+  and the CLI are unchanged.
+- **`faceSearched`** in the thumbnail result: `false` only when no face was looked for, so a `false` `faceFound` can be
+  told from "not looked for". A detector passed to `makeThumbnail` counts as looking.
+- [Using it as a library](library.md) and both READMEs document it.
+
 ## 0.5.0 (2026-12-08)
 
 A host can now make captions for an edit rendered with `renderSegments`: reordered, sped up or slowed down, or
