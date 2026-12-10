@@ -11,6 +11,7 @@ import {
   joinText,
   keptTextRatio,
   measureBatch,
+  repeatedTurns,
   MIN_KEPT_TEXT_RATIO,
   MIN_SOURCE_CHARS_FOR_RATIO,
   joinTurns,
@@ -217,12 +218,19 @@ describe("summary check", () => {
     expect(keptTextRatio([turnOf("guest", "ああ", [1]), turnOf("note", "ああああ")], 4)).toBe(0.5);
   });
 
-  it("counts the same turn claimed twice once, so repeating it does not pass a summary", () => {
-    const half = "あ".repeat(MIN_SOURCE_CHARS_FOR_RATIO / 2 - 1);
-    const repeated = [turnOf("guest", half, [2, 1]), turnOf("guest", half, [1, 2])];
-    expect(keptTextRatio(repeated, MIN_SOURCE_CHARS_FOR_RATIO)).toBeLessThan(MIN_KEPT_TEXT_RATIO);
-    expect(dialogProblems(repeated, measureBatch(batch))).toEqual([expect.stringContaining("要約せず")]);
-    expect(keptTextRatio([turnOf("host", "はい"), turnOf("guest", "はい")], 4)).toBe(1);
+  it.each([
+    ["the same lines", [2, 1], [1, 2]],
+    ["overlapping lines", [1], [1, 2]],
+  ])("refuses one speaker's turn repeated from %s", (_name, firstLines, secondLines) => {
+    const repeated = [turnOf("guest", "あ".repeat(120), firstLines), turnOf("guest", "あ".repeat(120), secondLines)];
+    expect(repeatedTurns(repeated)).toEqual([repeated[1]]);
+    expect(dialogProblems(repeated, measureBatch(batch))).toEqual([expect.stringContaining("同じ発言が同じ行から二度")]);
+  });
+
+  it("allows the same words from another speaker, a note, or other lines", () => {
+    expect(repeatedTurns([turnOf("host", "はい", [1]), turnOf("guest", "はい", [1])])).toEqual([]);
+    expect(repeatedTurns([turnOf("note", "注"), turnOf("note", "注")])).toEqual([]);
+    expect(repeatedTurns([turnOf("guest", "はい", [1]), turnOf("guest", "はい", [2])])).toEqual([]);
   });
 
   it("counts the same words said on different lines each time", () => {

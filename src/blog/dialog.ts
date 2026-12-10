@@ -95,13 +95,17 @@ export const measureBatch = (batch: Transcript): BatchSize => ({
 });
 
 // The share of the batch's text the speakers' turns keep; notes are the editor's words, not speech.
-const claimKey = (turn: Turn): string => JSON.stringify([turn.kind, turn.text, [...turn.lines].sort((left, right) => left - right)]);
+export const keptTextRatio = (turns: readonly Turn[], sourceChars: number): number =>
+  turns.filter((turn) => turn.kind !== "note").reduce((total, turn) => total + countTextChars(turn.text), 0) / sourceChars;
 
-// The same turn claimed twice counts once, so repeating it cannot stand in for missing speech; the same words said on other lines still count.
-export const keptTextRatio = (turns: readonly Turn[], sourceChars: number): number => {
-  const spoken = new Map(turns.filter((turn) => turn.kind !== "note").map((turn) => [claimKey(turn), turn.text]));
-  return [...spoken.values()].reduce((total, text) => total + countTextChars(text), 0) / sourceChars;
-};
+const sharesLine = (left: Turn, right: Turn): boolean => left.lines.some((line) => right.lines.includes(line));
+
+// One speaker's words printed twice from the same lines; the same words said again on other lines are real speech.
+export const repeatedTurns = (turns: readonly Turn[]): Turn[] =>
+  turns.filter((turn, index) => turns.slice(0, index).some((earlier) => earlier.kind === turn.kind && earlier.text === turn.text && sharesLine(earlier, turn)));
+
+const repeatProblems = (turns: readonly Turn[]): string[] =>
+  repeatedTurns(turns).length === 0 ? [] : ["同じ発言が同じ行から二度入っています。一つにしてください。"];
 
 const summaryProblems = (turns: readonly Turn[], sourceChars: number): string[] =>
   sourceChars >= MIN_SOURCE_CHARS_FOR_RATIO && keptTextRatio(turns, sourceChars) < MIN_KEPT_TEXT_RATIO
@@ -119,6 +123,7 @@ export const dialogProblems = (turns: readonly Turn[], { lineCount, sourceChars 
     ...(unknown.length === 0
       ? []
       : [`行 ${unknown.join(", ")} はこの書き起こしにありません。lines には 1 から ${String(lineCount)} の番号だけを入れてください。`]),
+    ...repeatProblems(turns),
     ...summaryProblems(turns, sourceChars),
   ];
 };
