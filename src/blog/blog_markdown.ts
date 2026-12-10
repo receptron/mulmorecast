@@ -33,6 +33,9 @@ export const parseOpening = (markdown: string): BlogOpening => {
     throw new Error("the rewritten opening has no '# ' title line");
   }
   const title = (lines.at(titleAt) ?? "").slice("# ".length).trim();
+  if (title === "") {
+    throw new Error("the rewritten opening has a blank title");
+  }
   const lead = lines
     .slice(titleAt + 1)
     .join("\n")

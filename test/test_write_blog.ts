@@ -41,8 +41,8 @@ const writeTranscript = (name: string, content: string): string => {
 const OUTLINE = JSON.stringify({ title: "題", lead: "導入", speakers: { host: "聞き手", guest: "中島" }, sections: [{ start: "0:00", title: "あいさつ" }] });
 const DIALOG = JSON.stringify({
   turns: [
-    { speaker: "host", text: "こんにちは" },
-    { speaker: "guest", text: "どうも" },
+    { speaker: "host", text: "こんにちは", lines: [1] },
+    { speaker: "guest", text: "どうも", lines: [1] },
   ],
 });
 const ARTICLE = "# 題\n\n導入\n\n## あいさつ\n\n聞き手：こんにちは\n\n中島：どうも\n\n## チャプター\n\n0:00 あいさつ\n";
@@ -70,6 +70,23 @@ describe("writeBlog", () => {
     expect(fake.calls[3]?.input).toContain("# 題\n\n導入");
     expect(fake.calls[3]?.input).not.toContain("中島：どうも");
     expect(fake.calls.map((call) => call.command)).toEqual(["claude", "claude", process.execPath, "claude", process.execPath]);
+  });
+
+  it("asks once more when a reply leaves speech out, and keeps the complete answer", async () => {
+    const partial = JSON.stringify({ turns: [{ speaker: "note", text: "説明だけ" }] });
+    const fake = fakeRunner([OUTLINE, partial, DIALOG], [CLEAN_PLAN]);
+    const outputPath = path.join(testDir, "retry.blog.md");
+    await writeBlog(writeTranscript("retry", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
+    expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE);
+    expect(fake.calls[2]?.input).toContain("発言が一つもありません");
+  });
+
+  it("fails rather than write a blog that drops speech", async () => {
+    const dropped = JSON.stringify({ turns: [{ speaker: "guest", text: "どうも", lines: [] }] });
+    const fake = fakeRunner([OUTLINE, dropped, dropped], []);
+    await expect(writeBlog(writeTranscript("dropped", TRANSCRIPT), path.join(testDir, "dropped.blog.md"), builtinToolkit(fake.run))).rejects.toThrow(
+      /行 1 の発言が入っていません/,
+    );
   });
 
   it("asks to transcribe first when the transcript is missing", async () => {

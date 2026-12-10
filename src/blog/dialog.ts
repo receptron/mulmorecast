@@ -1,7 +1,7 @@
 import { isSpeaker, type Speaker } from "../captions/speaker.js";
 import { isRecord } from "../is_record.js";
 import { extractJsonObject } from "../llm/extract_json.js";
-import { formatTranscriptLines } from "../transcript/timestamps.js";
+import { formatTimestamp } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
 import type { SpeakerNames } from "./blog_outline.js";
 
@@ -10,20 +10,27 @@ export type TurnKind = Speaker | "note";
 export interface Turn {
   kind: TurnKind;
   text: string;
+  // The numbered transcript lines a speaker's turn is made from; empty for a note.
+  lines: number[];
 }
 
 const DIALOG_INSTRUCTIONS = [
   "あなたは編集者です。インタビュー動画の書き起こしの一部を、記事に載せる話し手ごとのやりとりに整えてください。",
   "",
-  "- 行頭の [m:ss] は動画の中の時刻です。機械の書き起こしなので、言いよどみ（えー、あのー、まあ）、言い直し、聞き間違いを含みます。",
+  "- 行頭の [番号] は行の番号、続く [m:ss] は動画の中の時刻です。機械の書き起こしなので、言いよどみ（えー、あのー、まあ）、言い直し、聞き間違いを含みます。",
   "- 整文してください。言いよどみと言い直しを消し、聞き間違いが文脈から明らかなら直し、読みやすいよう語順や重複を軽く整えます。話し手の口調は残してください。",
   "- 話した内容を足したり削ったりしないでください。要約もしないでください。書き起こしのすべての発言を、話した順に載せてください。",
   '- speaker は、インタビューされている人や主に話している人が "guest"、聞き手・司会が "host"、それ以外が "other" です。話の流れと口調から判断してください。同じ人が続けて話している間は一つにまとめてください。',
+  "- 発言ごとに、そのもとになった書き起こしの行番号を lines に入れてください。すべての行が、どれかの発言の lines に入っている必要があります。",
   '- 読者が話の流れを追いやすくなる短い説明を、やりとりの間に speaker "note" として入れてもかまいません。入れなくてもかまいません。説明には書き起こしから分かることだけを書き、書き起こしにない事実・数字・固有名詞を足さないでください。',
   "",
   "出力は次の形の JSON だけにしてください。前置きや説明、コードフェンスは付けないでください。",
-  '{"turns": [{"speaker": "host", "text": "発言"}, {"speaker": "guest", "text": "発言"}, {"speaker": "note", "text": "説明"}]}',
+  '{"turns": [{"speaker": "host", "text": "発言", "lines": [1]}, {"speaker": "guest", "text": "発言", "lines": [2, 3]}, {"speaker": "note", "text": "説明"}]}',
 ];
+
+// Numbered so the reply can say which lines each turn covers, and an omission can be found in code.
+export const formatNumberedLines = (batch: Transcript): string =>
+  batch.segments.map((segment, index) => `[${String(index + 1)}] [${formatTimestamp(segment.start_s)}] ${segment.text}`).join("\n");
 
 export const buildDialogPrompt = (batch: Transcript, sectionTitle: string, speakers: SpeakerNames): string =>
   [
@@ -33,29 +40,43 @@ export const buildDialogPrompt = (batch: Transcript, sectionTitle: string, speak
     `話し手の呼び名（参考）: host = ${speakers.host}、guest = ${speakers.guest}`,
     "",
     "書き起こし:",
-    formatTranscriptLines(batch),
+    formatNumberedLines(batch),
   ].join("\n");
 
 const isTurnKind = (value: unknown): value is TurnKind => value === "note" || isSpeaker(value);
+
+const readLines = (value: unknown): number[] => (Array.isArray(value) ? value.filter((line): line is number => Number.isInteger(line)) : []);
 
 const toTurn = (entry: unknown): Turn | undefined => {
   if (!isRecord(entry) || !isTurnKind(entry["speaker"]) || typeof entry["text"] !== "string") {
     return undefined;
   }
   const text = entry["text"].trim();
-  return text === "" ? undefined : { kind: entry["speaker"], text };
+  const kind = entry["speaker"];
+  return text === "" ? undefined : { kind, text, lines: kind === "note" ? [] : readLines(entry["lines"]) };
 };
 
 const hasTurns = (value: unknown): boolean => isRecord(value) && Array.isArray(value["turns"]);
 
+// Empty when the reply holds no usable turns; dialogProblems says so, so the request can be asked once more.
 export const parseDialogReply = (reply: string): Turn[] => {
   const json = extractJsonObject(reply, hasTurns);
   const entries = isRecord(json) && Array.isArray(json["turns"]) ? json["turns"] : [];
-  const turns = entries.map(toTurn).filter((turn) => turn !== undefined);
-  if (turns.length === 0) {
-    throw new Error("the model returned no dialog turns");
+  return entries.map(toTurn).filter((turn) => turn !== undefined);
+};
+
+// The lines of a batch of lineCount lines that no speaker's turn claims: speech the reply left out.
+export const missingLines = (turns: readonly Turn[], lineCount: number): number[] => {
+  const covered = new Set(turns.filter((turn) => turn.kind !== "note").flatMap((turn) => turn.lines));
+  return Array.from({ length: lineCount }, (_unused, index) => index + 1).filter((line) => !covered.has(line));
+};
+
+export const dialogProblems = (turns: readonly Turn[], lineCount: number): string[] => {
+  if (!turns.some((turn) => turn.kind !== "note")) {
+    return ["発言が一つもありません。"];
   }
-  return turns;
+  const missing = missingLines(turns, lineCount);
+  return missing.length === 0 ? [] : [`行 ${missing.join(", ")} の発言が入っていません。すべての行を、どれかの発言の lines に入れてください。`];
 };
 
 // A batch boundary can fall in the middle of one person's answer; the two halves read as one turn.
@@ -65,7 +86,7 @@ export const joinTurns = (turns: readonly Turn[]): Turn[] =>
     if (previous?.kind !== turn.kind || turn.kind === "note") {
       return [...joined, turn];
     }
-    return [...joined.slice(0, -1), { kind: turn.kind, text: `${previous.text}${turn.text}` }];
+    return [...joined.slice(0, -1), { kind: turn.kind, text: `${previous.text}${turn.text}`, lines: [...previous.lines, ...turn.lines] }];
   }, []);
 
 export const renderTurn = (turn: Turn, speakers: SpeakerNames): string => (turn.kind === "note" ? turn.text : `${speakers[turn.kind]}：${turn.text}`);

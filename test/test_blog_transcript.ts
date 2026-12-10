@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { splitSectionsIntoBatches } from "../src/blog/blog_batches.js";
 import { parseOpening, renderBlog, renderOpening } from "../src/blog/blog_markdown.js";
 import { type BlogOutline, buildBlogOutlinePrompt, DEFAULT_SPEAKER_NAMES, parseBlogOutlineReply } from "../src/blog/blog_outline.js";
-import { buildDialogPrompt, joinTurns, parseDialogReply, renderTurn, type Turn } from "../src/blog/dialog.js";
+import { buildDialogPrompt, dialogProblems, joinTurns, missingLines, parseDialogReply, renderTurn, type Turn } from "../src/blog/dialog.js";
 import type { Chapter } from "../src/podcast/chapters.js";
 import type { Transcript, TranscriptSegment } from "../src/transcript/transcript.js";
 
@@ -118,47 +118,78 @@ describe("parseDialogReply", () => {
   it("reads turns, trims text and drops unusable entries", () => {
     const reply = JSON.stringify({
       turns: [
-        { speaker: "host", text: " 質問 " },
+        { speaker: "host", text: " 質問 ", lines: [1, 2.5, "3", 2] },
         { speaker: "narrator", text: "役割にない" },
         { speaker: "guest", text: "" },
         { speaker: "guest" },
         "文字列",
-        { speaker: "note", text: "説明" },
+        { speaker: "note", text: "説明", lines: [4] },
+        { speaker: "guest", text: "行なし" },
       ],
     });
     expect(parseDialogReply(`\`\`\`json\n${reply}\n\`\`\``)).toEqual([
-      { kind: "host", text: "質問" },
-      { kind: "note", text: "説明" },
+      { kind: "host", text: "質問", lines: [1, 2] },
+      { kind: "note", text: "説明", lines: [] },
+      { kind: "guest", text: "行なし", lines: [] },
     ]);
   });
 
-  it.each(["", "なし", '{"turns":[]}', '{"turns":"x"}', '{"turns":[{"speaker":"x","text":"y"}]}'])("rejects %j", (reply) => {
-    expect(() => parseDialogReply(reply)).toThrow(/no dialog turns/);
+  it.each(["", "なし", '{"turns":[]}', '{"turns":"x"}', '{"turns":[{"speaker":"x","text":"y"}]}'])("reads no turns from %j", (reply) => {
+    expect(parseDialogReply(reply)).toEqual([]);
   });
 
   it("gives the model the heading, the names and the batch", () => {
     const prompt = buildDialogPrompt({ language: "ja", segments: [segment(70, "次の話")] }, "次", NAMES);
     expect(prompt).toContain("この部分の見出し: 次");
     expect(prompt).toContain("host = 聞き手、guest = 中島");
-    expect(prompt.endsWith("書き起こし:\n[1:10] 次の話")).toBe(true);
+    expect(prompt.endsWith("書き起こし:\n[1] [1:10] 次の話")).toBe(true);
+  });
+});
+
+const turnOf = (kind: Turn["kind"], text: string, lines: number[] = []): Turn => ({ kind, text, lines });
+
+describe("dialogProblems", () => {
+  it("accepts turns that cover every line, in any grouping", () => {
+    expect(dialogProblems([turnOf("host", "a", [1]), turnOf("note", "n"), turnOf("guest", "b", [3, 2])], 3)).toEqual([]);
+  });
+
+  it("names the lines no speaker turn covers", () => {
+    expect(missingLines([turnOf("host", "a", [1]), turnOf("guest", "b", [4, 9])], 4)).toEqual([2, 3]);
+    expect(dialogProblems([turnOf("host", "a", [1]), turnOf("guest", "b", [4])], 4)).toEqual([expect.stringContaining("行 2, 3 の発言")]);
+  });
+
+  it("does not let a note cover speech", () => {
+    expect(missingLines([turnOf("note", "n", [1])], 1)).toEqual([1]);
+  });
+
+  it.each([
+    ["no turns", []],
+    ["only notes", [turnOf("note", "n")]],
+  ])("reports %s as having no speech", (_name, turns) => {
+    expect(dialogProblems(turns, 2)).toEqual(["発言が一つもありません。"]);
+  });
+
+  it("finds every dropped line (generated)", () => {
+    Array.from({ length: 200 }, (_unused, index) => index + 1).forEach((seed) => {
+      const random = lcg(seed);
+      const lineCount = 1 + Math.floor(random() * 30);
+      const kept = Array.from({ length: lineCount }, (_line, line) => line + 1).filter(() => random() > 0.3);
+      const expected = Array.from({ length: lineCount }, (_line, line) => line + 1).filter((line) => !kept.includes(line));
+      expect(missingLines([turnOf("guest", "x", kept)], lineCount)).toEqual(expected);
+    });
   });
 });
 
 describe("joinTurns", () => {
   it("joins one speaker's turns split by a batch boundary, but never notes", () => {
     const turns: Turn[] = [
-      { kind: "guest", text: "前半" },
-      { kind: "guest", text: "後半" },
-      { kind: "note", text: "注1" },
-      { kind: "note", text: "注2" },
-      { kind: "host", text: "質問" },
+      turnOf("guest", "前半", [1]),
+      turnOf("guest", "後半", [2]),
+      turnOf("note", "注1"),
+      turnOf("note", "注2"),
+      turnOf("host", "質問", [3]),
     ];
-    expect(joinTurns(turns)).toEqual([
-      { kind: "guest", text: "前半後半" },
-      { kind: "note", text: "注1" },
-      { kind: "note", text: "注2" },
-      { kind: "host", text: "質問" },
-    ]);
+    expect(joinTurns(turns)).toEqual([turnOf("guest", "前半後半", [1, 2]), turnOf("note", "注1"), turnOf("note", "注2"), turnOf("host", "質問", [3])]);
   });
 
   it("is empty for no turns", () => {
@@ -166,9 +197,9 @@ describe("joinTurns", () => {
   });
 
   it("names speakers and leaves notes as plain paragraphs", () => {
-    expect(renderTurn({ kind: "guest", text: "答え" }, NAMES)).toBe("中島：答え");
-    expect(renderTurn({ kind: "other", text: "声" }, NAMES)).toBe("参加者：声");
-    expect(renderTurn({ kind: "note", text: "説明" }, NAMES)).toBe("説明");
+    expect(renderTurn(turnOf("guest", "答え"), NAMES)).toBe("中島：答え");
+    expect(renderTurn(turnOf("other", "声"), NAMES)).toBe("参加者：声");
+    expect(renderTurn(turnOf("note", "説明"), NAMES)).toBe("説明");
   });
 });
 
@@ -185,12 +216,12 @@ const outline: BlogOutline = {
 
 describe("renderBlog", () => {
   it("writes the opening, the sections with speech and every chapter", () => {
-    const article = renderBlog(outline, [[{ kind: "host", text: "質問" }], [], [{ kind: "guest", text: "答え" }]]);
+    const article = renderBlog(outline, [[turnOf("host", "質問")], [], [turnOf("guest", "答え")]]);
     expect(article).toBe("# 題\n\n導入\n\n## 最初\n\n聞き手：質問\n\n## 最後\n\n中島：答え\n\n## チャプター\n\n0:00 最初\n1:10 空\n1:02:05 最後\n");
   });
 
   it("leaves out an empty lead and sections it was given no turns for", () => {
-    expect(renderBlog({ ...outline, lead: "" }, [[{ kind: "host", text: "質問" }]])).toBe(
+    expect(renderBlog({ ...outline, lead: "" }, [[turnOf("host", "質問")]])).toBe(
       "# 題\n\n## 最初\n\n聞き手：質問\n\n## チャプター\n\n0:00 最初\n1:10 空\n1:02:05 最後\n",
     );
   });
@@ -210,5 +241,9 @@ describe("opening", () => {
 
   it("rejects an opening without a title", () => {
     expect(() => parseOpening("導入だけ")).toThrow(/title/);
+  });
+
+  it.each(["# \n\n導入", "#  \n導入", "# "])("rejects a blank title: %j", (markdown) => {
+    expect(() => parseOpening(markdown)).toThrow(/title/);
   });
 });
