@@ -44,7 +44,7 @@ describe("buildOpeningRewritePrompt", () => {
   });
 });
 
-const SPEAKERS = { host: "聞き手", guest: "中島", other: "参加者" };
+const BODY = ["聞き手：こんにちは", "中島：どうも", "ここで話題が変わります。"];
 
 describe("readOpeningReply", () => {
   it("reads and trims the title and lead from a fenced reply", () => {
@@ -61,21 +61,23 @@ describe("openingProblems", () => {
     { title: "題", lead: "導入の文。\n\n二段落目。" },
     { title: "題", lead: "" },
     { title: "題", lead: "中島さんは #タグ について語りました。" },
+    { title: "題", lead: "中島：「どうも」から始まった対談です。" },
+    { title: "題", lead: "中島：インタビューでは AI の話をしました。" },
   ])("accepts %j", (opening) => {
-    expect(openingProblems(opening, SPEAKERS)).toEqual([]);
+    expect(openingProblems(opening, BODY)).toEqual([]);
   });
 
   it.each([
     { title: "", lead: "導入" },
     { title: "題\n二行目", lead: "導入" },
   ])("rejects a blank or multi-line title: %j", (opening) => {
-    expect(openingProblems(opening, SPEAKERS)).toEqual([expect.stringContaining("題名")]);
+    expect(openingProblems(opening, BODY)).toEqual([expect.stringContaining("題名")]);
   });
 
-  it.each(["導入\n\n## 節\n\n本文", "導入\n\n聞き手：こんにちは", "導入\n中島：どうも", "導入\n  参加者：声"])(
+  it.each(["導入\n\n## 節\n\n本文", "導入\n\n聞き手：こんにちは", "導入\n  中島：どうも ", "導入\n\nここで話題が変わります。", "### 小見出し"])(
     "rejects a lead that carries the body: %j",
     (lead) => {
-      expect(openingProblems({ title: "題", lead }, SPEAKERS)).toEqual([expect.stringContaining("導入に見出しや発言")]);
+      expect(openingProblems({ title: "題", lead }, BODY)).toEqual([expect.stringContaining("導入に見出しや発言")]);
     },
   );
 });

@@ -93,6 +93,7 @@ describe("writeBlog", () => {
   it.each([
     ["a heading", "直した導入\n\n## あいさつ\n\n聞き手：こんにちは"],
     ["a speaker's line without a heading", "直した導入\n\n聞き手：こんにちは\n\n中島：どうも"],
+    ["one copied turn", "直した導入\n中島：どうも"],
   ])("asks once more when the rewritten lead carries the body as %s, and keeps the dialog once", async (_name, lead) => {
     const wholeArticle = JSON.stringify({ title: "新しい題", lead });
     const fake = fakeRunner([OUTLINE, DIALOG, wholeArticle, REWRITE], [DIRTY_PLAN, CLEAN_PLAN]);

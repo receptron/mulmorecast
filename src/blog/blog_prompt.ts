@@ -1,7 +1,6 @@
 import { isRecord } from "../is_record.js";
 import { extractJsonObject } from "../llm/extract_json.js";
 import type { BlogOpening } from "./blog_markdown.js";
-import type { SpeakerNames } from "./blog_outline.js";
 
 const REWRITE_INSTRUCTIONS = [
   "次はインタビュー記事の題名と導入です。記事全体を文章の検査ツール chaff が点検した書き直し計画（JSON）に従って、この題名と導入だけを書き直してください。",
@@ -27,13 +26,16 @@ export const readOpeningReply = (reply: string): BlogOpening => {
   return isOpeningJson(json) ? { title: json.title.trim(), lead: json.lead.trim() } : { title: "", lead: "" };
 };
 
-const carriesBody = (lead: string, speakers: SpeakerNames): boolean => {
-  const turnPrefixes = Object.values(speakers).map((name) => `${name}：`);
-  return lead.split("\n").some((line) => line.trimStart().startsWith("#") || turnPrefixes.some((prefix) => line.trimStart().startsWith(prefix)));
+const MARKDOWN_HEADING = /^#{1,6} /;
+
+// Compared with the paragraphs actually printed below the lead, so a lead that only quotes a speaker is still accepted.
+const carriesBody = (lead: string, bodyParagraphs: readonly string[]): boolean => {
+  const body = new Set(bodyParagraphs.map((paragraph) => paragraph.trim()));
+  return lead.split("\n").some((line) => MARKDOWN_HEADING.test(line.trimStart()) || body.has(line.trim()));
 };
 
-// The dialog is rendered after the lead, so a heading or a speaker's line in the lead would print the body twice.
-export const openingProblems = ({ title, lead }: BlogOpening, speakers: SpeakerNames): string[] => [
+// The dialog is rendered after the lead, so a heading or a copied body paragraph in the lead would print the body twice.
+export const openingProblems = ({ title, lead }: BlogOpening, bodyParagraphs: readonly string[]): string[] => [
   ...(title === "" || title.includes("\n") ? ["題名が空か、複数行になっています。題名は一行にしてください。"] : []),
-  ...(carriesBody(lead, speakers) ? ["導入に見出しや発言が入っています。導入の段落だけにしてください。"] : []),
+  ...(carriesBody(lead, bodyParagraphs) ? ["導入に見出しや発言が入っています。導入の段落だけにしてください。"] : []),
 ];

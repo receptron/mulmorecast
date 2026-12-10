@@ -9,12 +9,17 @@ export interface BlogOpening {
 
 export const renderOpening = ({ title, lead }: BlogOpening): string => (lead === "" ? `# ${title}\n` : `# ${title}\n\n${lead}\n`);
 
-const renderSection = (heading: string, turns: readonly Turn[], outline: BlogOutline): string =>
-  [`## ${heading}`, ...joinTurns(turns).map((turn) => renderTurn(turn, outline.speakers))].join("\n\n");
+const renderTurns = (turns: readonly Turn[], outline: BlogOutline): string[] => joinTurns(turns).map((turn) => renderTurn(turn, outline.speakers));
+
+const renderSection = (heading: string, turns: readonly Turn[], outline: BlogOutline): string => [`## ${heading}`, ...renderTurns(turns, outline)].join("\n\n");
 
 // YouTube reads "m:ss heading" lines as chapters, so the list can be pasted into a description as it is.
 const renderChapters = (outline: BlogOutline): string =>
   ["## チャプター", outline.sections.map((section) => `${formatTimestamp(section.start_s)} ${section.title}`).join("\n")].join("\n\n");
+
+// Every paragraph the body prints, so a rewritten lead can be checked for repeating any of them.
+export const renderedBodyParagraphs = (outline: BlogOutline, sectionTurns: readonly (readonly Turn[])[]): string[] =>
+  sectionTurns.flatMap((turns) => renderTurns(turns, outline));
 
 // sectionTurns[i] holds the dialog of outline.sections[i]; a section with no speech keeps its heading in the chapters only.
 export const renderBlog = (outline: BlogOutline, sectionTurns: readonly (readonly Turn[])[]): string => {

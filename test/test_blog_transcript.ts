@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { splitSectionsIntoBatches } from "../src/blog/blog_batches.js";
-import { renderBlog } from "../src/blog/blog_markdown.js";
+import { renderBlog, renderedBodyParagraphs } from "../src/blog/blog_markdown.js";
 import { type BlogOutline, buildBlogOutlinePrompt, DEFAULT_SPEAKER_NAMES, parseBlogOutlineReply } from "../src/blog/blog_outline.js";
 import { buildDialogPrompt, dialogProblems, joinTurns, missingLines, parseDialogReply, renderTurn, type Turn, unknownLines } from "../src/blog/dialog.js";
 import type { Chapter } from "../src/podcast/chapters.js";
@@ -230,5 +230,12 @@ describe("renderBlog", () => {
     expect(renderBlog({ ...outline, lead: "" }, [[turnOf("host", "質問")]])).toBe(
       "# 題\n\n## 最初\n\n聞き手：質問\n\n## チャプター\n\n0:00 最初\n1:10 空\n1:02:05 最後\n",
     );
+  });
+});
+
+describe("renderedBodyParagraphs", () => {
+  it("lists the joined, named turns and notes the body prints, in order", () => {
+    const turns = [[turnOf("host", "質問", [1]), turnOf("note", "説明")], [], [turnOf("guest", "前半", [1]), turnOf("guest", "後半", [2])]];
+    expect(renderedBodyParagraphs(outline, turns)).toEqual(["聞き手：質問", "説明", "中島：前半後半"]);
   });
 });

@@ -9,7 +9,7 @@ import { askWithOneRetry } from "../publish/ask_with_retry.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { splitSectionsIntoBatches } from "./blog_batches.js";
-import { renderBlog, renderOpening } from "./blog_markdown.js";
+import { renderBlog, renderedBodyParagraphs, renderOpening } from "./blog_markdown.js";
 import { type BlogOutline, buildBlogOutlinePrompt, parseBlogOutlineReply } from "./blog_outline.js";
 import { buildOpeningRewritePrompt, openingProblems, readOpeningReply } from "./blog_prompt.js";
 import { buildDialogPrompt, dialogProblems, parseDialogReply, type Turn } from "./dialog.js";
@@ -51,9 +51,10 @@ const writeDialog = async (text: TextModel, transcript: Transcript, outline: Blo
 };
 
 // Only the title and lead are the editor's words; the dialog stays what was said, so a rewrite never touches it.
-const rewriteOpening = async (text: TextModel, outline: BlogOutline, planJson: string): Promise<BlogOutline> => {
+const rewriteOpening = async (text: TextModel, outline: BlogOutline, sectionTurns: Turn[][], planJson: string): Promise<BlogOutline> => {
   const prompt = buildOpeningRewritePrompt(renderOpening(outline), planJson);
-  const opening = await askWithOneRetry(text, prompt, readOpeningReply, (reply) => openingProblems(reply, outline.speakers));
+  const bodyParagraphs = renderedBodyParagraphs(outline, sectionTurns);
+  const opening = await askWithOneRetry(text, prompt, readOpeningReply, (reply) => openingProblems(reply, bodyParagraphs));
   return { ...outline, ...opening };
 };
 
@@ -66,7 +67,7 @@ const checkAndFixOpening = async (tools: Toolkit, outline: BlogOutline, sectionT
   if (!needsRewrite(before)) {
     return { before, after: before, rewritten: false };
   }
-  const rewritten = await rewriteOpening(tools.text, outline, planJson);
+  const rewritten = await rewriteOpening(tools.text, outline, sectionTurns, planJson);
   await writeFile(outputPath, renderBlog(rewritten, sectionTurns));
   return { before, after: parseFixPlan(await planFixes(tools.run, outputPath)), rewritten: true };
 };
