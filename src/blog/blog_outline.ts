@@ -5,6 +5,7 @@ import { type Chapter, toChapter } from "../podcast/chapters.js";
 import { formatTranscriptLines } from "../transcript/timestamps.js";
 import { placeSections } from "../transcript/sections.js";
 import type { Transcript } from "../transcript/transcript.js";
+import { toInlineText } from "./inline_text.js";
 
 export type SpeakerNames = Record<Speaker, string>;
 
@@ -39,12 +40,17 @@ export const buildBlogOutlinePrompt = (transcript: Transcript): string =>
 
 const readText = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
 
+const readName = (value: unknown): string | undefined => {
+  const name = typeof value === "string" ? toInlineText(value) : "";
+  return name === "" ? undefined : name;
+};
+
 const readSpeakers = (value: unknown): SpeakerNames => {
   const names = isRecord(value) ? value : {};
   return {
-    host: readText(names["host"]) ?? DEFAULT_SPEAKER_NAMES.host,
-    guest: readText(names["guest"]) ?? DEFAULT_SPEAKER_NAMES.guest,
-    other: readText(names["other"]) ?? DEFAULT_SPEAKER_NAMES.other,
+    host: readName(names["host"]) ?? DEFAULT_SPEAKER_NAMES.host,
+    guest: readName(names["guest"]) ?? DEFAULT_SPEAKER_NAMES.guest,
+    other: readName(names["other"]) ?? DEFAULT_SPEAKER_NAMES.other,
   };
 };
 
@@ -53,7 +59,11 @@ const isOutline = (value: unknown): boolean => isRecord(value) && "sections" in 
 const readSections = (json: Record<string, unknown>, transcript: Transcript, minSection_s: number): Chapter[] => {
   const entries = Array.isArray(json["sections"]) ? json["sections"] : [];
   return placeSections(
-    entries.map(toChapter).filter((section) => section !== undefined),
+    entries
+      .map(toChapter)
+      .filter((section) => section !== undefined)
+      .map((section) => ({ ...section, title: toInlineText(section.title) }))
+      .filter((section) => section.title !== ""),
     transcript,
     minSection_s,
   );

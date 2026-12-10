@@ -94,6 +94,24 @@ describe("writeBlog", () => {
     expect(fake.calls[2]?.input).toContain("要約せず");
   });
 
+  it.each([
+    ["no JSON", "骨組みです"],
+    ["no usable sections", JSON.stringify({ title: "題", sections: [] })],
+  ])("asks once more when the outline reply has %s", async (_name, badOutline) => {
+    const fake = fakeRunner([badOutline, OUTLINE, DIALOG], [CLEAN_PLAN]);
+    const outputPath = path.join(testDir, "unusable.blog.md");
+    await writeBlog(writeTranscript("unusable", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
+    expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE);
+    expect(fake.calls[1]?.input).toContain("骨組みが使えません");
+  });
+
+  it("fails after one retry when the outline stays unusable", async () => {
+    const fake = fakeRunner(["骨組みです", "まだです"], []);
+    await expect(writeBlog(writeTranscript("never", TRANSCRIPT), path.join(testDir, "never.blog.md"), builtinToolkit(fake.run))).rejects.toThrow(
+      /after one retry/,
+    );
+  });
+
   it("asks once more when the outline's lead carries a heading", async () => {
     const badOutline = JSON.stringify({
       title: "題",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { splitSectionsIntoBatches } from "../src/blog/blog_batches.js";
 import { renderBlog, renderedBodyParagraphs } from "../src/blog/blog_markdown.js";
+import { toInlineText } from "../src/blog/inline_text.js";
 import { type BlogOutline, buildBlogOutlinePrompt, DEFAULT_SPEAKER_NAMES, parseBlogOutlineReply } from "../src/blog/blog_outline.js";
 import {
   type BatchSize,
@@ -216,12 +217,18 @@ describe("summary check", () => {
     expect(keptTextRatio([turnOf("guest", "ああ", [1]), turnOf("note", "ああああ")], 4)).toBe(0.5);
   });
 
-  it("counts a speaker's repeated words once, so repeating a turn does not pass a summary", () => {
+  it("counts the same turn claimed twice once, so repeating it does not pass a summary", () => {
     const half = "あ".repeat(MIN_SOURCE_CHARS_FOR_RATIO / 2 - 1);
-    const repeated = [turnOf("guest", half, [1]), turnOf("guest", half, [1, 2])];
+    const repeated = [turnOf("guest", half, [2, 1]), turnOf("guest", half, [1, 2])];
     expect(keptTextRatio(repeated, MIN_SOURCE_CHARS_FOR_RATIO)).toBeLessThan(MIN_KEPT_TEXT_RATIO);
     expect(dialogProblems(repeated, measureBatch(batch))).toEqual([expect.stringContaining("要約せず")]);
     expect(keptTextRatio([turnOf("host", "はい"), turnOf("guest", "はい")], 4)).toBe(1);
+  });
+
+  it("counts the same words said on different lines each time", () => {
+    const line = "い".repeat(80);
+    const said = [turnOf("guest", line, [1]), turnOf("guest", line, [2]), turnOf("guest", line, [3])];
+    expect(keptTextRatio(said, 240)).toBe(1);
   });
 
   it("refuses a reply that keeps every line number but summarizes the text", () => {
@@ -302,5 +309,25 @@ describe("renderedBodyParagraphs", () => {
   it("lists the joined, named turns and notes the body prints, in order", () => {
     const turns = [[turnOf("host", "質問", [1]), turnOf("note", "説明")], [], [turnOf("guest", "前半", [1]), turnOf("guest", "後半", [2])]];
     expect(renderedBodyParagraphs(outline, turns)).toEqual(["聞き手：質問", "説明", "中島：前半後半"]);
+  });
+});
+
+describe("toInlineText", () => {
+  it.each([
+    ["一行", "一行"],
+    [" 前\n\n## 節\n後 ", "前 ## 節 後"],
+    ["## 見出しのふり", "見出しのふり"],
+    ["#1 の話", "#1 の話"],
+    ["中島\n聡", "中島 聡"],
+  ])("makes %j one line: %j", (text, expected) => {
+    expect(toInlineText(text)).toBe(expected);
+  });
+
+  it("is applied to turns, names and section titles from the model", () => {
+    expect(parseDialogReply('{"turns":[{"speaker":"note","text":"# 注\\n## 節"}]}')).toEqual([turnOf("note", "注 ## 節")]);
+    const reply = '{"title":"題","speakers":{"guest":"中島\\n# x"},"sections":[{"start":"0:00","title":"話\\n## 偽"},{"start":"0:00","title":"#  "}]}';
+    const parsed = parseBlogOutlineReply(reply, { language: "ja", segments: [segment(0, "こんにちは")] });
+    expect(parsed.speakers.guest).toBe("中島 # x");
+    expect(parsed.sections.map((section) => section.title)).toEqual(["話 ## 偽"]);
   });
 });

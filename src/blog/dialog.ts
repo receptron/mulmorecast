@@ -4,6 +4,7 @@ import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTimestamp } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
 import type { SpeakerNames } from "./blog_outline.js";
+import { toInlineText } from "./inline_text.js";
 
 export type TurnKind = Speaker | "note";
 
@@ -51,7 +52,7 @@ const toTurn = (entry: unknown): Turn | undefined => {
   if (!isRecord(entry) || !isTurnKind(entry["speaker"]) || typeof entry["text"] !== "string") {
     return undefined;
   }
-  const text = entry["text"].trim();
+  const text = toInlineText(entry["text"]);
   const kind = entry["speaker"];
   return text === "" ? undefined : { kind, text, lines: kind === "note" ? [] : readLines(entry["lines"]) };
 };
@@ -94,10 +95,12 @@ export const measureBatch = (batch: Transcript): BatchSize => ({
 });
 
 // The share of the batch's text the speakers' turns keep; notes are the editor's words, not speech.
-// A speaker's words repeated verbatim count once, so repeating a turn cannot stand in for the speech it left out.
+const claimKey = (turn: Turn): string => JSON.stringify([turn.kind, turn.text, [...turn.lines].sort((left, right) => left - right)]);
+
+// The same turn claimed twice counts once, so repeating it cannot stand in for missing speech; the same words said on other lines still count.
 export const keptTextRatio = (turns: readonly Turn[], sourceChars: number): number => {
-  const spoken = new Set(turns.filter((turn) => turn.kind !== "note").map((turn) => `${turn.kind}\n${turn.text}`));
-  return [...spoken].reduce((total, key) => total + countTextChars(key.slice(key.indexOf("\n") + 1)), 0) / sourceChars;
+  const spoken = new Map(turns.filter((turn) => turn.kind !== "note").map((turn) => [claimKey(turn), turn.text]));
+  return [...spoken.values()].reduce((total, text) => total + countTextChars(text), 0) / sourceChars;
 };
 
 const summaryProblems = (turns: readonly Turn[], sourceChars: number): string[] =>

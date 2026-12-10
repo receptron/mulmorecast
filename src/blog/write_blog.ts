@@ -27,14 +27,28 @@ export interface BlogResult {
 // chaffjs exports no checking API for Node, so its CLI runs under the same Node as this process.
 const chaffBinPath = (): string => path.join(path.dirname(fileURLToPath(import.meta.resolve("chaffjs"))), "..", "bin", "chaff.js");
 
+type OutlineReading = { outline: BlogOutline } | { problem: string };
+
+// An unusable reply becomes a problem rather than a throw, so it is asked for once more like an opening with the wrong shape.
+const readOutline = (reply: string, transcript: Transcript): OutlineReading => {
+  try {
+    return { outline: parseBlogOutlineReply(reply, transcript) };
+  } catch (error) {
+    return { problem: error instanceof Error ? error.message : String(error) };
+  }
+};
+
 // The dialog does not exist yet, so the opening is checked for its shape only (one-line title, no headings in the lead).
-const askForOutline = async (text: TextModel, transcript: Transcript): Promise<BlogOutline> =>
-  askWithOneRetry(
-    text,
-    buildBlogOutlinePrompt(transcript),
-    (reply) => parseBlogOutlineReply(reply, transcript),
-    (outline) => openingProblems(outline, []),
-  );
+const outlineProblems = (reading: OutlineReading): string[] =>
+  "problem" in reading ? [`骨組みが使えません（${reading.problem}）。指定の形の JSON で、題名と節を入れてください。`] : openingProblems(reading.outline, []);
+
+const askForOutline = async (text: TextModel, transcript: Transcript): Promise<BlogOutline> => {
+  const reading = await askWithOneRetry(text, buildBlogOutlinePrompt(transcript), (reply) => readOutline(reply, transcript), outlineProblems);
+  if ("problem" in reading) {
+    throw new Error(reading.problem);
+  }
+  return reading.outline;
+};
 
 // Batches are asked one after another, like caption batches, rather than all at once against the model's rate limits.
 const askForSectionTurns = async (text: TextModel, outline: BlogOutline, batches: readonly Transcript[], title: string): Promise<Turn[]> => {
