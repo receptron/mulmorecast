@@ -7,6 +7,7 @@ import {
   buildDialogPrompt,
   countTextChars,
   dialogProblems,
+  joinText,
   keptTextRatio,
   measureBatch,
   MIN_KEPT_TEXT_RATIO,
@@ -215,6 +216,14 @@ describe("summary check", () => {
     expect(keptTextRatio([turnOf("guest", "ああ", [1]), turnOf("note", "ああああ")], 4)).toBe(0.5);
   });
 
+  it("counts a speaker's repeated words once, so repeating a turn does not pass a summary", () => {
+    const half = "あ".repeat(MIN_SOURCE_CHARS_FOR_RATIO / 2 - 1);
+    const repeated = [turnOf("guest", half, [1]), turnOf("guest", half, [1, 2])];
+    expect(keptTextRatio(repeated, MIN_SOURCE_CHARS_FOR_RATIO)).toBeLessThan(MIN_KEPT_TEXT_RATIO);
+    expect(dialogProblems(repeated, measureBatch(batch))).toEqual([expect.stringContaining("要約せず")]);
+    expect(keptTextRatio([turnOf("host", "はい"), turnOf("guest", "はい")], 4)).toBe(1);
+  });
+
   it("refuses a reply that keeps every line number but summarizes the text", () => {
     const summary = [turnOf("guest", "要約", [1, 2])];
     expect(dialogProblems(summary, measureBatch(batch))).toEqual([expect.stringContaining("要約せず")]);
@@ -241,6 +250,21 @@ describe("joinTurns", () => {
 
   it("is empty for no turns", () => {
     expect(joinTurns([])).toEqual([]);
+  });
+
+  it("puts the space back between two halves of a space-delimited sentence", () => {
+    expect(joinTurns([turnOf("guest", "hello", [1]), turnOf("guest", "world", [2])])).toEqual([turnOf("guest", "hello world", [1, 2])]);
+  });
+
+  it.each([
+    ["前半", "後半", "前半後半"],
+    ["hello,", "world", "hello, world"],
+    ["2024", "年に", "2024年に"],
+    ["AI の話", "です", "AI の話です"],
+    ["and", "(maybe)", "and (maybe)"],
+    ["日本語。", "Next", "日本語。Next"],
+  ])("joins %j and %j as %j", (before, after, expected) => {
+    expect(joinText(before, after)).toBe(expected);
   });
 
   it("names speakers and leaves notes as plain paragraphs", () => {

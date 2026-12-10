@@ -94,8 +94,11 @@ export const measureBatch = (batch: Transcript): BatchSize => ({
 });
 
 // The share of the batch's text the speakers' turns keep; notes are the editor's words, not speech.
-export const keptTextRatio = (turns: readonly Turn[], sourceChars: number): number =>
-  turns.filter((turn) => turn.kind !== "note").reduce((total, turn) => total + countTextChars(turn.text), 0) / sourceChars;
+// A speaker's words repeated verbatim count once, so repeating a turn cannot stand in for the speech it left out.
+export const keptTextRatio = (turns: readonly Turn[], sourceChars: number): number => {
+  const spoken = new Set(turns.filter((turn) => turn.kind !== "note").map((turn) => `${turn.kind}\n${turn.text}`));
+  return [...spoken].reduce((total, key) => total + countTextChars(key.slice(key.indexOf("\n") + 1)), 0) / sourceChars;
+};
 
 const summaryProblems = (turns: readonly Turn[], sourceChars: number): string[] =>
   sourceChars >= MIN_SOURCE_CHARS_FOR_RATIO && keptTextRatio(turns, sourceChars) < MIN_KEPT_TEXT_RATIO
@@ -117,6 +120,13 @@ export const dialogProblems = (turns: readonly Turn[], { lineCount, sourceChars 
   ];
 };
 
+const LATIN_WORD_END = /[\p{Script=Latin}\d.,;:!?'")\]]$/u;
+const LATIN_WORD_START = /^[\p{Script=Latin}\d'"([]/u;
+
+// Turns are trimmed, so two halves of an English sentence need their space back; Japanese halves join as they are.
+export const joinText = (before: string, after: string): string =>
+  LATIN_WORD_END.test(before) && LATIN_WORD_START.test(after) ? `${before} ${after}` : `${before}${after}`;
+
 // A batch boundary can fall in the middle of one person's answer; the two halves read as one turn.
 export const joinTurns = (turns: readonly Turn[]): Turn[] =>
   turns.reduce<Turn[]>((joined, turn) => {
@@ -124,7 +134,7 @@ export const joinTurns = (turns: readonly Turn[]): Turn[] =>
     if (previous?.kind !== turn.kind || turn.kind === "note") {
       return [...joined, turn];
     }
-    return [...joined.slice(0, -1), { kind: turn.kind, text: `${previous.text}${turn.text}`, lines: [...previous.lines, ...turn.lines] }];
+    return [...joined.slice(0, -1), { kind: turn.kind, text: joinText(previous.text, turn.text), lines: [...previous.lines, ...turn.lines] }];
   }, []);
 
 export const renderTurn = (turn: Turn, speakers: SpeakerNames): string => (turn.kind === "note" ? turn.text : `${speakers[turn.kind]}：${turn.text}`);
