@@ -91,8 +91,8 @@ const runBlog = async (command: BlogCommand, tools: Toolkit): Promise<void> => {
   const { before, after, rewritten, shortSections } = blog;
   const findings = (summary: typeof before): string => `${String(summary.ruleCount)} rules, ${String(summary.signalCount)} signals`;
   console.log(rewritten ? `chaff: ${findings(before)} -> rewritten -> ${findings(after)}` : "chaff: nothing to fix");
-  shortSections.forEach((title) => {
-    console.warn(`blog: section "${title}" is much shorter than what was said, even after asking again; check it is not a summary`);
+  shortSections.forEach(({ start_s, title }) => {
+    console.warn(`blog: section ${formatTimestamp(start_s)} "${title}" is much shorter than what was said, even after asking again; check it is not a summary`);
   });
   console.log(blogPath);
 };

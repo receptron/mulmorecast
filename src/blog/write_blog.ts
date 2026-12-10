@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { builtinToolkit } from "../providers/load_toolkit.js";
+import type { Chapter } from "../podcast/chapters.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import { BLOG_CHECK_PACKAGES, requireOptionalPackages } from "../optional_packages.js";
 import type { CommandRunner } from "../run_command.js";
@@ -23,7 +24,7 @@ export interface BlogResult {
   after: FixPlanSummary;
   rewritten: boolean;
   // Sections with a batch still much shorter than its speech after asking again: kept, but worth reading for a summary.
-  shortSections: string[];
+  shortSections: Chapter[];
 }
 
 // chaffjs exports no checking API for Node, so its CLI runs under the same Node as this process.
@@ -82,7 +83,7 @@ const askForSectionTurns = async (text: TextModel, outline: BlogOutline, batches
 
 interface Dialog {
   sectionTurns: Turn[][];
-  shortSections: string[];
+  shortSections: Chapter[];
 }
 
 const writeDialog = async (text: TextModel, transcript: Transcript, outline: BlogOutline): Promise<Dialog> => {
@@ -91,7 +92,7 @@ const writeDialog = async (text: TextModel, transcript: Transcript, outline: Blo
     const { turns, short } = await askForSectionTurns(text, outline, batches, section.title);
     dialog.sectionTurns.push(turns);
     if (short) {
-      dialog.shortSections.push(section.title);
+      dialog.shortSections.push(section);
     }
   }
   return dialog;
