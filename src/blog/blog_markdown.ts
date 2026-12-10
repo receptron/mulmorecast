@@ -25,20 +25,27 @@ export const renderBlog = (outline: BlogOutline, sectionTurns: readonly (readonl
   return `${[renderOpening(outline).trimEnd(), ...sections, renderChapters(outline)].join("\n\n")}\n`;
 };
 
-// The inverse of renderOpening, for a rewritten opening: the first "# " line is the title, the rest the lead.
-export const parseOpening = (markdown: string): BlogOpening => {
+const splitOpening = (markdown: string): { titleLine: string | undefined; leadLines: string[] } => {
   const lines = markdown.trim().split("\n");
   const titleAt = lines.findIndex((line) => line.startsWith("# "));
-  if (titleAt === -1) {
-    throw new Error("the rewritten opening has no '# ' title line");
+  return titleAt === -1 ? { titleLine: undefined, leadLines: [] } : { titleLine: lines.at(titleAt), leadLines: lines.slice(titleAt + 1) };
+};
+
+// What is wrong with a rewritten opening; a heading after the title means the reply carried article body, which would repeat the dialog.
+export const openingProblems = (markdown: string): string[] => {
+  const { titleLine, leadLines } = splitOpening(markdown);
+  if (titleLine === undefined || titleLine.slice("# ".length).trim() === "") {
+    return ["「# 題名」の行がないか、題名が空です。"];
   }
-  const title = (lines.at(titleAt) ?? "").slice("# ".length).trim();
-  if (title === "") {
-    throw new Error("the rewritten opening has a blank title");
+  return leadLines.some((line) => line.startsWith("#")) ? ["題名と導入のほかに見出しや本文が入っています。題名の行と導入の段落だけにしてください。"] : [];
+};
+
+// The inverse of renderOpening, for a rewritten opening: the first "# " line is the title, the rest the lead.
+export const parseOpening = (markdown: string): BlogOpening => {
+  const problems = openingProblems(markdown);
+  if (problems.length > 0) {
+    throw new Error(`the rewritten opening is malformed: ${problems.join(" ")}`);
   }
-  const lead = lines
-    .slice(titleAt + 1)
-    .join("\n")
-    .trim();
-  return { title, lead };
+  const { titleLine = "", leadLines } = splitOpening(markdown);
+  return { title: titleLine.slice("# ".length).trim(), lead: leadLines.join("\n").trim() };
 };

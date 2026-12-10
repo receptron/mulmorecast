@@ -9,7 +9,7 @@ import { askWithOneRetry } from "../publish/ask_with_retry.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { splitSectionsIntoBatches } from "./blog_batches.js";
-import { parseOpening, renderBlog, renderOpening } from "./blog_markdown.js";
+import { openingProblems, parseOpening, renderBlog, renderOpening } from "./blog_markdown.js";
 import { type BlogOutline, buildBlogOutlinePrompt, parseBlogOutlineReply } from "./blog_outline.js";
 import { buildOpeningRewritePrompt, extractMarkdown } from "./blog_prompt.js";
 import { buildDialogPrompt, dialogProblems, parseDialogReply, type Turn } from "./dialog.js";
@@ -52,8 +52,8 @@ const writeDialog = async (text: TextModel, transcript: Transcript, outline: Blo
 
 // Only the title and lead are the editor's words; the dialog stays what was said, so a rewrite never touches it.
 const rewriteOpening = async (text: TextModel, outline: BlogOutline, planJson: string): Promise<BlogOutline> => {
-  const reply = await text.ask(buildOpeningRewritePrompt(renderOpening(outline), planJson));
-  return { ...outline, ...parseOpening(extractMarkdown(reply)) };
+  const markdown = await askWithOneRetry(text, buildOpeningRewritePrompt(renderOpening(outline), planJson), extractMarkdown, openingProblems);
+  return { ...outline, ...parseOpening(markdown) };
 };
 
 const planFixes = (run: CommandRunner, articlePath: string): Promise<string> =>

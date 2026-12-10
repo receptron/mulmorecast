@@ -89,6 +89,15 @@ describe("writeBlog", () => {
     );
   });
 
+  it("asks once more when the rewrite carries the article body, and keeps the dialog once", async () => {
+    const wholeArticle = "# 新しい題\n\n直した導入\n\n## あいさつ\n\n聞き手：こんにちは";
+    const fake = fakeRunner([OUTLINE, DIALOG, wholeArticle, "# 新しい題\n\n直した導入"], [DIRTY_PLAN, CLEAN_PLAN]);
+    const outputPath = path.join(testDir, "whole.blog.md");
+    await writeBlog(writeTranscript("whole", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
+    expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE.replace("# 題\n\n導入", "# 新しい題\n\n直した導入"));
+    expect(fake.calls[4]?.input).toContain("見出しや本文");
+  });
+
   it("asks to transcribe first when the transcript is missing", async () => {
     const fake = fakeRunner([], []);
     await expect(writeBlog(path.join(testDir, "missing.transcript.json"), path.join(testDir, "x.md"), builtinToolkit(fake.run))).rejects.toThrow(

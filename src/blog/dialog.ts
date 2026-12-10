@@ -71,12 +71,23 @@ export const missingLines = (turns: readonly Turn[], lineCount: number): number[
   return Array.from({ length: lineCount }, (_unused, index) => index + 1).filter((line) => !covered.has(line));
 };
 
+// Lines outside the batch are a reply about some other text; a line named twice is fine, since one line can hold both speakers.
+export const unknownLines = (turns: readonly Turn[], lineCount: number): number[] => [
+  ...new Set(turns.flatMap((turn) => turn.lines).filter((line) => line < 1 || line > lineCount)),
+];
+
 export const dialogProblems = (turns: readonly Turn[], lineCount: number): string[] => {
   if (!turns.some((turn) => turn.kind !== "note")) {
     return ["発言が一つもありません。"];
   }
   const missing = missingLines(turns, lineCount);
-  return missing.length === 0 ? [] : [`行 ${missing.join(", ")} の発言が入っていません。すべての行を、どれかの発言の lines に入れてください。`];
+  const unknown = unknownLines(turns, lineCount);
+  return [
+    ...(missing.length === 0 ? [] : [`行 ${missing.join(", ")} の発言が入っていません。すべての行を、どれかの発言の lines に入れてください。`]),
+    ...(unknown.length === 0
+      ? []
+      : [`行 ${unknown.join(", ")} はこの書き起こしにありません。lines には 1 から ${String(lineCount)} の番号だけを入れてください。`]),
+  ];
 };
 
 // A batch boundary can fall in the middle of one person's answer; the two halves read as one turn.

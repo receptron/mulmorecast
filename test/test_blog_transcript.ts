@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { splitSectionsIntoBatches } from "../src/blog/blog_batches.js";
-import { parseOpening, renderBlog, renderOpening } from "../src/blog/blog_markdown.js";
+import { openingProblems, parseOpening, renderBlog, renderOpening } from "../src/blog/blog_markdown.js";
 import { type BlogOutline, buildBlogOutlinePrompt, DEFAULT_SPEAKER_NAMES, parseBlogOutlineReply } from "../src/blog/blog_outline.js";
-import { buildDialogPrompt, dialogProblems, joinTurns, missingLines, parseDialogReply, renderTurn, type Turn } from "../src/blog/dialog.js";
+import { buildDialogPrompt, dialogProblems, joinTurns, missingLines, parseDialogReply, renderTurn, type Turn, unknownLines } from "../src/blog/dialog.js";
 import type { Chapter } from "../src/podcast/chapters.js";
 import type { Transcript, TranscriptSegment } from "../src/transcript/transcript.js";
 
@@ -158,6 +158,12 @@ describe("dialogProblems", () => {
     expect(dialogProblems([turnOf("host", "a", [1]), turnOf("guest", "b", [4])], 4)).toEqual([expect.stringContaining("行 2, 3 の発言")]);
   });
 
+  it("names line numbers outside the batch, and allows a line named twice", () => {
+    expect(unknownLines([turnOf("guest", "x", [1, 1, 99, -2, 0, 2])], 2)).toEqual([99, -2, 0]);
+    expect(dialogProblems([turnOf("guest", "x", [1, 1, 99, 2])], 2)).toEqual([expect.stringContaining("行 99 はこの書き起こしにありません")]);
+    expect(dialogProblems([turnOf("host", "x", [1]), turnOf("guest", "y", [1, 2])], 2)).toEqual([]);
+  });
+
   it("does not let a note cover speech", () => {
     expect(missingLines([turnOf("note", "n", [1])], 1)).toEqual([1]);
   });
@@ -240,10 +246,22 @@ describe("opening", () => {
   });
 
   it("rejects an opening without a title", () => {
-    expect(() => parseOpening("導入だけ")).toThrow(/title/);
+    expect(() => parseOpening("導入だけ")).toThrow(/malformed/);
   });
 
   it.each(["# \n\n導入", "#  \n導入", "# "])("rejects a blank title: %j", (markdown) => {
-    expect(() => parseOpening(markdown)).toThrow(/title/);
+    expect(() => parseOpening(markdown)).toThrow(/malformed/);
+  });
+
+  it.each(["# 題\n\n導入\n\n## 節\n\n聞き手：本文", "# 題\n導入\n# もう一つ", "# 題\n導入\n### 小見出し"])(
+    "rejects an opening that carries more than title and lead: %j",
+    (markdown) => {
+      expect(openingProblems(markdown)).toEqual([expect.stringContaining("見出しや本文")]);
+      expect(() => parseOpening(markdown)).toThrow(/malformed/);
+    },
+  );
+
+  it("accepts a lead that mentions a hash mid-line", () => {
+    expect(openingProblems("# 題\n導入で #タグ に触れる")).toEqual([]);
   });
 });
