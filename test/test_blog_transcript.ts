@@ -12,6 +12,7 @@ import {
   keptTextRatio,
   isBareAcknowledgement,
   measureBatch,
+  summaryProblems,
   repeatedTurns,
   MIN_KEPT_TEXT_RATIO,
   MIN_SOURCE_CHARS_FOR_RATIO,
@@ -232,13 +233,13 @@ describe("summary check", () => {
     const withAcknowledgements: Transcript = { language: "ja", segments: [...batch.segments, segment(9, "はい。"), segment(10, "うんうん、なるほど。")] };
     expect(measureBatch(withAcknowledgements)).toEqual({ lineCount: 4, sourceChars: MIN_SOURCE_CHARS_FOR_RATIO });
     const folded = [turnOf("guest", "あ".repeat(MIN_SOURCE_CHARS_FOR_RATIO), [1, 2, 3, 4])];
-    expect(dialogProblems(folded, measureBatch(withAcknowledgements))).toEqual([]);
+    expect(summaryProblems(folded, measureBatch(withAcknowledgements))).toEqual([]);
   });
 
   it("draws the summary line at three quarters of the batch's text", () => {
     const size = { lineCount: 1, sourceChars: 200 };
-    expect(dialogProblems([turnOf("guest", "あ".repeat(150), [1])], size)).toEqual([]);
-    expect(dialogProblems([turnOf("guest", "あ".repeat(149), [1])], size)).toEqual([expect.stringContaining("要約せず")]);
+    expect(summaryProblems([turnOf("guest", "あ".repeat(150), [1])], size)).toEqual([]);
+    expect(summaryProblems([turnOf("guest", "あ".repeat(149), [1])], size)).toEqual([expect.stringContaining("要約せず")]);
   });
 
   it("counts only the speakers' text, not notes", () => {
@@ -266,15 +267,16 @@ describe("summary check", () => {
     expect(keptTextRatio(said, 240)).toBe(1);
   });
 
-  it("refuses a reply that keeps every line number but summarizes the text", () => {
+  it("flags a reply that keeps every line number but summarizes the text, apart from the refusing checks", () => {
     const summary = [turnOf("guest", "要約", [1, 2])];
-    expect(dialogProblems(summary, measureBatch(batch))).toEqual([expect.stringContaining("要約せず")]);
+    expect(summaryProblems(summary, measureBatch(batch))).toEqual([expect.stringContaining("要約せず")]);
+    expect(dialogProblems(summary, measureBatch(batch))).toEqual([]);
   });
 
   it("accepts a cleaned reply at the limit, and a short batch whatever its ratio", () => {
     const kept = "あ".repeat(Math.ceil(MIN_SOURCE_CHARS_FOR_RATIO * MIN_KEPT_TEXT_RATIO));
-    expect(dialogProblems([turnOf("guest", kept, [1, 2])], measureBatch(batch))).toEqual([]);
-    expect(dialogProblems([turnOf("guest", "あ", [1])], { lineCount: 1, sourceChars: MIN_SOURCE_CHARS_FOR_RATIO - 1 })).toEqual([]);
+    expect(summaryProblems([turnOf("guest", kept, [1, 2])], measureBatch(batch))).toEqual([]);
+    expect(summaryProblems([turnOf("guest", "あ", [1])], { lineCount: 1, sourceChars: MIN_SOURCE_CHARS_FOR_RATIO - 1 })).toEqual([]);
   });
 });
 

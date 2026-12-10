@@ -53,7 +53,7 @@ describe("writeBlog", () => {
     const fake = fakeRunner([OUTLINE, DIALOG], [CLEAN_PLAN]);
     const outputPath = path.join(testDir, "out", "clean.blog.md");
     const result = await writeBlog(writeTranscript("clean", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
-    expect(result).toEqual({ before: { ruleCount: 0, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: false });
+    expect(result).toEqual({ before: { ruleCount: 0, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: false, shortSections: [] });
     expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE);
     expect(fake.calls[0]?.input).toContain("[0:00] こんにちは");
     expect(fake.calls[1]?.input).toContain("この部分の見出し: あいさつ");
@@ -65,7 +65,7 @@ describe("writeBlog", () => {
     const fake = fakeRunner([OUTLINE, DIALOG, REWRITE], [DIRTY_PLAN, CLEAN_PLAN]);
     const outputPath = path.join(testDir, "dirty.blog.md");
     const result = await writeBlog(writeTranscript("dirty", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
-    expect(result).toEqual({ before: { ruleCount: 1, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: true });
+    expect(result).toEqual({ before: { ruleCount: 1, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: true, shortSections: [] });
     expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE.replace("# 題\n\n導入", "# 新しい題\n\n直した導入"));
     expect(fake.calls[3]?.input).toContain(DIRTY_PLAN);
     expect(fake.calls[3]?.input).toContain("# 題\n\n導入");
@@ -89,8 +89,21 @@ describe("writeBlog", () => {
     const full = JSON.stringify({ turns: [{ speaker: "guest", text: longText, lines: [1] }] });
     const fake = fakeRunner([OUTLINE, summary, full], [CLEAN_PLAN]);
     const outputPath = path.join(testDir, "summary.blog.md");
-    await writeBlog(writeTranscript("summary", transcript), outputPath, builtinToolkit(fake.run));
+    const result = await writeBlog(writeTranscript("summary", transcript), outputPath, builtinToolkit(fake.run));
     expect(readFileSync(outputPath, "utf8")).toContain(`中島：${longText}`);
+    expect(fake.calls[2]?.input).toContain("要約せず");
+    expect(result.shortSections).toEqual([]);
+  });
+
+  it("keeps a reply that stays short after asking again, and names its section", async () => {
+    const longText = "話した内容".repeat(60);
+    const transcript = JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 2, text: longText, words: [] }] });
+    const short = JSON.stringify({ turns: [{ speaker: "guest", text: "短い", lines: [1] }] });
+    const fake = fakeRunner([OUTLINE, short, short], [CLEAN_PLAN]);
+    const outputPath = path.join(testDir, "short.blog.md");
+    const result = await writeBlog(writeTranscript("short", transcript), outputPath, builtinToolkit(fake.run));
+    expect(result.shortSections).toEqual(["あいさつ"]);
+    expect(readFileSync(outputPath, "utf8")).toContain("中島：短い");
     expect(fake.calls[2]?.input).toContain("要約せず");
   });
 

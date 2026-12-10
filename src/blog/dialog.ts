@@ -116,12 +116,13 @@ export const repeatedTurns = (turns: readonly Turn[]): Turn[] =>
 const repeatProblems = (turns: readonly Turn[]): string[] =>
   repeatedTurns(turns).length === 0 ? [] : ["同じ発言が同じ行から二度入っています。一つにしてください。"];
 
-const summaryProblems = (turns: readonly Turn[], sourceChars: number): string[] =>
+// A short reply may still be honest (heavy cleanup), so this asks once more but does not refuse; see writeBlog.
+export const summaryProblems = (turns: readonly Turn[], { sourceChars }: BatchSize): string[] =>
   sourceChars >= MIN_SOURCE_CHARS_FOR_RATIO && keptTextRatio(turns, sourceChars) < MIN_KEPT_TEXT_RATIO
     ? ["発言が元の書き起こしよりずっと短くなっています。要約せず、言いよどみと言い直しだけを消して、話した内容をすべて載せてください。"]
     : [];
 
-export const dialogProblems = (turns: readonly Turn[], { lineCount, sourceChars }: BatchSize): string[] => {
+export const dialogProblems = (turns: readonly Turn[], { lineCount }: BatchSize): string[] => {
   if (!turns.some((turn) => turn.kind !== "note")) {
     return ["発言が一つもありません。"];
   }
@@ -133,7 +134,6 @@ export const dialogProblems = (turns: readonly Turn[], { lineCount, sourceChars 
       ? []
       : [`行 ${unknown.join(", ")} はこの書き起こしにありません。lines には 1 から ${String(lineCount)} の番号だけを入れてください。`]),
     ...repeatProblems(turns),
-    ...summaryProblems(turns, sourceChars),
   ];
 };
 
