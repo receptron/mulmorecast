@@ -10,6 +10,7 @@ import {
   dialogProblems,
   joinText,
   keptTextRatio,
+  isBareAcknowledgement,
   measureBatch,
   repeatedTurns,
   MIN_KEPT_TEXT_RATIO,
@@ -212,6 +213,32 @@ describe("summary check", () => {
   it("measures a batch by its lines and its text without whitespace", () => {
     expect(measureBatch(batch)).toEqual({ lineCount: 2, sourceChars: MIN_SOURCE_CHARS_FOR_RATIO });
     expect(countTextChars(" あ い\nう ")).toBe(3);
+  });
+
+  it.each([
+    ["はい。", true],
+    ["うんうん", true],
+    [" はーい！ ", true],
+    ["なるほど、はい。", true],
+    ["ええ…", true],
+    ["はい、そうです。", false],
+    ["うんと、それで", false],
+    ["なるほどね", false],
+  ])("tells a bare acknowledgement (%s) from speech", (text, expected) => {
+    expect(isBareAcknowledgement(text)).toBe(expected);
+  });
+
+  it("leaves bare acknowledgements out of the batch's text", () => {
+    const withAcknowledgements: Transcript = { language: "ja", segments: [...batch.segments, segment(9, "はい。"), segment(10, "うんうん、なるほど。")] };
+    expect(measureBatch(withAcknowledgements)).toEqual({ lineCount: 4, sourceChars: MIN_SOURCE_CHARS_FOR_RATIO });
+    const folded = [turnOf("guest", "あ".repeat(MIN_SOURCE_CHARS_FOR_RATIO), [1, 2, 3, 4])];
+    expect(dialogProblems(folded, measureBatch(withAcknowledgements))).toEqual([]);
+  });
+
+  it("draws the summary line at three quarters of the batch's text", () => {
+    const size = { lineCount: 1, sourceChars: 200 };
+    expect(dialogProblems([turnOf("guest", "あ".repeat(150), [1])], size)).toEqual([]);
+    expect(dialogProblems([turnOf("guest", "あ".repeat(149), [1])], size)).toEqual([expect.stringContaining("要約せず")]);
   });
 
   it("counts only the speakers' text, not notes", () => {
