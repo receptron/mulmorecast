@@ -27,8 +27,14 @@ export interface BlogResult {
 // chaffjs exports no checking API for Node, so its CLI runs under the same Node as this process.
 const chaffBinPath = (): string => path.join(path.dirname(fileURLToPath(import.meta.resolve("chaffjs"))), "..", "bin", "chaff.js");
 
+// The dialog does not exist yet, so the opening is checked for its shape only (one-line title, no headings in the lead).
 const askForOutline = async (text: TextModel, transcript: Transcript): Promise<BlogOutline> =>
-  parseBlogOutlineReply(await text.ask(buildBlogOutlinePrompt(transcript)), transcript);
+  askWithOneRetry(
+    text,
+    buildBlogOutlinePrompt(transcript),
+    (reply) => parseBlogOutlineReply(reply, transcript),
+    (outline) => openingProblems(outline, []),
+  );
 
 // Batches are asked one after another, like caption batches, rather than all at once against the model's rate limits.
 const askForSectionTurns = async (text: TextModel, outline: BlogOutline, batches: readonly Transcript[], title: string): Promise<Turn[]> => {

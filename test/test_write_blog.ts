@@ -94,6 +94,20 @@ describe("writeBlog", () => {
     expect(fake.calls[2]?.input).toContain("要約せず");
   });
 
+  it("asks once more when the outline's lead carries a heading", async () => {
+    const badOutline = JSON.stringify({
+      title: "題",
+      lead: "導入\n\n## 節",
+      speakers: { host: "聞き手", guest: "中島" },
+      sections: [{ start: "0:00", title: "あいさつ" }],
+    });
+    const fake = fakeRunner([badOutline, OUTLINE, DIALOG], [CLEAN_PLAN]);
+    const outputPath = path.join(testDir, "outline.blog.md");
+    await writeBlog(writeTranscript("outline", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
+    expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE);
+    expect(fake.calls[1]?.input).toContain("導入に見出しや発言");
+  });
+
   it("fails rather than write a blog that drops speech", async () => {
     const dropped = JSON.stringify({ turns: [{ speaker: "guest", text: "どうも", lines: [] }] });
     const fake = fakeRunner([OUTLINE, dropped, dropped], []);
