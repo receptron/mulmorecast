@@ -45,6 +45,7 @@ const DIALOG = JSON.stringify({
     { speaker: "guest", text: "どうも", lines: [1] },
   ],
 });
+const REWRITE = JSON.stringify({ title: "新しい題", lead: "直した導入" });
 const ARTICLE = "# 題\n\n導入\n\n## あいさつ\n\n聞き手：こんにちは\n\n中島：どうも\n\n## チャプター\n\n0:00 あいさつ\n";
 
 describe("writeBlog", () => {
@@ -61,7 +62,7 @@ describe("writeBlog", () => {
   });
 
   it("rewrites only the opening with chaff's plan and checks the result", async () => {
-    const fake = fakeRunner([OUTLINE, DIALOG, "# 新しい題\n\n直した導入"], [DIRTY_PLAN, CLEAN_PLAN]);
+    const fake = fakeRunner([OUTLINE, DIALOG, REWRITE], [DIRTY_PLAN, CLEAN_PLAN]);
     const outputPath = path.join(testDir, "dirty.blog.md");
     const result = await writeBlog(writeTranscript("dirty", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
     expect(result).toEqual({ before: { ruleCount: 1, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: true });
@@ -89,13 +90,25 @@ describe("writeBlog", () => {
     );
   });
 
-  it("asks once more when the rewrite carries the article body, and keeps the dialog once", async () => {
-    const wholeArticle = "# 新しい題\n\n直した導入\n\n## あいさつ\n\n聞き手：こんにちは";
-    const fake = fakeRunner([OUTLINE, DIALOG, wholeArticle, "# 新しい題\n\n直した導入"], [DIRTY_PLAN, CLEAN_PLAN]);
+  it.each([
+    ["a heading", "直した導入\n\n## あいさつ\n\n聞き手：こんにちは"],
+    ["a speaker's line without a heading", "直した導入\n\n聞き手：こんにちは\n\n中島：どうも"],
+  ])("asks once more when the rewritten lead carries the body as %s, and keeps the dialog once", async (_name, lead) => {
+    const wholeArticle = JSON.stringify({ title: "新しい題", lead });
+    const fake = fakeRunner([OUTLINE, DIALOG, wholeArticle, REWRITE], [DIRTY_PLAN, CLEAN_PLAN]);
     const outputPath = path.join(testDir, "whole.blog.md");
     await writeBlog(writeTranscript("whole", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
     expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE.replace("# 題\n\n導入", "# 新しい題\n\n直した導入"));
-    expect(fake.calls[4]?.input).toContain("見出しや本文");
+    expect(fake.calls[4]?.input).toContain("導入に見出しや発言");
+    expect(fake.calls[4]?.input).toContain("同じ形の JSON");
+  });
+
+  it("fails rather than write a blog whose rewrite still carries the body", async () => {
+    const wholeArticle = JSON.stringify({ title: "新しい題", lead: "導入\n聞き手：こんにちは" });
+    const fake = fakeRunner([OUTLINE, DIALOG, wholeArticle, wholeArticle], [DIRTY_PLAN]);
+    await expect(writeBlog(writeTranscript("body", TRANSCRIPT), path.join(testDir, "body.blog.md"), builtinToolkit(fake.run))).rejects.toThrow(
+      /after one retry/,
+    );
   });
 
   it("asks to transcribe first when the transcript is missing", async () => {
