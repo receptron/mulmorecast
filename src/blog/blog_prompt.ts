@@ -1,36 +1,12 @@
-import { formatTranscriptLines } from "../transcript/timestamps.js";
-import type { Transcript } from "../transcript/transcript.js";
-
-const DRAFT_INSTRUCTIONS = [
-  "あなたは編集者です。次のインタビュー動画の書き起こしから、日本語のブログ記事を Markdown で書いてください。",
-  "",
-  "書き起こしについて:",
-  "- 行頭の [m:ss] は動画の中の時刻です。",
-  "- 機械の書き起こしなので、言いよどみ（えー、あのー、まあ）、言い直し、聞き間違いを含みます。言いよどみは消し、聞き間違いが文脈から明らかなら直してください。",
-  "",
-  "記事について:",
-  "- 逐語の書き起こしではなく、読みやすい文章で内容が伝わることを優先してください。",
-  "- 先頭に「# タイトル」。続くリードで、誰が何を語っているか、読者が何を得られるかを示してください。",
-  "- 本文は「## 見出し」で区切り、話の流れに沿って節を立ててください。",
-  "- 印象的な発言は「」で引用してよいですが、話し手が言っていないことを言わせないでください。",
-  "- 書き起こしにない事実・数字・固有名詞を足さないでください。",
-  "- 「いかがでしたか」「本記事では」のような定型の言い回しや、「非常に」「まさに」のような中身のない強調は使わないでください。",
-  "- 最後に「## チャプター」を置き、話題が変わる時刻を「m:ss 見出し」の形で並べてください（YouTube の概要欄にそのまま貼れる形）。",
-  "",
-  "出力は記事の Markdown だけにしてください。前置きや説明、コードフェンスは付けないでください。",
-];
-
-export const buildDraftPrompt = (transcript: Transcript): string => [...DRAFT_INSTRUCTIONS, "", "書き起こし:", formatTranscriptLines(transcript)].join("\n");
-
 const REWRITE_INSTRUCTIONS = [
-  "次のブログ記事を、文章の検査ツール chaff の書き直し計画（JSON）に従って書き直してください。",
-  "- 事実・数字・固有名詞・引用の中身・チャプターの時刻は変えないでください。",
-  "- 計画にある指摘だけを直し、ほかは保ってください。",
-  "- 出力は書き直した記事の Markdown だけにしてください。前置きや説明、コードフェンスは付けないでください。",
+  "次はインタビュー記事の題名と導入です。記事全体を文章の検査ツール chaff が点検した書き直し計画（JSON）に従って、この題名と導入だけを書き直してください。",
+  "- 本文は話し手の発言の書き起こしなので直しません。計画のうち、題名と導入に当たる指摘だけを直してください。",
+  "- 事実・数字・固有名詞は変えないでください。",
+  "- 出力は「# 題名」の行と、続く導入の段落だけの Markdown にしてください。前置きや説明、コードフェンスは付けないでください。",
 ];
 
-export const buildRewritePrompt = (draft: string, fixPlanJson: string): string =>
-  [...REWRITE_INSTRUCTIONS, "", "書き直し計画:", fixPlanJson, "", "記事:", draft].join("\n");
+export const buildOpeningRewritePrompt = (opening: string, fixPlanJson: string): string =>
+  [...REWRITE_INSTRUCTIONS, "", "書き直し計画:", fixPlanJson, "", "題名と導入:", opening].join("\n");
 
 const FENCE = "```";
 

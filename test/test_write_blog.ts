@@ -38,26 +38,38 @@ const writeTranscript = (name: string, content: string): string => {
   return transcriptPath;
 };
 
+const OUTLINE = JSON.stringify({ title: "題", lead: "導入", speakers: { host: "聞き手", guest: "中島" }, sections: [{ start: "0:00", title: "あいさつ" }] });
+const DIALOG = JSON.stringify({
+  turns: [
+    { speaker: "host", text: "こんにちは" },
+    { speaker: "guest", text: "どうも" },
+  ],
+});
+const ARTICLE = "# 題\n\n導入\n\n## あいさつ\n\n聞き手：こんにちは\n\n中島：どうも\n\n## チャプター\n\n0:00 あいさつ\n";
+
 describe("writeBlog", () => {
-  it("keeps the draft when chaff finds nothing", async () => {
-    const fake = fakeRunner(["# 題\n本文"], [CLEAN_PLAN]);
+  it("writes the outline and the dialog, and keeps them when chaff finds nothing", async () => {
+    const fake = fakeRunner([OUTLINE, DIALOG], [CLEAN_PLAN]);
     const outputPath = path.join(testDir, "out", "clean.blog.md");
     const result = await writeBlog(writeTranscript("clean", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
     expect(result).toEqual({ before: { ruleCount: 0, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: false });
-    expect(readFileSync(outputPath, "utf8")).toBe("# 題\n本文\n");
+    expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE);
     expect(fake.calls[0]?.input).toContain("[0:00] こんにちは");
-    expect(fake.calls[1]?.args).toEqual(expect.arrayContaining(["fix-plan", outputPath, "--genre", "blog/owned-media", "--json"]));
+    expect(fake.calls[1]?.input).toContain("この部分の見出し: あいさつ");
+    expect(fake.calls[1]?.input).toContain("[0:00] こんにちは");
+    expect(fake.calls[2]?.args).toEqual(expect.arrayContaining(["fix-plan", outputPath, "--genre", "blog/owned-media", "--json"]));
   });
 
-  it("rewrites once with chaff's plan and checks the rewrite", async () => {
-    const fake = fakeRunner(["# 題\nいかがでしたか", "# 題\n直した"], [DIRTY_PLAN, CLEAN_PLAN]);
+  it("rewrites only the opening with chaff's plan and checks the result", async () => {
+    const fake = fakeRunner([OUTLINE, DIALOG, "# 新しい題\n\n直した導入"], [DIRTY_PLAN, CLEAN_PLAN]);
     const outputPath = path.join(testDir, "dirty.blog.md");
     const result = await writeBlog(writeTranscript("dirty", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
     expect(result).toEqual({ before: { ruleCount: 1, signalCount: 0 }, after: { ruleCount: 0, signalCount: 0 }, rewritten: true });
-    expect(readFileSync(outputPath, "utf8")).toBe("# 題\n直した\n");
-    expect(fake.calls[2]?.input).toContain(DIRTY_PLAN);
-    expect(fake.calls[2]?.input).toContain("# 題\nいかがでしたか");
-    expect(fake.calls.map((call) => call.command)).toEqual(["claude", process.execPath, "claude", process.execPath]);
+    expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE.replace("# 題\n\n導入", "# 新しい題\n\n直した導入"));
+    expect(fake.calls[3]?.input).toContain(DIRTY_PLAN);
+    expect(fake.calls[3]?.input).toContain("# 題\n\n導入");
+    expect(fake.calls[3]?.input).not.toContain("中島：どうも");
+    expect(fake.calls.map((call) => call.command)).toEqual(["claude", "claude", process.execPath, "claude", process.execPath]);
   });
 
   it("asks to transcribe first when the transcript is missing", async () => {

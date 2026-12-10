@@ -6,7 +6,12 @@ import type { TextModel, Toolkit } from "../providers/types.js";
 import { BLOG_CHECK_PACKAGES, requireOptionalPackages } from "../optional_packages.js";
 import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
-import { buildDraftPrompt, buildRewritePrompt, extractMarkdown } from "./blog_prompt.js";
+import type { Transcript } from "../transcript/transcript.js";
+import { splitSectionsIntoBatches } from "./blog_batches.js";
+import { parseOpening, renderBlog, renderOpening } from "./blog_markdown.js";
+import { type BlogOutline, buildBlogOutlinePrompt, parseBlogOutlineReply } from "./blog_outline.js";
+import { buildOpeningRewritePrompt, extractMarkdown } from "./blog_prompt.js";
+import { buildDialogPrompt, parseDialogReply, type Turn } from "./dialog.js";
 import { type FixPlanSummary, needsRewrite, parseFixPlan } from "./fix_plan.js";
 
 // An interview published for readers; chaff checks the opening, sources and the closing for that genre.
@@ -21,26 +26,55 @@ export interface BlogResult {
 // chaffjs exports no checking API for Node, so its CLI runs under the same Node as this process.
 const chaffBinPath = (): string => path.join(path.dirname(fileURLToPath(import.meta.resolve("chaffjs"))), "..", "bin", "chaff.js");
 
-const askForArticle = async (text: TextModel, prompt: string): Promise<string> => extractMarkdown(await text.ask(prompt));
+const askForOutline = async (text: TextModel, transcript: Transcript): Promise<BlogOutline> =>
+  parseBlogOutlineReply(await text.ask(buildBlogOutlinePrompt(transcript)), transcript);
+
+// Batches are asked one after another, like caption batches, rather than all at once against the model's rate limits.
+const askForSectionTurns = async (text: TextModel, outline: BlogOutline, batches: readonly Transcript[], title: string): Promise<Turn[]> => {
+  const turns: Turn[] = [];
+  for (const batch of batches) {
+    turns.push(...parseDialogReply(await text.ask(buildDialogPrompt(batch, title, outline.speakers))));
+  }
+  return turns;
+};
+
+const writeDialog = async (text: TextModel, transcript: Transcript, outline: BlogOutline): Promise<Turn[][]> => {
+  const sectionTurns: Turn[][] = [];
+  for (const { section, batches } of splitSectionsIntoBatches(transcript, outline.sections)) {
+    sectionTurns.push(await askForSectionTurns(text, outline, batches, section.title));
+  }
+  return sectionTurns;
+};
+
+// Only the title and lead are the editor's words; the dialog stays what was said, so a rewrite never touches it.
+const rewriteOpening = async (text: TextModel, outline: BlogOutline, planJson: string): Promise<BlogOutline> => {
+  const reply = await text.ask(buildOpeningRewritePrompt(renderOpening(outline), planJson));
+  return { ...outline, ...parseOpening(extractMarkdown(reply)) };
+};
 
 const planFixes = (run: CommandRunner, articlePath: string): Promise<string> =>
   run(process.execPath, [chaffBinPath(), "fix-plan", articlePath, "--genre", CHAFF_GENRE, "--json"]);
 
+const checkAndFixOpening = async (tools: Toolkit, outline: BlogOutline, sectionTurns: Turn[][], outputPath: string): Promise<BlogResult> => {
+  const planJson = await planFixes(tools.run, outputPath);
+  const before = parseFixPlan(planJson);
+  if (!needsRewrite(before)) {
+    return { before, after: before, rewritten: false };
+  }
+  const rewritten = await rewriteOpening(tools.text, outline, planJson);
+  await writeFile(outputPath, renderBlog(rewritten, sectionTurns));
+  return { before, after: parseFixPlan(await planFixes(tools.run, outputPath)), rewritten: true };
+};
+
 export const writeBlog = async (transcriptPath: string, outputPath: string, tools: Toolkit = builtinToolkit()): Promise<BlogResult> => {
-  const { run, text } = tools;
   requireOptionalPackages(BLOG_CHECK_PACKAGES, "checking the blog with chaff");
   const transcript = await readCorrectedTranscript(transcriptPath);
   if (!hasSpeech(transcript)) {
     throw new Error(`${transcriptPath} has no speech to write about`);
   }
   await mkdir(path.dirname(outputPath), { recursive: true });
-  const draft = await askForArticle(text, buildDraftPrompt(transcript));
-  await writeFile(outputPath, draft);
-  const planJson = await planFixes(run, outputPath);
-  const before = parseFixPlan(planJson);
-  if (!needsRewrite(before)) {
-    return { before, after: before, rewritten: false };
-  }
-  await writeFile(outputPath, await askForArticle(text, buildRewritePrompt(draft, planJson)));
-  return { before, after: parseFixPlan(await planFixes(run, outputPath)), rewritten: true };
+  const outline = await askForOutline(tools.text, transcript);
+  const sectionTurns = await writeDialog(tools.text, transcript, outline);
+  await writeFile(outputPath, renderBlog(outline, sectionTurns));
+  return checkAndFixOpening(tools, outline, sectionTurns, outputPath);
 };

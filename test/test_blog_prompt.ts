@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDraftPrompt, buildRewritePrompt, extractMarkdown } from "../src/blog/blog_prompt.js";
+import { buildOpeningRewritePrompt, extractMarkdown } from "../src/blog/blog_prompt.js";
 import { formatTimestamp, formatTranscriptLines } from "../src/transcript/timestamps.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
@@ -35,17 +35,11 @@ describe("formatTranscriptLines", () => {
   });
 });
 
-describe("prompts", () => {
-  it("puts the timed transcript after the instructions", () => {
-    const prompt = buildDraftPrompt(transcript);
-    expect(prompt).toContain("## チャプター");
-    expect(prompt.endsWith("書き起こし:\n[0:00] こんにちは\n[1:02:05] 最後です")).toBe(true);
-  });
-
-  it("gives the rewrite both the plan and the draft", () => {
-    const prompt = buildRewritePrompt("# 記事", '{"rules":[]}');
+describe("buildOpeningRewritePrompt", () => {
+  it("gives the rewrite the plan and only the opening", () => {
+    const prompt = buildOpeningRewritePrompt("# 題\n\n導入", '{"rules":[]}');
     expect(prompt).toContain('書き直し計画:\n{"rules":[]}');
-    expect(prompt.endsWith("記事:\n# 記事")).toBe(true);
+    expect(prompt.endsWith("題名と導入:\n# 題\n\n導入")).toBe(true);
   });
 });
 

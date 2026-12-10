@@ -85,8 +85,10 @@ The catch line and moments from step 1 are kept in `<name>.thumbnail.json` with 
 
 ## blog
 
-1. The text model writes an article from the timed transcript: a title, a lead, sections, quotes, and a `## チャプター` list in the `m:ss 見出し` form YouTube turns into chapters. Fillers and misrecognitions are cleaned up; facts not in the transcript are not added.
-2. [chaff](https://www.npmjs.com/package/chaffjs) checks it as an owned-media article. If it finds anything, the model rewrites once following chaff's plan, and the counts before and after are printed.
+1. The text model reads the whole timed transcript once and returns the outline: a title, a short lead, what to call each speaker (the guest by name when the transcript gives it), and sections where the topic changes. Sections are placed like podcast chapters (on sentence starts, from 0:00, at least a minute apart).
+2. Each section's speech is sent in batches (`DEFAULT_SEGMENTS_PER_BATCH` segments each), since the edited dialog is as long as the talk and would not fit in one reply. For each batch the model returns turns as JSON, each with a role (`host`, `guest`, `other`, or `note` for a short editorial note) and the cleaned-up words: fillers, restarts and misrecognitions fixed, wording lightly smoothed, nothing summarized, added or dropped. Roles rather than names keep a speaker the same across batches, as in captions. Notes may only say what the transcript supports.
+3. The article is put together in code: `# title`, the lead, `## heading` per section with one `name：words` paragraph per turn (a turn split by a batch boundary is joined), notes as plain paragraphs, and a `## チャプター` list in the `m:ss 見出し` form YouTube turns into chapters.
+4. [chaff](https://www.npmjs.com/package/chaffjs) checks it as an owned-media article. If it finds anything, the model rewrites only the title and lead once following chaff's plan, since the dialog must stay what was said, and the counts before and after are printed.
 
 ## publish
 
