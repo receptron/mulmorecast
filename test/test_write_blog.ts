@@ -82,6 +82,18 @@ describe("writeBlog", () => {
     expect(fake.calls[2]?.input).toContain("発言が一つもありません");
   });
 
+  it("asks once more when a reply summarizes a long batch", async () => {
+    const longText = "話した内容".repeat(60);
+    const transcript = JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 2, text: longText, words: [] }] });
+    const summary = JSON.stringify({ turns: [{ speaker: "guest", text: "要約", lines: [1] }] });
+    const full = JSON.stringify({ turns: [{ speaker: "guest", text: longText, lines: [1] }] });
+    const fake = fakeRunner([OUTLINE, summary, full], [CLEAN_PLAN]);
+    const outputPath = path.join(testDir, "summary.blog.md");
+    await writeBlog(writeTranscript("summary", transcript), outputPath, builtinToolkit(fake.run));
+    expect(readFileSync(outputPath, "utf8")).toContain(`中島：${longText}`);
+    expect(fake.calls[2]?.input).toContain("要約せず");
+  });
+
   it("fails rather than write a blog that drops speech", async () => {
     const dropped = JSON.stringify({ turns: [{ speaker: "guest", text: "どうも", lines: [] }] });
     const fake = fakeRunner([OUTLINE, dropped, dropped], []);

@@ -2,7 +2,22 @@ import { describe, expect, it } from "vitest";
 import { splitSectionsIntoBatches } from "../src/blog/blog_batches.js";
 import { renderBlog, renderedBodyParagraphs } from "../src/blog/blog_markdown.js";
 import { type BlogOutline, buildBlogOutlinePrompt, DEFAULT_SPEAKER_NAMES, parseBlogOutlineReply } from "../src/blog/blog_outline.js";
-import { buildDialogPrompt, dialogProblems, joinTurns, missingLines, parseDialogReply, renderTurn, type Turn, unknownLines } from "../src/blog/dialog.js";
+import {
+  type BatchSize,
+  buildDialogPrompt,
+  countTextChars,
+  dialogProblems,
+  keptTextRatio,
+  measureBatch,
+  MIN_KEPT_TEXT_RATIO,
+  MIN_SOURCE_CHARS_FOR_RATIO,
+  joinTurns,
+  missingLines,
+  parseDialogReply,
+  renderTurn,
+  type Turn,
+  unknownLines,
+} from "../src/blog/dialog.js";
 import type { Chapter } from "../src/podcast/chapters.js";
 import type { Transcript, TranscriptSegment } from "../src/transcript/transcript.js";
 
@@ -147,21 +162,22 @@ describe("parseDialogReply", () => {
 });
 
 const turnOf = (kind: Turn["kind"], text: string, lines: number[] = []): Turn => ({ kind, text, lines });
+const linesOnly = (lineCount: number): BatchSize => ({ lineCount, sourceChars: 0 });
 
 describe("dialogProblems", () => {
   it("accepts turns that cover every line, in any grouping", () => {
-    expect(dialogProblems([turnOf("host", "a", [1]), turnOf("note", "n"), turnOf("guest", "b", [3, 2])], 3)).toEqual([]);
+    expect(dialogProblems([turnOf("host", "a", [1]), turnOf("note", "n"), turnOf("guest", "b", [3, 2])], linesOnly(3))).toEqual([]);
   });
 
   it("names the lines no speaker turn covers", () => {
     expect(missingLines([turnOf("host", "a", [1]), turnOf("guest", "b", [4, 9])], 4)).toEqual([2, 3]);
-    expect(dialogProblems([turnOf("host", "a", [1]), turnOf("guest", "b", [4])], 4)).toEqual([expect.stringContaining("行 2, 3 の発言")]);
+    expect(dialogProblems([turnOf("host", "a", [1]), turnOf("guest", "b", [4])], linesOnly(4))).toEqual([expect.stringContaining("行 2, 3 の発言")]);
   });
 
   it("names line numbers outside the batch, and allows a line named twice", () => {
     expect(unknownLines([turnOf("guest", "x", [1, 1, 99, -2, 0, 2])], 2)).toEqual([99, -2, 0]);
-    expect(dialogProblems([turnOf("guest", "x", [1, 1, 99, 2])], 2)).toEqual([expect.stringContaining("行 99 はこの書き起こしにありません")]);
-    expect(dialogProblems([turnOf("host", "x", [1]), turnOf("guest", "y", [1, 2])], 2)).toEqual([]);
+    expect(dialogProblems([turnOf("guest", "x", [1, 1, 99, 2])], linesOnly(2))).toEqual([expect.stringContaining("行 99 はこの書き起こしにありません")]);
+    expect(dialogProblems([turnOf("host", "x", [1]), turnOf("guest", "y", [1, 2])], linesOnly(2))).toEqual([]);
   });
 
   it("does not let a note cover speech", () => {
@@ -172,7 +188,7 @@ describe("dialogProblems", () => {
     ["no turns", []],
     ["only notes", [turnOf("note", "n")]],
   ])("reports %s as having no speech", (_name, turns) => {
-    expect(dialogProblems(turns, 2)).toEqual(["発言が一つもありません。"]);
+    expect(dialogProblems(turns, linesOnly(2))).toEqual(["発言が一つもありません。"]);
   });
 
   it("finds every dropped line (generated)", () => {
@@ -183,6 +199,31 @@ describe("dialogProblems", () => {
       const expected = Array.from({ length: lineCount }, (_line, line) => line + 1).filter((line) => !kept.includes(line));
       expect(missingLines([turnOf("guest", "x", kept)], lineCount)).toEqual(expected);
     });
+  });
+});
+
+describe("summary check", () => {
+  const source = "あ".repeat(MIN_SOURCE_CHARS_FOR_RATIO);
+  const batch: Transcript = { language: "ja", segments: [segment(0, source.slice(0, 100)), segment(5, ` ${source.slice(100)} `)] };
+
+  it("measures a batch by its lines and its text without whitespace", () => {
+    expect(measureBatch(batch)).toEqual({ lineCount: 2, sourceChars: MIN_SOURCE_CHARS_FOR_RATIO });
+    expect(countTextChars(" あ い\nう ")).toBe(3);
+  });
+
+  it("counts only the speakers' text, not notes", () => {
+    expect(keptTextRatio([turnOf("guest", "ああ", [1]), turnOf("note", "ああああ")], 4)).toBe(0.5);
+  });
+
+  it("refuses a reply that keeps every line number but summarizes the text", () => {
+    const summary = [turnOf("guest", "要約", [1, 2])];
+    expect(dialogProblems(summary, measureBatch(batch))).toEqual([expect.stringContaining("要約せず")]);
+  });
+
+  it("accepts a cleaned reply at the limit, and a short batch whatever its ratio", () => {
+    const kept = "あ".repeat(Math.ceil(MIN_SOURCE_CHARS_FOR_RATIO * MIN_KEPT_TEXT_RATIO));
+    expect(dialogProblems([turnOf("guest", kept, [1, 2])], measureBatch(batch))).toEqual([]);
+    expect(dialogProblems([turnOf("guest", "あ", [1])], { lineCount: 1, sourceChars: MIN_SOURCE_CHARS_FOR_RATIO - 1 })).toEqual([]);
   });
 });
 

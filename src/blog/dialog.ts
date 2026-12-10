@@ -76,7 +76,33 @@ export const unknownLines = (turns: readonly Turn[], lineCount: number): number[
   ...new Set(turns.flatMap((turn) => turn.lines).filter((line) => line < 1 || line > lineCount)),
 ];
 
-export const dialogProblems = (turns: readonly Turn[], lineCount: number): string[] => {
+export interface BatchSize {
+  lineCount: number;
+  sourceChars: number;
+}
+
+// Cleanup removes fillers and restarts, but a reply far shorter than what was said is a summary; set from a measured run.
+export const MIN_KEPT_TEXT_RATIO = 0.5;
+// Below this a batch is a few short lines, where removing one filler moves the ratio too much to mean anything.
+export const MIN_SOURCE_CHARS_FOR_RATIO = 200;
+
+export const countTextChars = (text: string): number => text.replace(/\s/g, "").length;
+
+export const measureBatch = (batch: Transcript): BatchSize => ({
+  lineCount: batch.segments.length,
+  sourceChars: batch.segments.reduce((total, segment) => total + countTextChars(segment.text), 0),
+});
+
+// The share of the batch's text the speakers' turns keep; notes are the editor's words, not speech.
+export const keptTextRatio = (turns: readonly Turn[], sourceChars: number): number =>
+  turns.filter((turn) => turn.kind !== "note").reduce((total, turn) => total + countTextChars(turn.text), 0) / sourceChars;
+
+const summaryProblems = (turns: readonly Turn[], sourceChars: number): string[] =>
+  sourceChars >= MIN_SOURCE_CHARS_FOR_RATIO && keptTextRatio(turns, sourceChars) < MIN_KEPT_TEXT_RATIO
+    ? ["発言が元の書き起こしよりずっと短くなっています。要約せず、言いよどみと言い直しだけを消して、話した内容をすべて載せてください。"]
+    : [];
+
+export const dialogProblems = (turns: readonly Turn[], { lineCount, sourceChars }: BatchSize): string[] => {
   if (!turns.some((turn) => turn.kind !== "note")) {
     return ["発言が一つもありません。"];
   }
@@ -87,6 +113,7 @@ export const dialogProblems = (turns: readonly Turn[], lineCount: number): strin
     ...(unknown.length === 0
       ? []
       : [`行 ${unknown.join(", ")} はこの書き起こしにありません。lines には 1 から ${String(lineCount)} の番号だけを入れてください。`]),
+    ...summaryProblems(turns, sourceChars),
   ];
 };
 

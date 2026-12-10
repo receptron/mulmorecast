@@ -12,7 +12,7 @@ import { splitSectionsIntoBatches } from "./blog_batches.js";
 import { renderBlog, renderedBodyParagraphs, renderOpening } from "./blog_markdown.js";
 import { type BlogOutline, buildBlogOutlinePrompt, parseBlogOutlineReply } from "./blog_outline.js";
 import { buildOpeningRewritePrompt, openingProblems, readOpeningReply } from "./blog_prompt.js";
-import { buildDialogPrompt, dialogProblems, parseDialogReply, type Turn } from "./dialog.js";
+import { buildDialogPrompt, dialogProblems, measureBatch, parseDialogReply, type Turn } from "./dialog.js";
 import { type FixPlanSummary, needsRewrite, parseFixPlan } from "./fix_plan.js";
 
 // An interview published for readers; chaff checks the opening, sources and the closing for that genre.
@@ -34,10 +34,8 @@ const askForOutline = async (text: TextModel, transcript: Transcript): Promise<B
 const askForSectionTurns = async (text: TextModel, outline: BlogOutline, batches: readonly Transcript[], title: string): Promise<Turn[]> => {
   const turns: Turn[] = [];
   for (const batch of batches) {
-    const lineCount = batch.segments.length;
-    turns.push(
-      ...(await askWithOneRetry(text, buildDialogPrompt(batch, title, outline.speakers), parseDialogReply, (reply) => dialogProblems(reply, lineCount))),
-    );
+    const size = measureBatch(batch);
+    turns.push(...(await askWithOneRetry(text, buildDialogPrompt(batch, title, outline.speakers), parseDialogReply, (reply) => dialogProblems(reply, size))));
   }
   return turns;
 };
