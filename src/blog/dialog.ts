@@ -19,8 +19,9 @@ const DIALOG_INSTRUCTIONS = [
   "あなたは編集者です。インタビュー動画の書き起こしの一部を、記事に載せる話し手ごとのやりとりに整えてください。",
   "",
   "- 行頭の [番号] は行の番号、続く [m:ss] は動画の中の時刻です。機械の書き起こしなので、言いよどみ（えー、あのー、まあ）、言い直し、聞き間違いを含みます。",
-  "- 整文してください。言いよどみと言い直しを消し、聞き間違いが文脈から明らかなら直し、読みやすいよう語順や重複を軽く整えます。話し手の口調は残してください。",
+  "- 話した言葉は、できる限りそのまま残してください。消してよいのは言いよどみ（えー、あのー、まあ）と、同じことの言い直しだけです。聞き間違いが文脈から明らかなら直してください。言い換え、語順の入れ替え、文をまとめることはしないでください。",
   "- 話した内容を足したり削ったりしないでください。要約もしないでください。書き起こしのすべての発言を、話した順に載せてください。",
+  "- 相手が話している途中に入る、相づちだけの発言（はい、うん、ええ、なるほど など）は発言として載せず、その行番号を前後どちらかの発言の lines に入れてください。",
   '- speaker は、インタビューされている人や主に話している人が "guest"、聞き手・司会が "host"、それ以外が "other" です。話の流れと口調から判断してください。同じ人が続けて話している間は一つにまとめてください。',
   "- 発言ごとに、そのもとになった書き起こしの行番号を lines に入れてください。すべての行が、どれかの発言の lines に入っている必要があります。",
   '- 読者が話の流れを追いやすくなる短い説明を、やりとりの間に speaker "note" として入れてもかまいません。入れなくてもかまいません。説明には書き起こしから分かることだけを書き、書き起こしにない事実・数字・固有名詞を足さないでください。',
@@ -82,8 +83,8 @@ export interface BatchSize {
   sourceChars: number;
 }
 
-// Cleanup removes fillers and restarts, but a reply far shorter than what was said is a summary; set from a measured run.
-export const MIN_KEPT_TEXT_RATIO = 0.5;
+// Cleanup removes only fillers and restarts; set between what real recordings kept and what a requested summary kept.
+export const MIN_KEPT_TEXT_RATIO = 0.75;
 // Below this a batch is a few short lines, where removing one filler moves the ratio too much to mean anything.
 export const MIN_SOURCE_CHARS_FOR_RATIO = 200;
 

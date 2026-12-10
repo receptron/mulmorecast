@@ -156,7 +156,7 @@ Writes `<name>.podcast.mp3`: a title and chapters chosen by the text model, an i
 node lib/cli.js blog <edited-video> [output-dir]
 ```
 
-Writes `<name>.blog.md`: the interview as an edited transcript. A title and a short lead, then the talk in sections, each line labeled with who said it (`聞き手：…`, `中島：…`). Fillers and restarts are removed and wording lightly smoothed, but nothing is summarized, added or dropped; short notes between exchanges may appear. It ends with a `## チャプター` list that YouTube turns into chapters. [chaff](https://www.npmjs.com/package/chaffjs) checks the article; if it finds anything, only the title and lead are rewritten once, since the dialog stays what was said.
+Writes `<name>.blog.md`: the interview as an edited transcript. A title and a short lead, then the talk in sections, each line labeled with who said it (`聞き手：…`, `中島：…`). The words stay as spoken: only fillers and restarts are removed and clear mishearings fixed, with no rewording, reordering or summary, and nothing added or dropped. A bare acknowledgement (はい, うん) said while the other person talks is left out of the article; short notes between exchanges may appear. It ends with a `## チャプター` list that YouTube turns into chapters. [chaff](https://www.npmjs.com/package/chaffjs) checks the article; if it finds anything, only the title and lead are rewritten once, since the dialog stays what was said.
 
 ### publish
 
