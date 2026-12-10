@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDraftPrompt, buildRewritePrompt, extractMarkdown } from "../src/blog/blog_prompt.js";
+import { buildOpeningRewritePrompt, dropBodyFromLead, openingProblems, readOpeningReply } from "../src/blog/blog_prompt.js";
 import { formatTimestamp, formatTranscriptLines } from "../src/transcript/timestamps.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
@@ -35,50 +35,65 @@ describe("formatTranscriptLines", () => {
   });
 });
 
-describe("prompts", () => {
-  it("puts the timed transcript after the instructions", () => {
-    const prompt = buildDraftPrompt(transcript);
-    expect(prompt).toContain("## チャプター");
-    expect(prompt.endsWith("書き起こし:\n[0:00] こんにちは\n[1:02:05] 最後です")).toBe(true);
-  });
-
-  it("gives the rewrite both the plan and the draft", () => {
-    const prompt = buildRewritePrompt("# 記事", '{"rules":[]}');
+describe("buildOpeningRewritePrompt", () => {
+  it("gives the rewrite the plan and only the opening", () => {
+    const prompt = buildOpeningRewritePrompt("# 題\n\n導入", '{"rules":[]}');
     expect(prompt).toContain('書き直し計画:\n{"rules":[]}');
-    expect(prompt.endsWith("記事:\n# 記事")).toBe(true);
+    expect(prompt.endsWith("題名と導入:\n# 題\n\n導入")).toBe(true);
+    expect(prompt).toContain('{"title": "題名", "lead": "導入の段落"}');
   });
 });
 
-describe("extractMarkdown", () => {
-  it("keeps a plain article and ends it with one newline", () => {
-    expect(extractMarkdown("# 題\n\n本文\n\n\n")).toBe("# 題\n\n本文\n");
+const BODY = ["聞き手：こんにちは", "中島：どうも", "ここで話題が変わります。"];
+
+describe("readOpeningReply", () => {
+  it("reads and trims the title and lead from a fenced reply", () => {
+    expect(readOpeningReply('```json\n{"title": " 題 ", "lead": "導入\\n\\n二段落目 "}\n```')).toEqual({ title: "題", lead: "導入\n\n二段落目" });
   });
 
-  it.each(["```markdown\n# 題\n本文\n```", "```\n# 題\n本文\n```", "```md\n# 題\n本文\n```"])("removes a fence: %j", (reply) => {
-    expect(extractMarkdown(reply)).toBe("# 題\n本文\n");
+  it.each(["", "# 題\n\n導入", '{"title": "題"}', '{"title": 1, "lead": ""}'])("reads %j as a blank opening", (reply) => {
+    expect(readOpeningReply(reply)).toEqual({ title: "", lead: "" });
+  });
+});
+
+describe("openingProblems", () => {
+  it.each([
+    { title: "題", lead: "導入の文。\n\n二段落目。" },
+    { title: "題", lead: "" },
+    { title: "題", lead: "中島さんは #タグ について語りました。" },
+    { title: "題", lead: "中島：「どうも」から始まった対談です。" },
+    { title: "題", lead: "中島：インタビューでは AI の話をしました。" },
+  ])("accepts %j", (opening) => {
+    expect(openingProblems(opening, BODY)).toEqual([]);
   });
 
-  it("drops a line of preamble before the title", () => {
-    expect(extractMarkdown("記事を書きました。\n\n# 題\n本文")).toBe("# 題\n本文\n");
+  it.each([
+    { title: "", lead: "導入" },
+    { title: "題\n二行目", lead: "導入" },
+  ])("rejects a blank or multi-line title: %j", (opening) => {
+    expect(openingProblems(opening, BODY)).toEqual([expect.stringContaining("題名")]);
   });
 
-  it.each(["前置き\n\n```markdown\n# 題\n本文\n```", "前置き\n```\n# 題\n本文\n```\n"])("drops preamble and the fence around the article: %j", (reply) => {
-    expect(extractMarkdown(reply)).toBe("# 題\n本文\n");
+  it.each(["導入\n\n## 節\n\n本文", "導入\n\n聞き手：こんにちは", "導入\n  中島：どうも ", "導入\n\nここで話題が変わります。", "### 小見出し"])(
+    "rejects a lead that carries the body: %j",
+    (lead) => {
+      expect(openingProblems({ title: "題", lead }, BODY)).toEqual([expect.stringContaining("導入に見出しや発言")]);
+    },
+  );
+});
+
+describe("dropBodyFromLead", () => {
+  it.each([
+    ["導入", "導入"],
+    ["導入\n\n聞き手：こんにちは\n\n続き", "導入\n\n続き"],
+    ["  中島：どうも \n導入", "導入"],
+    ["ここで話題が変わります。", ""],
+    ["中島：インタビューでは AI の話をしました。", "中島：インタビューでは AI の話をしました。"],
+  ])("turns %j into %j", (lead, expected) => {
+    expect(dropBodyFromLead(lead, BODY)).toBe(expected);
   });
 
-  it("keeps a code block that ends an unfenced article", () => {
-    expect(extractMarkdown("前置き\n# 題\n```\ncode\n```")).toBe("# 題\n```\ncode\n```\n");
-  });
-
-  it("keeps an article that has no title", () => {
-    expect(extractMarkdown("本文だけ")).toBe("本文だけ\n");
-  });
-
-  it("does not treat a level-two heading as the title", () => {
-    expect(extractMarkdown("前置き\n## 節\n本文")).toBe("前置き\n## 節\n本文\n");
-  });
-
-  it.each(["", "   \n", "``````", "```\n```"])("rejects an empty reply: %j", (reply) => {
-    expect(() => extractMarkdown(reply)).toThrow(/no article/);
+  it("leaves a lead with no body line exactly as it was", () => {
+    expect(dropBodyFromLead("一段落目。\n\n二段落目。", BODY)).toBe("一段落目。\n\n二段落目。");
   });
 });

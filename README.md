@@ -11,7 +11,7 @@ Give it one recorded talk or interview and it makes:
 | podcast   | audio only, with chapters, jingles and even loudness                                                           |
 | thumbnail | a thumbnail image: a good frame of the speaker with a catch line                                               |
 | shorts    | vertical short clips of the moments that stand alone, with captions and a title                                |
-| blog      | a blog post written from the transcript, with YouTube chapters                                                 |
+| blog      | the interview as an edited transcript: dialog by speaker, in sections, with YouTube chapters                   |
 | publish   | text to paste when uploading: YouTube titles, description with chapters, tags; each short's title and hashtags |
 
 Transcription (local Whisper), cutting, face detection and rendering all run on your machine. Only the transcript goes to the text model (Claude Code by default); frames never leave the machine.
@@ -156,7 +156,7 @@ Writes `<name>.podcast.mp3`: a title and chapters chosen by the text model, an i
 node lib/cli.js blog <edited-video> [output-dir]
 ```
 
-Writes `<name>.blog.md`: an article with a `## チャプター` list that YouTube turns into chapters, checked by [chaff](https://www.npmjs.com/package/chaffjs) and rewritten once if chaff finds anything.
+Writes `<name>.blog.md`: the interview as an edited transcript. A title and a short lead, then the talk in sections, each line labeled with who said it (`聞き手：…`, `中島：…`). The words stay as spoken: only fillers and restarts are removed and clear mishearings fixed, with no rewording, reordering or summary, and nothing added or dropped. A bare acknowledgement (はい, うん) said while the other person talks is left out of the article; short notes between exchanges may appear. A section that comes back much shorter than what was said, even after asking again, is kept and named in a warning, so it can be read for a summary. It ends with a `## チャプター` list that YouTube turns into chapters. [chaff](https://www.npmjs.com/package/chaffjs) checks the article; if it finds anything, only the title and lead are rewritten once, since the dialog stays what was said.
 
 ### publish
 
