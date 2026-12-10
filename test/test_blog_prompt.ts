@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOpeningRewritePrompt, openingProblems, readOpeningReply } from "../src/blog/blog_prompt.js";
+import { buildOpeningRewritePrompt, dropBodyFromLead, openingProblems, readOpeningReply } from "../src/blog/blog_prompt.js";
 import { formatTimestamp, formatTranscriptLines } from "../src/transcript/timestamps.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
@@ -80,4 +80,20 @@ describe("openingProblems", () => {
       expect(openingProblems({ title: "題", lead }, BODY)).toEqual([expect.stringContaining("導入に見出しや発言")]);
     },
   );
+});
+
+describe("dropBodyFromLead", () => {
+  it.each([
+    ["導入", "導入"],
+    ["導入\n\n聞き手：こんにちは\n\n続き", "導入\n\n続き"],
+    ["  中島：どうも \n導入", "導入"],
+    ["ここで話題が変わります。", ""],
+    ["中島：インタビューでは AI の話をしました。", "中島：インタビューでは AI の話をしました。"],
+  ])("turns %j into %j", (lead, expected) => {
+    expect(dropBodyFromLead(lead, BODY)).toBe(expected);
+  });
+
+  it("leaves a lead with no body line exactly as it was", () => {
+    expect(dropBodyFromLead("一段落目。\n\n二段落目。", BODY)).toBe("一段落目。\n\n二段落目。");
+  });
 });

@@ -126,6 +126,19 @@ describe("writeBlog", () => {
     expect(fake.calls[1]?.input).toContain("導入に見出しや発言");
   });
 
+  it("drops a line of the outline's lead that the dialog prints, so the speech appears once", async () => {
+    const copied = JSON.stringify({
+      title: "題",
+      lead: "導入\n\n中島：どうも",
+      speakers: { host: "聞き手", guest: "中島" },
+      sections: [{ start: "0:00", title: "あいさつ" }],
+    });
+    const fake = fakeRunner([copied, DIALOG], [CLEAN_PLAN]);
+    const outputPath = path.join(testDir, "copied.blog.md");
+    await writeBlog(writeTranscript("copied", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
+    expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE);
+  });
+
   it("fails rather than write a blog that drops speech", async () => {
     const dropped = JSON.stringify({ turns: [{ speaker: "guest", text: "どうも", lines: [] }] });
     const fake = fakeRunner([OUTLINE, dropped, dropped], []);

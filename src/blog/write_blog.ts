@@ -11,7 +11,7 @@ import type { Transcript } from "../transcript/transcript.js";
 import { splitSectionsIntoBatches } from "./blog_batches.js";
 import { renderBlog, renderedBodyParagraphs, renderOpening } from "./blog_markdown.js";
 import { type BlogOutline, buildBlogOutlinePrompt, parseBlogOutlineReply } from "./blog_outline.js";
-import { buildOpeningRewritePrompt, openingProblems, readOpeningReply } from "./blog_prompt.js";
+import { buildOpeningRewritePrompt, dropBodyFromLead, openingProblems, readOpeningReply } from "./blog_prompt.js";
 import { buildDialogPrompt, dialogProblems, measureBatch, parseDialogReply, type Turn } from "./dialog.js";
 import { type FixPlanSummary, needsRewrite, parseFixPlan } from "./fix_plan.js";
 
@@ -97,8 +97,9 @@ export const writeBlog = async (transcriptPath: string, outputPath: string, tool
     throw new Error(`${transcriptPath} has no speech to write about`);
   }
   await mkdir(path.dirname(outputPath), { recursive: true });
-  const outline = await askForOutline(tools.text, transcript);
-  const sectionTurns = await writeDialog(tools.text, transcript, outline);
+  const asked = await askForOutline(tools.text, transcript);
+  const sectionTurns = await writeDialog(tools.text, transcript, asked);
+  const outline = { ...asked, lead: dropBodyFromLead(asked.lead, renderedBodyParagraphs(asked, sectionTurns)) };
   await writeFile(outputPath, renderBlog(outline, sectionTurns));
   return checkAndFixOpening(tools, outline, sectionTurns, outputPath);
 };

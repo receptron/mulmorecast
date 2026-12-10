@@ -29,9 +29,25 @@ export const readOpeningReply = (reply: string): BlogOpening => {
 const MARKDOWN_HEADING = /^#{1,6} /;
 
 // Compared with the paragraphs actually printed below the lead, so a lead that only quotes a speaker is still accepted.
-const carriesBody = (lead: string, bodyParagraphs: readonly string[]): boolean => {
+const repeatsBody = (bodyParagraphs: readonly string[]): ((line: string) => boolean) => {
   const body = new Set(bodyParagraphs.map((paragraph) => paragraph.trim()));
-  return lead.split("\n").some((line) => MARKDOWN_HEADING.test(line.trimStart()) || body.has(line.trim()));
+  return (line) => body.has(line.trim());
+};
+
+const carriesBody = (lead: string, bodyParagraphs: readonly string[]): boolean => {
+  const isBodyLine = repeatsBody(bodyParagraphs);
+  return lead.split("\n").some((line) => MARKDOWN_HEADING.test(line.trimStart()) || isBodyLine(line));
+};
+
+// The outline's lead is written before the dialog, so a line it shares with the body can only be dropped afterwards, without asking again.
+export const dropBodyFromLead = (lead: string, bodyParagraphs: readonly string[]): string => {
+  const isBodyLine = repeatsBody(bodyParagraphs);
+  return lead
+    .split("\n")
+    .filter((line) => !isBodyLine(line) || line.trim() === "")
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 };
 
 // The dialog is rendered after the lead, so a heading or a copied body paragraph in the lead would print the body twice.
