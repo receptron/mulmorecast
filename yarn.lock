@@ -1574,9 +1574,9 @@ isexe@^2.0.0:
   integrity sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==
 
 jinglescript@^1.5.1:
-  version "1.5.1"
-  resolved "https://registry.yarnpkg.com/jinglescript/-/jinglescript-1.5.1.tgz#92ba54179f4cd32681e85dc2afbbb9243322d4a7"
-  integrity sha512-ys6Ygdpu1ep/P17a8ML20XNX8ldaIGc4A56CIH5/P4j3zfBY1fmGemqpgS2qpBlEof74cWH2sZ4kzTnAai5S9w==
+  version "1.7.0"
+  resolved "https://registry.yarnpkg.com/jinglescript/-/jinglescript-1.7.0.tgz#8f104d4b78b58b022f3bc5404718190a7a741349"
+  integrity sha512-Dptf2b2mSnhopKhY849sCwfKJye9L6Syg7b0y+EZIABf3eoHoJRklMEo2X2r0Dm+kojY10wjo/1Um/qehalCsw==
   dependencies:
     "@modelcontextprotocol/sdk" "^1.32.2"
     zod "^4.6.5"
