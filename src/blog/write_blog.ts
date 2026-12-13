@@ -62,9 +62,9 @@ interface BatchDialog {
 // Dropped or unknown lines are refused after one retry; a reply that stays short is kept, since heavy cleanup can be honest.
 const askForBatchTurns = async (text: TextModel, outline: BlogOutline, batch: Transcript, title: string): Promise<BatchDialog> => {
   const size = measureBatch(batch);
-  const check = (reply: Turn[]): string[] => [...dialogProblems(reply, size), ...summaryProblems(reply, size)];
+  const check = (reply: Turn[]): string[] => [...dialogProblems(reply, size, outline.speakers), ...summaryProblems(reply, size)];
   const { answer } = await askAndRetryOnce(text, buildDialogPrompt(batch, title, outline.speakers), parseDialogReply, check);
-  const broken = dialogProblems(answer, size);
+  const broken = dialogProblems(answer, size, outline.speakers);
   if (broken.length > 0) {
     throw retryFailure(broken);
   }

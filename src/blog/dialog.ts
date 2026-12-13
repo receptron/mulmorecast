@@ -1,15 +1,15 @@
-import { isSpeaker, type Speaker } from "../captions/speaker.js";
 import { isRecord } from "../is_record.js";
 import { extractJsonObject } from "../llm/extract_json.js";
 import { formatTimestamp } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
-import type { SpeakerNames } from "./blog_outline.js";
+import { type BlogSpeaker, formatSpeakerList, speakerName, unknownSpeakerIds } from "./blog_speakers.js";
 import { toInlineText } from "./inline_text.js";
 
-export type TurnKind = Speaker | "note";
+export const NOTE = "note";
 
 export interface Turn {
-  kind: TurnKind;
+  // A speaker's id from the outline's list, or NOTE for the editor's short explanation.
+  kind: string;
   text: string;
   // The numbered transcript lines a speaker's turn is made from; empty for a note.
   lines: number[];
@@ -24,40 +24,34 @@ const DIALOG_INSTRUCTIONS = [
   "- 話した言葉は、できる限りそのまま残してください。消してよいのは言いよどみ（えー、あのー、まあ）と、同じことの言い直しだけです。聞き間違いが文脈から明らかなら直してください。言い換え、語順の入れ替え、文をまとめることはしないでください。",
   "- 話した内容を足したり削ったりしないでください。要約もしないでください。書き起こしのすべての発言を、話した順に載せてください。",
   `- 相手が話している途中に入る、相づちだけの発言（${ACKNOWLEDGEMENTS.join("、")} など）は発言として載せず、その行番号を前後どちらかの発言の lines に入れてください。`,
-  '- speaker は、インタビューされている人や主に話している人が "guest"、聞き手・司会が "host"、それ以外が "other" です。話の流れと口調から判断してください。同じ人が続けて話している間は一つにまとめてください。',
+  "- speaker は、下の「話し手」の一覧にある id（s1、s2 など）です。誰の発言かを、名前の呼びかけ、自己紹介、話の流れと口調から判断してください。同じ人が続けて話している間は一つにまとめてください。",
   "- 発言ごとに、そのもとになった書き起こしの行番号を lines に入れてください。すべての行が、どれかの発言の lines に入っている必要があります。",
   '- 読者が話の流れを追いやすくなる短い説明を、やりとりの間に speaker "note" として入れてもかまいません。入れなくてもかまいません。説明には書き起こしから分かることだけを書き、書き起こしにない事実・数字・固有名詞を足さないでください。',
   "",
   "出力は次の形の JSON だけにしてください。前置きや説明、コードフェンスは付けないでください。",
-  '{"turns": [{"speaker": "host", "text": "発言", "lines": [1]}, {"speaker": "guest", "text": "発言", "lines": [2, 3]}, {"speaker": "note", "text": "説明"}]}',
+  '{"turns": [{"speaker": "s1", "text": "発言", "lines": [1]}, {"speaker": "s2", "text": "発言", "lines": [2, 3]}, {"speaker": "note", "text": "説明"}]}',
 ];
 
 // Numbered so the reply can say which lines each turn covers, and an omission can be found in code.
 export const formatNumberedLines = (batch: Transcript): string =>
   batch.segments.map((segment, index) => `[${String(index + 1)}] [${formatTimestamp(segment.start_s)}] ${segment.text}`).join("\n");
 
-export const buildDialogPrompt = (batch: Transcript, sectionTitle: string, speakers: SpeakerNames): string =>
-  [
-    ...DIALOG_INSTRUCTIONS,
-    "",
-    `この部分の見出し: ${sectionTitle}`,
-    `話し手の呼び名（参考）: host = ${speakers.host}、guest = ${speakers.guest}`,
-    "",
-    "書き起こし:",
-    formatNumberedLines(batch),
-  ].join("\n");
+export const buildDialogPrompt = (batch: Transcript, sectionTitle: string, speakers: readonly BlogSpeaker[]): string =>
+  [...DIALOG_INSTRUCTIONS, "", `この部分の見出し: ${sectionTitle}`, "話し手:", formatSpeakerList(speakers), "", "書き起こし:", formatNumberedLines(batch)].join(
+    "\n",
+  );
 
-const isTurnKind = (value: unknown): value is TurnKind => value === "note" || isSpeaker(value);
+const readKind = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
 const readLines = (value: unknown): number[] => (Array.isArray(value) ? value.filter((line): line is number => Number.isInteger(line)) : []);
 
 const toTurn = (entry: unknown): Turn | undefined => {
-  if (!isRecord(entry) || !isTurnKind(entry["speaker"]) || typeof entry["text"] !== "string") {
+  if (!isRecord(entry) || typeof entry["text"] !== "string") {
     return undefined;
   }
   const text = toInlineText(entry["text"]);
-  const kind = entry["speaker"];
-  return text === "" ? undefined : { kind, text, lines: kind === "note" ? [] : readLines(entry["lines"]) };
+  const kind = readKind(entry["speaker"]);
+  return text === "" || kind === "" ? undefined : { kind, text, lines: kind === NOTE ? [] : readLines(entry["lines"]) };
 };
 
 const hasTurns = (value: unknown): boolean => isRecord(value) && Array.isArray(value["turns"]);
@@ -71,7 +65,7 @@ export const parseDialogReply = (reply: string): Turn[] => {
 
 // The lines of a batch of lineCount lines that no speaker's turn claims: speech the reply left out.
 export const missingLines = (turns: readonly Turn[], lineCount: number): number[] => {
-  const covered = new Set(turns.filter((turn) => turn.kind !== "note").flatMap((turn) => turn.lines));
+  const covered = new Set(turns.filter((turn) => turn.kind !== NOTE).flatMap((turn) => turn.lines));
   return Array.from({ length: lineCount }, (_unused, index) => index + 1).filter((line) => !covered.has(line));
 };
 
@@ -105,7 +99,7 @@ export const measureBatch = (batch: Transcript): BatchSize => ({
 
 // The share of the batch's text the speakers' turns keep; notes are the editor's words, not speech.
 export const keptTextRatio = (turns: readonly Turn[], sourceChars: number): number =>
-  turns.filter((turn) => turn.kind !== "note").reduce((total, turn) => total + countTextChars(turn.text), 0) / sourceChars;
+  turns.filter((turn) => turn.kind !== NOTE).reduce((total, turn) => total + countTextChars(turn.text), 0) / sourceChars;
 
 const sharesLine = (left: Turn, right: Turn): boolean => left.lines.some((line) => right.lines.includes(line));
 
@@ -122,8 +116,16 @@ export const summaryProblems = (turns: readonly Turn[], { sourceChars }: BatchSi
     ? ["発言が元の書き起こしよりずっと短くなっています。要約せず、言いよどみと言い直しだけを消して、話した内容をすべて載せてください。"]
     : [];
 
-export const dialogProblems = (turns: readonly Turn[], { lineCount }: BatchSize): string[] => {
-  if (!turns.some((turn) => turn.kind !== "note")) {
+const speakerProblems = (turns: readonly Turn[], speakers: readonly BlogSpeaker[]): string[] => {
+  const unknown = unknownSpeakerIds(
+    turns.filter((turn) => turn.kind !== NOTE).map((turn) => turn.kind),
+    speakers,
+  );
+  return unknown.length === 0 ? [] : [`話し手 ${unknown.join(", ")} は一覧にありません。speaker には一覧の id か "note" だけを入れてください。`];
+};
+
+export const dialogProblems = (turns: readonly Turn[], { lineCount }: BatchSize, speakers: readonly BlogSpeaker[]): string[] => {
+  if (!turns.some((turn) => turn.kind !== NOTE)) {
     return ["発言が一つもありません。"];
   }
   const missing = missingLines(turns, lineCount);
@@ -133,6 +135,7 @@ export const dialogProblems = (turns: readonly Turn[], { lineCount }: BatchSize)
     ...(unknown.length === 0
       ? []
       : [`行 ${unknown.join(", ")} はこの書き起こしにありません。lines には 1 から ${String(lineCount)} の番号だけを入れてください。`]),
+    ...speakerProblems(turns, speakers),
     ...repeatProblems(turns),
   ];
 };
@@ -148,10 +151,11 @@ export const joinText = (before: string, after: string): string =>
 export const joinTurns = (turns: readonly Turn[]): Turn[] =>
   turns.reduce<Turn[]>((joined, turn) => {
     const previous = joined.at(-1);
-    if (previous?.kind !== turn.kind || turn.kind === "note") {
+    if (previous?.kind !== turn.kind || turn.kind === NOTE) {
       return [...joined, turn];
     }
     return [...joined.slice(0, -1), { kind: turn.kind, text: joinText(previous.text, turn.text), lines: [...previous.lines, ...turn.lines] }];
   }, []);
 
-export const renderTurn = (turn: Turn, speakers: SpeakerNames): string => (turn.kind === "note" ? turn.text : `${speakers[turn.kind]}：${turn.text}`);
+export const renderTurn = (turn: Turn, speakers: readonly BlogSpeaker[]): string =>
+  turn.kind === NOTE ? turn.text : `${speakerName(speakers, turn.kind)}：${turn.text}`;
