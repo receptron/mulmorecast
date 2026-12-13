@@ -38,11 +38,19 @@ const writeTranscript = (name: string, content: string): string => {
   return transcriptPath;
 };
 
-const OUTLINE = JSON.stringify({ title: "題", lead: "導入", speakers: { host: "聞き手", guest: "中島" }, sections: [{ start: "0:00", title: "あいさつ" }] });
+const OUTLINE = JSON.stringify({
+  title: "題",
+  lead: "導入",
+  speakers: [
+    { name: "聞き手", role: "司会" },
+    { name: "中島", role: "ゲスト" },
+  ],
+  sections: [{ start: "0:00", title: "あいさつ" }],
+});
 const DIALOG = JSON.stringify({
   turns: [
-    { speaker: "host", text: "こんにちは", lines: [1] },
-    { speaker: "guest", text: "どうも", lines: [1] },
+    { speaker: "s1", text: "こんにちは", lines: [1] },
+    { speaker: "s2", text: "どうも", lines: [1] },
   ],
 });
 const REWRITE = JSON.stringify({ title: "新しい題", lead: "直した導入" });
@@ -85,8 +93,8 @@ describe("writeBlog", () => {
   it("asks once more when a reply summarizes a long batch", async () => {
     const longText = "話した内容".repeat(60);
     const transcript = JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 2, text: longText, words: [] }] });
-    const summary = JSON.stringify({ turns: [{ speaker: "guest", text: "要約", lines: [1] }] });
-    const full = JSON.stringify({ turns: [{ speaker: "guest", text: longText, lines: [1] }] });
+    const summary = JSON.stringify({ turns: [{ speaker: "s2", text: "要約", lines: [1] }] });
+    const full = JSON.stringify({ turns: [{ speaker: "s2", text: longText, lines: [1] }] });
     const fake = fakeRunner([OUTLINE, summary, full], [CLEAN_PLAN]);
     const outputPath = path.join(testDir, "summary.blog.md");
     const result = await writeBlog(writeTranscript("summary", transcript), outputPath, builtinToolkit(fake.run));
@@ -101,13 +109,16 @@ describe("writeBlog", () => {
     const outline = JSON.stringify({
       title: "題",
       lead: "導入",
-      speakers: { host: "聞き手", guest: "中島" },
+      speakers: [
+        { name: "聞き手", role: "司会" },
+        { name: "中島", role: "ゲスト" },
+      ],
       sections: [
         { start: "0:00", title: "同じ" },
         { start: "1:10", title: "同じ" },
       ],
     });
-    const short = JSON.stringify({ turns: [{ speaker: "guest", text: "短い", lines: [1] }] });
+    const short = JSON.stringify({ turns: [{ speaker: "s2", text: "短い", lines: [1] }] });
     const fake = fakeRunner([outline, short, short, short, short], [CLEAN_PLAN]);
     const transcriptPath = writeTranscript("twice", JSON.stringify({ language: "ja", segments }));
     const result = await writeBlog(transcriptPath, path.join(testDir, "twice.blog.md"), builtinToolkit(fake.run));
@@ -120,7 +131,7 @@ describe("writeBlog", () => {
   it("keeps a reply that stays short after asking again, and names its section", async () => {
     const longText = "話した内容".repeat(60);
     const transcript = JSON.stringify({ language: "ja", segments: [{ start_s: 0, end_s: 2, text: longText, words: [] }] });
-    const short = JSON.stringify({ turns: [{ speaker: "guest", text: "短い", lines: [1] }] });
+    const short = JSON.stringify({ turns: [{ speaker: "s2", text: "短い", lines: [1] }] });
     const fake = fakeRunner([OUTLINE, short, short], [CLEAN_PLAN]);
     const outputPath = path.join(testDir, "short.blog.md");
     const result = await writeBlog(writeTranscript("short", transcript), outputPath, builtinToolkit(fake.run));
@@ -151,7 +162,10 @@ describe("writeBlog", () => {
     const badOutline = JSON.stringify({
       title: "題",
       lead: "導入\n\n## 節",
-      speakers: { host: "聞き手", guest: "中島" },
+      speakers: [
+        { name: "聞き手", role: "司会" },
+        { name: "中島", role: "ゲスト" },
+      ],
       sections: [{ start: "0:00", title: "あいさつ" }],
     });
     const fake = fakeRunner([badOutline, OUTLINE, DIALOG], [CLEAN_PLAN]);
@@ -165,7 +179,10 @@ describe("writeBlog", () => {
     const copied = JSON.stringify({
       title: "題",
       lead: "導入\n\n中島：どうも",
-      speakers: { host: "聞き手", guest: "中島" },
+      speakers: [
+        { name: "聞き手", role: "司会" },
+        { name: "中島", role: "ゲスト" },
+      ],
       sections: [{ start: "0:00", title: "あいさつ" }],
     });
     const fake = fakeRunner([copied, DIALOG], [CLEAN_PLAN]);
@@ -174,8 +191,35 @@ describe("writeBlog", () => {
     expect(readFileSync(outputPath, "utf8")).toBe(ARTICLE);
   });
 
+  it("names every speaker the outline lists, and asks again for a speaker not in it", async () => {
+    const panel = JSON.stringify({
+      title: "題",
+      lead: "導入",
+      speakers: [
+        { name: "増田", role: "司会" },
+        { name: "中島", role: "パネリスト" },
+        { name: "小飼", role: "パネリスト" },
+      ],
+      sections: [{ start: "0:00", title: "あいさつ" }],
+    });
+    const stranger = JSON.stringify({ turns: [{ speaker: "s4", text: "こんにちは", lines: [1] }] });
+    const three = JSON.stringify({
+      turns: [
+        { speaker: "s1", text: "こんにちは", lines: [1] },
+        { speaker: "s2", text: "どうも", lines: [1] },
+        { speaker: "s3", text: "よろしく", lines: [1] },
+      ],
+    });
+    const fake = fakeRunner([panel, stranger, three], [CLEAN_PLAN]);
+    const outputPath = path.join(testDir, "panel.blog.md");
+    await writeBlog(writeTranscript("panel", TRANSCRIPT), outputPath, builtinToolkit(fake.run));
+    expect(fake.calls[1]?.input).toContain("s1 = 増田（司会）\ns2 = 中島（パネリスト）\ns3 = 小飼（パネリスト）");
+    expect(fake.calls[2]?.input).toContain("話し手 s4 は一覧にありません");
+    expect(readFileSync(outputPath, "utf8")).toContain("増田：こんにちは\n\n中島：どうも\n\n小飼：よろしく");
+  });
+
   it("fails rather than write a blog that drops speech", async () => {
-    const dropped = JSON.stringify({ turns: [{ speaker: "guest", text: "どうも", lines: [] }] });
+    const dropped = JSON.stringify({ turns: [{ speaker: "s2", text: "どうも", lines: [] }] });
     const fake = fakeRunner([OUTLINE, dropped, dropped], []);
     await expect(writeBlog(writeTranscript("dropped", TRANSCRIPT), path.join(testDir, "dropped.blog.md"), builtinToolkit(fake.run))).rejects.toThrow(
       /行 1 の発言が入っていません/,
