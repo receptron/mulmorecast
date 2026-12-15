@@ -66,6 +66,20 @@ const breakCost = (characters: readonly string[], index: number, boundaries: Rea
   return PARTICLE_HOST.test(before) && HIRAGANA.test(after) ? PARTICLE_COST : WORD_COST;
 };
 
+export type Boundary = "phrase" | "word" | "particle" | "none";
+
+// How the text may be split before the character at index: between phrases, between words, before a particle, or not at all.
+export const boundaryAt = (text: string, index: number): Boundary => {
+  const cost = breakCost(Array.from(text), index, wordBoundaries(text));
+  if (cost <= PHRASE_COST) {
+    return "phrase";
+  }
+  if (cost <= WORD_COST) {
+    return "word";
+  }
+  return cost <= PARTICLE_COST ? "particle" : "none";
+};
+
 const lineCountFor = (length: number, maxLineChars: number): number => Math.ceil(length / maxLineChars);
 
 // When no allowed break leaves the fewest lines, the latest allowed break that keeps this line within the width is

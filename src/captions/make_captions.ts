@@ -87,7 +87,7 @@ const editCaptions = async (cues: readonly Cue[], transcript: Transcript, option
 
 // Topic labels are context, not content: when the model gives none usable, the captions go ahead without them.
 const askTopics = async (transcript: Transcript, options: CaptionOptions, text: TextModel): Promise<TopicLabel[]> => {
-  if (!options.style.showTopics) {
+  if (!options.style.showTopics || !options.rules.decorated) {
     return [];
   }
   try {

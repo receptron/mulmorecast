@@ -2,6 +2,7 @@ import { joinWords } from "../transcript/join_words.js";
 import { dropStrayWords } from "../transcript/stray_words.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { findFillerWordIndices, type TimedWord, toTimedWords } from "../video/filler_words.js";
+import { type PhraseWord, withBoundaries } from "./phrase_boundaries.js";
 import type { Speaker } from "./speaker.js";
 
 export interface Cue {
@@ -10,6 +11,9 @@ export interface Cue {
   text: string;
   speaker?: Speaker;
 }
+
+// "pause": a caption ends where the speaker paused. "phrase": only where a pause or the text falls between phrases.
+export type CueBreaks = "pause" | "phrase";
 
 export interface CueOptions {
   // Two lines of this many characters fit across a 16:9 frame at the default caption size.
@@ -22,9 +26,22 @@ export interface CueOptions {
   maxGap_s: number;
   minDisplay_s: number;
   pause_s: number;
+  breaks: CueBreaks;
 }
 
-export const DEFAULT_CUE_OPTIONS: CueOptions = { maxLineChars: 16, maxLines: 2, maxDuration_s: 6, minChars: 6, maxGap_s: 1, minDisplay_s: 1, pause_s: 0.15 };
+export const DEFAULT_CUE_OPTIONS: CueOptions = {
+  maxLineChars: 16,
+  maxLines: 2,
+  maxDuration_s: 6,
+  minChars: 6,
+  maxGap_s: 1,
+  minDisplay_s: 1,
+  pause_s: 0.15,
+  breaks: "pause",
+};
+
+// With phrase breaks a caption also ends at a phrase once it holds this many characters, so each shows one or two phrases.
+const PHRASE_CUE_CHARS = 10;
 
 const charCount = (text: string): number => Array.from(text).length;
 
@@ -49,6 +66,11 @@ interface Grouping {
   current: TimedWord[];
 }
 
+const silenceBefore = (current: readonly TimedWord[], word: TimedWord, options: CueOptions): boolean => {
+  const last = current.at(-1);
+  return last !== undefined && word.start_s - last.end_s >= options.maxGap_s;
+};
+
 const mustBreakBefore = (current: readonly TimedWord[], word: TimedWord, options: CueOptions): boolean => {
   const first = current.at(0);
   const last = current.at(-1);
@@ -56,7 +78,7 @@ const mustBreakBefore = (current: readonly TimedWord[], word: TimedWord, options
     return false;
   }
   const tooLong = charCount(cueText([...current, word])) > options.maxLineChars * options.maxLines;
-  return tooLong || word.end_s - first.start_s > options.maxDuration_s || word.start_s - last.end_s >= options.maxGap_s;
+  return tooLong || word.end_s - first.start_s > options.maxDuration_s || silenceBefore(current, word, options);
 };
 
 const addWord = (state: Grouping, word: TimedWord, options: CueOptions): Grouping => {
@@ -64,6 +86,48 @@ const addWord = (state: Grouping, word: TimedWord, options: CueOptions): Groupin
   const current = [...flushed.current, word];
   const endsHere = word.pauseAfter && charCount(cueText(current)) >= options.minChars;
   return endsHere ? { groups: [...flushed.groups, current], current: [] } : { ...flushed, current };
+};
+
+interface PhraseGrouping {
+  groups: PhraseWord[][];
+  current: PhraseWord[];
+}
+
+const CUT_PREFERENCE = ["phrase", "word", "particle"] as const;
+
+// Where a full caption is cut: after its last phrase, else its last word, else before a particle, keeping at least
+// minChars so no lone particle is left to flash by; else before the new word (-1).
+const cutAfter = (current: readonly PhraseWord[], minChars: number): number => {
+  const holdsEnough = (index: number): boolean => charCount(cueText(current.slice(0, index + 1))) >= minChars;
+  const cuts = CUT_PREFERENCE.map((kind) => current.findLastIndex((word, index) => word.breakAfter === kind && holdsEnough(index)));
+  return cuts.find((index) => index !== -1) ?? -1;
+};
+
+const makeRoom = (state: PhraseGrouping, word: PhraseWord, options: CueOptions): PhraseGrouping => {
+  if (!mustBreakBefore(state.current, word, options)) {
+    return state;
+  }
+  const cut = silenceBefore(state.current, word, options) ? -1 : cutAfter(state.current, options.minChars);
+  const kept = cut === -1 ? state.current : state.current.slice(0, cut + 1);
+  // The words after the cut start the next caption; they may still leave no room, so they are checked again.
+  return makeRoom({ groups: [...state.groups, kept], current: state.current.slice(kept.length) }, word, options);
+};
+
+const addPhraseWord = (state: PhraseGrouping, word: PhraseWord, options: CueOptions): PhraseGrouping => {
+  const roomy = makeRoom(state, word, options);
+  const current = [...roomy.current, word];
+  const length = charCount(cueText(current));
+  const endsHere = word.breakAfter === "phrase" && length >= options.minChars && (word.pauseAfter || length >= PHRASE_CUE_CHARS);
+  return endsHere ? { groups: [...roomy.groups, current], current: [] } : { ...roomy, current };
+};
+
+const groupWords = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
+  if (options.breaks === "phrase") {
+    const { groups, current } = withBoundaries(words).reduce<PhraseGrouping>((state, word) => addPhraseWord(state, word, options), { groups: [], current: [] });
+    return [...groups, current];
+  }
+  const { groups, current } = words.reduce<Grouping>((state, word) => addWord(state, word, options), { groups: [], current: [] });
+  return [...groups, current];
 };
 
 // A caption lingers at least minDisplay_s when the next one leaves room, so a short reply can be read.
@@ -92,7 +156,8 @@ export const buildCues = (transcript: Transcript, options: CueOptions = DEFAULT_
   const words = toTimedWords(dropStrayWords(transcript), options.pause_s);
   const fillers = findFillerWordIndices(words);
   const spoken = words.filter((_word, index) => !fillers.has(index));
-  const { groups, current } = spoken.reduce<Grouping>((state, word) => addWord(state, word, options), { groups: [], current: [] });
-  const cues = [...groups, current].map(toCue).filter((cue) => cue !== undefined);
+  const cues = groupWords(spoken, options)
+    .map(toCue)
+    .filter((cue) => cue !== undefined);
   return giveRoomBefore(extendShort(cues, options.minDisplay_s), options.minDisplay_s);
 };

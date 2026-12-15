@@ -202,8 +202,11 @@ Line length, number of lines and reading speed of the captions. Punctuation is n
 | `youtube` | 16                  | 2     | 100%                             | tidied as spoken (the default)                                                        |
 | `film`    | 13                  | 2     | 100%                             | each caption shortened to what can be read at 4 characters a second while it is shown |
 | `compact` | 20                  | 2     | 80%                              | tidied as spoken                                                                      |
+| `phrase`  | 18                  | 1     | 60%                              | tidied as spoken, backchannels left out                                               |
 
 With `film`, the text model gets a limit for every caption (at least 4 characters, at most the two lines); the limit is best effort: a caption whose answer is longer keeps the transcribed words and is counted as kept. The chosen preset is saved as `rules` in `<name>.captions.json`; `--translate` wraps by it (under `film`, each translated caption gets the same per-caption limit, counted in the target's own characters) and cannot be given `--caption-rules` itself. Shorts keep their own vertical layout whatever the preset.
+
+`phrase` is for captioning every word of a talk without covering it. A caption ends only between phrases (after a particle, before the next word), never inside a word or before a particle, even where Whisper heard a pause there; when a caption would run over its line it is cut at its last such place, keeping at least 6 characters. Captions are drawn plain: not bold, and with an outline of at most 2 whatever `caption.outline` says; speaker colours stay. The text model is asked to leave out captions that hold only a backchannel (うん, はい, なるほど) or a filler, and such a caption is not shown; it is asked for no telops, and no topic labels are asked for or drawn. Hand telops are still drawn.
 
 ## Thumbnail style: `thumbnail --style`
 
