@@ -91,7 +91,7 @@ const { video, captions } = await renderFinalVersion(
 );
 ```
 
-ほかに、`makeEditedVideo` と同じ `cutOptions`、`makeCaptionsFor` と同じ `stylePath` と `rules` も受け取ります。
+ほかに、`makeEditedVideo` と同じ `cutOptions`、`makeCaptionsFor` と同じ `stylePath` と `rules` も受け取ります。`review` と違い、字幕の決まりを既存の `<name>.edited.captions.json` から読みません。前の `captions` と同じ `rules` と `stylePath` を渡してください。渡さないと、`phrase`、`film`、`compact` で手直しした字幕を `youtube` で作り直し、手直しは脇に取り置きます。
 
 - **進み具合**: `onProgress` は各段階の始まりと終わりに呼ばれます。失敗した段階には `done` を知らせません。
 - **取り消し**: 各段階の前に `signal` を確かめます。`onProgress` が段階の始まりを知らせた直後にも確かめます。取り消されると、その時に動いているコマンド（ffmpeg、ffprobe、組み込みの実行で動かす文章モデル）を止め、`signal` の理由で失敗します。道具一式にホスト独自の `run` を渡した場合、そのコマンドは止めません。取り消しが届いても段階の仕事が終わった場合（最後のコマンドがもう終わっていた、またはホスト独自の `run` が止まらなかった）は、作ったものを残します。動画の段階なら字幕の前で止まり、字幕の段階なら最後の版を返します。

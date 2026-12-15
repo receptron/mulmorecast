@@ -154,8 +154,9 @@ const makeRoom = (state: PhraseGrouping, word: PhraseWord, options: CueOptions):
   }
   const cut = silenceBefore(state.current, word, options) ? -1 : cutAfter(state.current, word, options);
   const kept = cut === -1 ? state.current : state.current.slice(0, cut + 1);
+  state.groups.push(kept);
   // The words after the cut start the next caption; they may still leave no room, so they are checked again.
-  return makeRoom({ groups: [...state.groups, kept], current: state.current.slice(kept.length) }, word, options);
+  return makeRoom({ groups: state.groups, current: state.current.slice(kept.length) }, word, options);
 };
 
 // A caption may end after this word only if it stays readable until the next word starts.
@@ -165,20 +166,29 @@ const addPhraseWord = (state: PhraseGrouping, word: PhraseWord, nextStart_s: num
   const length = charCount(cueText(current));
   const readable = staysReadable(current, nextStart_s, options.minDisplay_s);
   const endsHere = word.breakAfter === "phrase" && length >= options.minChars && readable && (word.pauseAfter || length >= PHRASE_CUE_CHARS);
-  return endsHere ? { groups: [...roomy.groups, current], current: [] } : { ...roomy, current };
+  if (endsHere) {
+    roomy.groups.push(current);
+    return { groups: roomy.groups, current: [] };
+  }
+  return { ...roomy, current };
 };
 
-// The guarantee that no word is lost: a caption the next one would leave too little time joins that next one, even
-// if the two take a second line. One starting with the next (overlapping words) joins it too, since the review page
-// tells captions apart by their starts. Working from the end, every caption's next start is already final.
-const joinUnreadable = (groups: readonly PhraseWord[][], minDisplay_s: number): PhraseWord[][] =>
-  groups
-    .filter((group) => group.length > 0)
-    .reduceRight<PhraseWord[][]>((after, group) => {
-      const next = after.at(0);
-      const separate = next === undefined || (startOf(next) > startOf(group) && staysReadable(group, startOf(next), minDisplay_s));
-      return separate ? [group, ...after] : [[...group, ...next], ...after.slice(1)];
-    }, []);
+// The guarantee that no word is lost, read in order: a caption is shown as soon as it stays readable until the next
+// one starts, and until then it takes the next one in, even onto another line. One starting with the next
+// (overlapping words) takes it in too, since the review page tells captions apart by their starts.
+const joinUnreadable = (groups: readonly PhraseWord[][], minDisplay_s: number): PhraseWord[][] => {
+  const spoken = groups.filter((group) => group.length > 0);
+  const shown: PhraseWord[][] = [];
+  const pending: PhraseWord[] = [];
+  spoken.forEach((group, index) => {
+    pending.push(...group);
+    const next = spoken.at(index + 1);
+    if (next === undefined || (startOf(next) > startOf(pending) && staysReadable(pending, startOf(next), minDisplay_s))) {
+      shown.push(pending.splice(0));
+    }
+  });
+  return shown;
+};
 
 const groupPhrases = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
   const { groups, current } = withBoundaries(words).reduce<PhraseGrouping>(

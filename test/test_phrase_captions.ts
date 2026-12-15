@@ -163,8 +163,11 @@ describe("phrase captions end to end", () => {
 
   it("asks once, for captions only, and burns plain captions with the hand telops", async () => {
     const transcriptPath = path.join(workDir, "talk.edited.transcript.json");
-    const spoken = timed(["今日は", "いい天気です"], 0.5);
-    writeFileSync(transcriptPath, JSON.stringify({ ...spoken, segments: spoken.segments.map((segment) => ({ ...segment, text: "今日はいい天気です" })) }));
+    const spoken = timed(["今日はかなりの", "天気で", "明日も"], 0.5);
+    writeFileSync(
+      transcriptPath,
+      JSON.stringify({ ...spoken, segments: spoken.segments.map((segment) => ({ ...segment, text: "今日はかなりの天気で明日も" })) }),
+    );
     const prompts: string[] = [];
     const asses: string[] = [];
     const tools: Toolkit = {
@@ -191,6 +194,7 @@ describe("phrase captions end to end", () => {
     const options = { ...DEFAULT_CAPTION_OPTIONS, rules: phrase, handTelops: [{ start_s: 0, text: "手のテロップ" }], warn: () => undefined };
     const result = await makeCaptions("talk.edited.mp4", transcriptPath, paths, options, tools);
     expect(prompts).toHaveLength(1);
+    expect(prompts.at(0)).toContain("[1] 0:00 今日はかなりの天気で\n[2] 0:01 明日も");
     expect(result.topics).toEqual([]);
     expect(result.telops).toEqual([{ start_s: 0, text: "手のテロップ" }]);
     const captionStyle = asses
@@ -350,6 +354,14 @@ describe("joining a caption the next would leave unread", () => {
     );
     expect(phraseCues(transcript)).toEqual(["今日は皆さん 東京大学大学院情報学", "研究科です"]);
   });
+
+  it("shows a joined caption as soon as it can be read, instead of joining every fast phrase that follows", () => {
+    const transcript = timed(["東京大学大学院情報学", "京都大学大学院情報学", "大阪大学大学院情報学", "名古屋大学大学院情報学"], 0.2);
+    const cues = buildCues(transcript, cueOptionsFor(phrase));
+    expect(cues.map((cue) => cue.start_s)).toEqual([0, 0.4]);
+    expect(cues.map((cue) => cue.text.replaceAll(" ", "")).join("")).toBe("東京大学大学院情報学京都大学大学院情報学大阪大学大学院情報学名古屋大学大学院情報学");
+    expect(cues.at(0)?.end_s).toBeLessThanOrEqual(0.4);
+  });
 });
 
 describe("conservation under phrase", () => {
@@ -388,7 +400,7 @@ describe("conservation under phrase", () => {
   const generator = (seed: number): (() => number) => {
     const state = { value: seed };
     return () => {
-      state.value = (state.value * 1_103_515_245 + 12_345) % 2_147_483_648;
+      state.value = (Math.imul(state.value, 1_103_515_245) + 12_345) & 0x7f_ff_ff_ff;
       return state.value / 2_147_483_648;
     };
   };

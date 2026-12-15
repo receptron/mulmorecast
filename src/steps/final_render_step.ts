@@ -46,8 +46,9 @@ const renderSteps = async (request: FinalRenderRequest, tools: Toolkit): Promise
   return { video, captions };
 };
 
-// The final version, as review's render makes it: the edited video, then its captions burned in. Text fixes for the
-// edited video are refused until it ends, and a second render of the same output is refused at once.
+// The final version, as review's render makes it: the edited video, then its captions burned in. Unlike review it
+// does not read the saved caption rules, so a caller passes the same rules and style as the last captions run. Text
+// fixes for the edited video are refused until it ends, and a second render of the same output is refused at once.
 export const renderFinalVersion = async (request: FinalRenderRequest, tools: Toolkit): Promise<FinalRenderResult> => {
   const editedVideoPath = buildOutputPaths(request.inputPath, request.outputDir).video;
   const signal = request.signal;

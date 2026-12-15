@@ -135,7 +135,7 @@ const { video, captions } = await renderFinalVersion(
 );
 ```
 
-The request also takes `cutOptions`, as `makeEditedVideo` does, and `stylePath` and `rules`, as `makeCaptionsFor` does.
+The request also takes `cutOptions`, as `makeEditedVideo` does, and `stylePath` and `rules`, as `makeCaptionsFor` does. Unlike `review`, it does not read the caption rules from the existing `<name>.edited.captions.json`: pass the same `rules` and `stylePath` as the last `captions` run, or a render after hand fixes made under `phrase`, `film` or `compact` words the captions again under `youtube` and sets the fixes aside.
 
 - **Progress.** `onProgress` is called when each step starts and when it is done. A step that fails reports no `done`.
 - **Cancel.** The signal is checked before each step, including after `onProgress` reports it started. When it
