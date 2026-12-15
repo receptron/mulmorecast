@@ -57,14 +57,27 @@ const GLOSSARY_RULE = "- 「用語集」は話に出てくる名前や用語の�
 // Without a glossary the prompt is exactly what it was before glossaries existed.
 const glossarySection = (glossary: readonly string[]): string[] => (glossary.length === 0 ? [] : ["", "用語集:", glossaryLine(glossary)]);
 
+const REFERENCE_RULE =
+  "- 「別の音声認識の書き起こし」は、同じ音声を別の、より正確なことが多いモデルで書き起こしたものです。聞き間違いや名前の表記が食い違うときは、こちらを優先してください。ただし、用語集にある名前や用語は用語集の表記にしてください。字幕の時刻と区切りは変えないでください。";
+
+const referenceSection = (reference: Transcript | undefined): string[] =>
+  reference === undefined ? [] : ["", "別の音声認識の書き起こし:", formatTranscriptLines(reference)];
+
+// With neither a glossary nor a reference, the instructions are exactly what they were before either existed.
+const extraRulesFor = (glossary: readonly string[], reference: Transcript | undefined): string[] => [
+  ...(glossary.length === 0 ? [] : [GLOSSARY_RULE]),
+  ...(reference === undefined ? [] : [REFERENCE_RULE]),
+];
+
 export const buildCaptionPrompt = (
   cues: readonly Cue[],
   transcript: Transcript,
   rules: CaptionRules = DEFAULT_CAPTION_RULES,
   glossary: readonly string[] = [],
+  reference?: Transcript,
 ): string =>
   [
-    ...instructions(rules, glossary.length === 0 ? [] : [GLOSSARY_RULE]),
+    ...instructions(rules, extraRulesFor(glossary, reference)),
     ...glossarySection(glossary),
     "",
     "字幕:",
@@ -72,6 +85,7 @@ export const buildCaptionPrompt = (
     "",
     "参考の書き起こし:",
     formatTranscriptLines(transcript),
+    ...referenceSection(reference),
   ].join("\n");
 
 export interface CaptionEdit {

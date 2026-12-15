@@ -7,7 +7,7 @@ description: Turn one recorded talk or interview into every mulmorecast output (
 
 ## Ask first
 
-- The path of the video. It stays on this machine: never upload it or send its frames anywhere. Only the transcript, and the glossary if there is one, goes to the text model.
+- The path of the video. It stays on this machine: never upload it or send its frames anywhere. Only the transcript, and the glossary if there is one, goes to the text model. The audio, with the glossary's terms, goes to OpenAI (or the configured `baseUrl`) only if the user turned on `reference` in the config.
 - Which outputs they want (default: all), and the output folder (default `./output`).
 - The spoken language if it is not Japanese (`--language en` on `transcribe`).
 - Whether to try a short sample first. For a long recording, suggest cutting a few minutes with `ffmpeg -ss 0 -t 600 -i talk.mp4 -c copy sample.mp4` and running everything on that first.

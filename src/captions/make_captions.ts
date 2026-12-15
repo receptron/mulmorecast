@@ -5,6 +5,8 @@ import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readCorrectedTranscript, readGlossaryFor } from "../transcript/read_transcript.js";
+import { referenceFor, referenceMadeFrom } from "../transcript/reference.js";
+import { referenceTranscript, withSpeech } from "../transcript/reference_file.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
 import { decideHandFixes } from "../hand_fixes.js";
@@ -37,6 +39,8 @@ export interface CaptionPaths {
   videoPath: string;
   // The worded captions with speakers, for steps that lay them out again (shorts).
   dataPath: string;
+  // Where a reference transcription is kept, when the toolkit has a reference transcriber.
+  referencePath?: string;
 }
 
 export interface CaptionOptions {
@@ -70,10 +74,23 @@ const readSpeechTranscript = async (transcriptPath: string): Promise<Transcript>
 interface CaptionSources {
   transcript: Transcript;
   glossary: readonly string[];
+  reference?: Transcript;
 }
 
 const editBatch = async (batch: readonly Cue[], sources: CaptionSources, rules: CaptionRules, text: TextModel): Promise<CaptionEdit> =>
-  parseCaptionReply(await text.ask(buildCaptionPrompt(batch, transcriptForBatch(sources.transcript, batch), rules, sources.glossary)), batch, rules);
+  parseCaptionReply(
+    await text.ask(
+      buildCaptionPrompt(
+        batch,
+        transcriptForBatch(sources.transcript, batch),
+        rules,
+        sources.glossary,
+        sources.reference === undefined ? undefined : withSpeech(transcriptForBatch(sources.reference, batch)),
+      ),
+    ),
+    batch,
+    rules,
+  );
 
 const editCaptions = async (cues: readonly Cue[], sources: CaptionSources, options: CaptionOptions, text: TextModel): Promise<CaptionEdit> => {
   const edits: CaptionEdit[] = [];
@@ -214,18 +231,45 @@ const wordCaptions = async (sources: CaptionSources, cues: readonly Cue[], optio
 
 const reuseCaptions = (saved: CaptionsData): CaptionResult => ({ cues: saved.cues, telops: saved.telops, topics: saved.topics, unchanged: 0, reused: true });
 
+const optionalReference = (reference: Transcript | undefined): { reference?: Transcript } => (reference === undefined ? {} : { reference });
+
 // Hand-fixed words are burned again while everything they were made from is unchanged.
-const captionsFor = async (transcript: Transcript, transcriptPath: string, paths: CaptionPaths, options: CaptionOptions, text: TextModel) => {
+const referenceJobFor = async (inputPath: string, transcript: Transcript, paths: CaptionPaths, glossary: readonly string[], tools: Toolkit) => {
+  const { reference } = tools;
+  if (reference === undefined) {
+    return undefined;
+  }
+  if (paths.referencePath === undefined) {
+    throw new Error("a reference transcriber was given without a path to keep its transcription in");
+  }
+  const job = { videoPath: inputPath, transcript, referencePath: paths.referencePath, vocabulary: glossary };
+  return { job, tools: { run: tools.run, reference }, madeFrom: await referenceMadeFrom(job, reference) };
+};
+
+type ReferenceJobPlan = Awaited<ReturnType<typeof referenceJobFor>>;
+
+const hearReference = async (plan: ReferenceJobPlan, language: string): Promise<Transcript | undefined> =>
+  plan === undefined ? undefined : referenceTranscript(await referenceFor(plan.job, plan.tools), language);
+
+const captionsFor = async (inputPath: string, transcript: Transcript, transcriptPath: string, paths: CaptionPaths, options: CaptionOptions, tools: Toolkit) => {
   const { rules, cuesPerBatch, handTelops } = options;
   const glossary = await readGlossaryFor(transcriptPath);
-  const inputs = { rules: rules.name, showTopics: options.style.showTopics, cuesPerBatch, handTelops, ...(glossary.length === 0 ? {} : { glossary }) };
+  const reference = await referenceJobFor(inputPath, transcript, paths, glossary, tools);
+  const inputs = {
+    rules: rules.name,
+    showTopics: options.style.showTopics,
+    cuesPerBatch,
+    handTelops,
+    ...(glossary.length === 0 ? {} : { glossary }),
+    ...(reference === undefined ? {} : { reference: reference.madeFrom }),
+  };
   const source = captionsSource(transcript, inputs);
   const saved = await readIfPresent(paths.dataPath, parseCaptionsData);
   const decision = decideHandFixes(saved, source, options.regenerate);
   if (decision.setsAsideHandFixes) {
     const keptPath = await setAside(paths.dataPath);
     options.warn(
-      `the hand fixes in ${paths.dataPath} were made from another transcript, caption rules or hand telops, or --regenerate was given: kept in ${keptPath}, captions worded again`,
+      `the hand fixes in ${paths.dataPath} were made from other caption inputs (transcript, caption rules, batch size, hand telops, topic labels, glossary or reference), or --regenerate was given: kept in ${keptPath}, captions worded again`,
     );
   }
   if (saved !== undefined && decision.plan === "reuse") {
@@ -235,7 +279,8 @@ const captionsFor = async (transcript: Transcript, transcriptPath: string, paths
   if (cues.length === 0) {
     throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
   }
-  return { result: await wordCaptions({ transcript, glossary }, cues, options, text), source, handFixed: false };
+  const sources = { transcript, glossary, ...optionalReference(await hearReference(reference, transcript.language)) };
+  return { result: await wordCaptions(sources, cues, options, tools.text), source, handFixed: false };
 };
 
 export const makeCaptions = async (
@@ -248,7 +293,7 @@ export const makeCaptions = async (
 ): Promise<CaptionResult> => {
   await requireCaptionStyleFiles(options.style);
   const transcript = await readSpeechTranscript(transcriptPath);
-  const { result, source, handFixed } = await captionsFor(transcript, transcriptPath, paths, options, tools.text);
+  const { result, source, handFixed } = await captionsFor(inputPath, transcript, transcriptPath, paths, options, tools);
   const edit = { ...result, telops: mergeTelops(result.telops, options.handTelops, DEFAULT_CAPTION_REPLY_LIMITS.minTelopGap_s) };
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, options.rules.maxLineChars));

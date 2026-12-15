@@ -275,13 +275,14 @@ Read from the working directory, or from the file given with `--config <file>` (
 }
 ```
 
-| Field                  | Default       | Meaning                                                                                                                                      |
-| ---------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plugins`              | `[]`          | modules to load; a path is resolved from the config file's directory, anything else is imported as a package installed there                 |
-| `text.provider`        | `claude-code` | the text provider: blog, podcast chapters, caption wording and speakers, thumbnail line, publishing text                                     |
-| `text.options`         | `{}`          | passed to that provider                                                                                                                      |
-| `transcriber.provider` | `whisper-cpp` | the transcriber: `transcribe`, `check --fill`. `whisper-cpp` runs whisper.cpp's `whisper-cli`; `whisper-cli` runs openai-whisper's `whisper` |
-| `transcriber.options`  | `{}`          | passed to that provider                                                                                                                      |
+| Field                  | Default       | Meaning                                                                                                                                                                                                                                                       |
+| ---------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`              | `[]`          | modules to load; a path is resolved from the config file's directory, anything else is imported as a package installed there                                                                                                                                  |
+| `text.provider`        | `claude-code` | the text provider: blog, podcast chapters, caption wording and speakers, thumbnail line, publishing text                                                                                                                                                      |
+| `text.options`         | `{}`          | passed to that provider                                                                                                                                                                                                                                       |
+| `transcriber.provider` | `whisper-cpp` | the transcriber: `transcribe`, `check --fill`. `whisper-cpp` runs whisper.cpp's `whisper-cli`; `whisper-cli` runs openai-whisper's `whisper`                                                                                                                  |
+| `reference`            | absent (off)  | A second transcription of the audio of the video given to `captions` (normally the edited video) by OpenAI, read beside the captions when they are worded; see [Reference transcription](#reference-transcription-reference). It sends audio off this machine |
+| `transcriber.options`  | `{}`          | passed to that provider                                                                                                                                                                                                                                       |
 
 Other keys, at the top level or inside `text` / `transcriber`, are errors.
 
@@ -308,6 +309,24 @@ Choose it with `"transcriber": { "provider": "whisper-cli" }`. It needs the `whi
 | `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off (glossary terms are still added) |
 
 An unknown option is an error. `--model`, `--language` and `--initial-prompt` on the command line win over the file.
+
+### Reference transcription: `reference`
+
+Whisper runs on this machine and mishears names and quiet speech. With `reference` in the config, `captions` also sends the audio of the video it is given (normally the edited video) to OpenAI's speech-to-text API and gives that transcription to the text model beside Whisper's, asking it to prefer the second one where they disagree on a word or a name; the timings and the cutting of the captions still come from Whisper. Nothing is sent without it.
+
+```json
+{ "reference": { "provider": "openai", "options": { "model": "gpt-transcribe" } } }
+```
+
+| Option       | Default                     | Meaning                                                                                                                                                                                                                       |
+| ------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`      | `gpt-transcribe`            | The transcription model. `gpt-transcribe` gets the glossary as keywords; other models (`gpt-4o-transcribe`, `whisper-1`) get it as a prompt. `gpt-4o-transcribe-diarize` is refused                                           |
+| `language`   | `ja`                        | The language spoken                                                                                                                                                                                                           |
+| `baseUrl`    | `https://api.openai.com/v1` | The API, for a proxy; `/audio/transcriptions` is added to it. Must be `https` (plain `http` only to localhost) and carry no user or password; the audio, the glossary's terms and the key go there, and a redirect is refused |
+| `apiKeyEnv`  | `OPENAI_API_KEY`            | The environment variable holding the API key, read only when audio is sent                                                                                                                                                    |
+| `timeout_ms` | `300000`                    | How long to wait for one piece, in whole milliseconds up to 2147483647                                                                                                                                                        |
+
+Only the sound is sent, never the picture or the recording's tags: put on the video's clock as Whisper hears it (starting at the first frame, ending at the last), then mono 16 kHz FLAC, cut at the silences between Whisper's segments into pieces of about two minutes (a piece reaches at most 2 seconds into the silence before or after it, so a long silence between two pieces is not sent; a silence inside a piece is), one at a time; a piece over the API's 25 MB limit is refused before it is sent. Each piece's times and the model's answer are kept in `<name>.reference.json` (the audio is deleted once sent) after every piece is answered, so a finished reference is sent once (a run stopped part way sends its pieces again); it is sent again when the pieces, the video's size, the glossary, or the model, language or address change. The next `captions` reuses hand-fixed words only while the reference was made from the same things; a run that reuses hand fixes sends nothing. The text model is asked to prefer the reference on a misheard word or a name, but to keep the glossary's spelling. A failure names the address and the HTTP status, never the reply's text or the key; a cancelled render stops the request. Unknown options are an error.
 
 ### Writing a plugin
 
