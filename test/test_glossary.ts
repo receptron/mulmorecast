@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -39,11 +40,16 @@ describe("Whisper prompt", () => {
     expect(promptWithGlossary("Host", ["GraphAI"])).toBe("Host GraphAI。");
     expect(promptWithGlossary("第2", ["回"])).toBe("第2 回。");
     expect(promptWithGlossary("Host. ", ["GraphAI"])).toBe("Host. GraphAI。");
+    expect(promptWithGlossary("Café".normalize("NFD"), ["GraphAI"])).toBe(`${"Café".normalize("NFD")} GraphAI。`);
   });
 
   it("still gives the terms when the filler style is turned off with an empty prompt", () => {
     expect(promptWithGlossary("", ["GraphAI"])).toBe("GraphAI。");
     expect(promptWithGlossary("", [])).toBe("");
+  });
+
+  it("passes a custom prompt starting with a hyphen attached too, which argparse reads as the same value", () => {
+    expect(buildWhisperArgs("a.wav", "out", { model: "turbo", language: "ja", initialPrompt: "-1" })).toContain("--initial_prompt=-1");
   });
 
   it("attaches a prompt starting with a hyphen to openai-whisper's option, so it is not read as another option", () => {
@@ -58,6 +64,12 @@ describe("Whisper prompt", () => {
   it("leaves the prompt alone without terms", () => {
     expect(promptWithGlossary("えー。", [])).toBe("えー。");
     expect(promptWithGlossary(undefined, [])).toBeUndefined();
+  });
+
+  it("counts the separators toward the limit in the prompt it builds", () => {
+    const filling = "あ".repeat(119);
+    expect(promptWithGlossary(undefined, [filling, "い"])).toBe(`${filling}。`);
+    expect(promptWithGlossary(undefined, ["あ".repeat(118), "い"])).toBe(`${"あ".repeat(118)}、い。`);
   });
 
   it("keeps the terms within the limit, skipping any that would pass it", () => {
@@ -87,6 +99,14 @@ describe("caption prompt", () => {
     expect(prompt.indexOf("用語集の表記")).toBeLessThan(prompt.indexOf("すべての番号について"));
   });
 
+  it("is the prompt main built when there is no glossary", () => {
+    expect(
+      createHash("sha256")
+        .update(buildCaptionPrompt(cues, transcript, CAPTION_RULES.youtube))
+        .digest("hex"),
+    ).toBe("732bb575346252f5a5d0f0cb8d2495cdc41f4e3b08cf3976b64ab63c16e7d5da");
+  });
+
   it("is unchanged without a glossary", () => {
     expect(buildCaptionPrompt(cues, transcript, CAPTION_RULES.youtube, [])).toBe(buildCaptionPrompt(cues, transcript, CAPTION_RULES.youtube));
     expect(buildCaptionPrompt(cues, transcript)).not.toContain("用語集");
@@ -109,6 +129,8 @@ describe("glossary file", () => {
       expect(await readGlossaryFor(transcriptPath)).toEqual([]);
       await writeFile(path.join(dir, "talk.glossary.txt"), "中島聡\n");
       expect(await readGlossaryFor(transcriptPath)).toEqual(["中島聡"]);
+      await writeFile(path.join(dir, "talk.edited.glossary.txt"), "GraphAI\n");
+      expect(await readGlossaryFor(transcriptPath)).toEqual(["GraphAI"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

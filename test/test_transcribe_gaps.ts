@@ -224,6 +224,25 @@ describe("the glossary on the command paths", () => {
     expect(heard).toEqual([["GraphAI"], ["GraphAI"], ["GraphAI"]]);
   });
 
+  it("gives a plugin transcriber only wavPath and source when there is no glossary", async () => {
+    const keys: string[][] = [];
+    const tools = {
+      ...builtinToolkit(fakeRunner([]).run, {}, WHISPER_CLI),
+      transcriber: {
+        name: "plugin",
+        transcribe: (audio: object) => {
+          keys.push(Object.keys(audio).toSorted((left, right) => left.localeCompare(right)));
+          return Promise.resolve(parseWhisperJson(keys.length === 1 ? FIRST_RUN : whisperJson([0.5, 9.5, "中盤"])));
+        },
+      },
+    };
+    await transcribe("talk.mp4", path.join(testDir, "no-glossary.transcript.json"), tools);
+    expect(keys).toEqual([
+      ["source", "wavPath"],
+      ["source", "wavPath"],
+    ]);
+  });
+
   it("is not read by a plain check, so an unreadable glossary does not stop the report", async () => {
     const transcriptPath = path.join(testDir, "unreadable.transcript.json");
     writeFileSync(transcriptPath, JSON.stringify(parseWhisperJson(FIRST_RUN)));
