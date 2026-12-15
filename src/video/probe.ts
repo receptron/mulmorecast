@@ -1,6 +1,7 @@
 import { isRecord } from "../is_record.js";
 import type { RenderTimeline } from "./render_filter.js";
 import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
+import { timestampGap_s } from "./timestamps.js";
 
 export interface ProbeResult {
   videoDuration_s: number;
@@ -95,10 +96,28 @@ export const parseFirstFrameTime_s = (text: string): number | undefined => {
   return first === undefined ? undefined : Number(first);
 };
 
-// A stream's start time is its first packet's, and ffprobe reports zero for one it did not reach while probing; the
-// first decoded frame is when the sound actually starts (after codec delay, and past packets that do not decode).
-export const withFirstAudioFrame = (probe: ProbeResult, firstFrame_s: number | undefined): ProbeResult =>
-  firstFrame_s === undefined || probe.audioStart_s === undefined ? probe : { ...probe, audioStart_s: firstFrame_s };
+export interface FirstFrames {
+  video_s: number | undefined;
+  audio_s: number | undefined;
+}
+
+// A stream's reported start is an estimate that can differ from its first decoded frame: before codec delay, before
+// packets that do not decode (a capture cut between keyframes), or zero where ffprobe did not reach it. The edit counts
+// frames from the first decoded one and the sound starts at its first decoded sample, so those anchor the timeline. A
+// duration the stream reported ends where it did, so it shrinks by as much as the start moves; a counted one is kept.
+const withFirstVideoFrame = (probe: ProbeResult, video_s: number | undefined): ProbeResult => {
+  if (video_s === undefined) {
+    return probe;
+  }
+  const moved_s = timestampGap_s(probe.videoStart_s, video_s);
+  const videoDuration_s = probe.videoDurationFromStream ? probe.videoDuration_s - moved_s : probe.videoDuration_s;
+  return videoDuration_s > 0 ? { ...probe, videoStart_s: video_s, videoDuration_s } : probe;
+};
+
+export const withFirstFrames = (probe: ProbeResult, frames: FirstFrames): ProbeResult => {
+  const anchored = withFirstVideoFrame(probe, frames.video_s);
+  return frames.audio_s === undefined || anchored.audioStart_s === undefined ? anchored : { ...anchored, audioStart_s: frames.audio_s };
+};
 
 // Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream.
 export const parsePacketCount = (text: string, inputPath: string): number => {

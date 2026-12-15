@@ -79,10 +79,10 @@ describe("transcribe fills the speech Whisper skipped", () => {
     const fake = fakeRunner([FIRST_RUN, whisperJson([0.5, 9.5, "中盤"])]);
     const outputPath = path.join(testDir, "filled.transcript.json");
     const result = await transcribe("talk.mp4", outputPath, builtinToolkit(fake.run, {}, WHISPER_CLI));
-    expect(commands(fake)).toEqual(["ffprobe", "ffprobe", "ffmpeg", "ffmpeg", "whisper", "ffmpeg", "whisper"]);
-    const cut = fake.calls[5]?.args ?? [];
-    expect([valueAfter(cut, "-ss"), valueAfter(cut, "-to"), valueAfter(cut, "-i")]).toEqual(["10.000", "20.000", fake.calls[2]?.args.at(-1)]);
-    expect(fake.calls[6]?.args[0]).toBe(cut.at(-1));
+    expect(commands(fake)).toEqual(["ffprobe", "ffprobe", "ffprobe", "ffmpeg", "ffmpeg", "whisper", "ffmpeg", "whisper"]);
+    const cut = fake.calls[6]?.args ?? [];
+    expect([valueAfter(cut, "-ss"), valueAfter(cut, "-to"), valueAfter(cut, "-i")]).toEqual(["10.000", "20.000", fake.calls[3]?.args.at(-1)]);
+    expect(fake.calls[7]?.args[0]).toBe(cut.at(-1));
     expect(result.filled.map((gap) => [gap.start_s, gap.end_s])).toEqual([[10, 20]]);
     expect(result.remaining).toEqual([]);
     expect(result.transcript.segments.map((segment) => [segment.start_s, segment.text])).toEqual([

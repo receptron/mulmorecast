@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
 import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
 import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
 import { probeRecording } from "../src/video/probe_video.js";
-import { MPEG_TS_WRAP_S } from "../src/video/render_filter.js";
+import { MPEG_TS_WRAP_S } from "../src/video/timestamps.js";
 import { renderSegments, type SegmentRenderResult } from "../src/video/render_segments.js";
 import type { PlayedSegment } from "../src/video/segment_plan.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
@@ -35,6 +35,12 @@ const JUMP_S = 12;
 const lateMkvPath = path.join(workDir, "late-audio.mkv");
 // Past ffprobe's analysis window, so the stream reports its start as zero.
 const LATE_MKV_AUDIO_S = 6;
+const midGopPath = path.join(workDir, "mid-gop.ts");
+// After the first decodable frame of the capture below, which starts in its first keyframe interval.
+const MID_GOP_BEEP_S = 1.2;
+// TS packets cut from the front, as when a capture starts between keyframes.
+const MID_GOP_CUT_PACKETS = 50;
+const TS_PACKET_BYTES = 188;
 const SHARED_START_S = 2;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
@@ -44,7 +50,9 @@ const ffmpeg = (args: readonly string[]): Promise<string> => runCommand("ffmpeg"
 
 const NUMBERED_VIDEO = `color=c=black:s=64x64:r=25:d=${String(SOURCE_S)},geq=lum='N*${String(LUMA_PER_FRAME)}':cb=128:cr=128`;
 // A steady 440 Hz tone with a 2 kHz beep, which the highpass below hears alone.
-const BEEPING_SOUND = `aevalsrc=0.3*sin(2*PI*440*t)+between(t\\,${String(BEEP_AT_S)}\\,${String(BEEP_AT_S + 0.1)})*0.5*sin(2*PI*2000*t):s=48000:d=${String(SOURCE_S)}`;
+const beepingSound = (beep_s: number): string =>
+  `aevalsrc=0.3*sin(2*PI*440*t)+between(t\\,${String(beep_s)}\\,${String(beep_s + 0.1)})*0.5*sin(2*PI*2000*t):s=48000:d=${String(SOURCE_S)}`;
+const BEEPING_SOUND = beepingSound(BEEP_AT_S);
 
 beforeAll(async () => {
   if (!ffmpegReady) {
@@ -90,6 +98,12 @@ beforeAll(async () => {
     ...["-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=8", "-itsoffset", String(LATE_MKV_AUDIO_S), "-f", "lavfi", "-i", BEEPING_SOUND],
     ...[...encode, "-c:a", "aac", lateMkvPath],
   ]);
+  const midGopSource = path.join(workDir, "mid-gop-source.ts");
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", beepingSound(MID_GOP_BEEP_S)],
+    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12", "-bf", "0", "-sc_threshold", "0", "-c:a", "aac", midGopSource],
+  ]);
+  writeFileSync(midGopPath, readFileSync(midGopSource).subarray(MID_GOP_CUT_PACKETS * TS_PACKET_BYTES));
   await ffmpeg([...numberedWithBeep, "-vf", `setpts=${jump}`, "-af", `asetpts=${jump}`, "-fps_mode", "passthrough", "-mpegts_copyts", "1", jumpTsPath]);
 });
 
@@ -212,6 +226,25 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       expect(await sourceFrameNumbers(outputPath)).toEqual(range(10, 24));
       // The beep at 0.6s of the source is 0.2s into the segment.
       expect(Math.abs((await beepStart_s(outputPath)) - 0.2)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "puts the sound on its frames when a capture starts between keyframes, in the transcription audio and a render",
+    async () => {
+      const reported = parseProbe(await runCommand("ffprobe", buildProbeArgs(midGopPath)));
+      const probe = await probeRecording(runCommand, midGopPath);
+      expect(probe.videoStart_s - reported.videoStart_s).toBeGreaterThan(FRAME_S);
+      const [firstFrame = Number.NaN] = await sourceFrameNumbers(midGopPath);
+      const beep_s = MID_GOP_BEEP_S - firstFrame * FRAME_S;
+      const wavPath = path.join(workDir, "mid-gop.wav");
+      await runCommand("ffmpeg", buildExtractAudioArgs(midGopPath, wavPath, toRenderTimeline(probe)));
+      expect(Math.abs((await beepStart_s(wavPath)) - beep_s)).toBeLessThan(FRAME_S);
+      await render("mid-gop-render", [{ start_s: 0, end_s: beep_s + 0.4, speed: 1 }], midGopPath);
+      const outputPath = path.join(workDir, "mid-gop-render.mp4");
+      expect((await sourceFrameNumbers(outputPath)).at(0)).toBe(firstFrame);
+      expect(Math.abs((await beepStart_s(outputPath)) - beep_s)).toBeLessThan(FRAME_S + AAC_FRAME_S);
     },
     E2E_TIMEOUT_MS,
   );

@@ -1,4 +1,5 @@
 import { countFrames, type FrameRange, type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
+import { timestampGap_s } from "./timestamps.js";
 
 export interface LoudnessTarget {
   integratedLufs: number;
@@ -16,20 +17,11 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
-  // When the first audio track's first decoded sample plays; plans made before it was read have none.
+  // When the first decoded video frame and the first decoded audio sample play, in the file's timestamps; plans made
+  // before the audio's was read have none, and their video start is the stream's reported one.
   audioStart_s?: number;
   videoDuration_s: number;
 }
-
-// MPEG-TS timestamps count 90 kHz ticks in 33 bits and wrap after this long.
-export const MPEG_TS_WRAP_S = 2 ** 33 / 90_000;
-
-// How long after the first video frame the audio starts. Streams that look further apart than half a wrap are one
-// wrap apart: an MPEG-TS whose audio starts a moment before zero reports a start just under the wrap.
-export const audioOffset_s = (videoStart_s: number, audioStart_s: number): number => {
-  const offset_s = audioStart_s - videoStart_s;
-  return offset_s - MPEG_TS_WRAP_S * Math.round(offset_s / MPEG_TS_WRAP_S);
-};
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a
 // wrap, over a discontinuity), so the audio is placed by where its first sample is, not by what its timestamps say:
@@ -40,7 +32,7 @@ const placeFirstSample = (sampleRate_hz: number, timeline: RenderTimeline): stri
   timeline.audioStart_s === undefined
     ? [`aresample=${sampleRate_hz}:async=1:first_pts=${Math.round(timeline.videoStart_s * sampleRate_hz)}`]
     : [
-        `asetpts=PTS-STARTPTS+round((${audioOffset_s(timeline.videoStart_s, timeline.audioStart_s).toFixed(6)})/TB)`,
+        `asetpts=PTS-STARTPTS+round((${timestampGap_s(timeline.videoStart_s, timeline.audioStart_s).toFixed(6)})/TB)`,
         `aresample=${sampleRate_hz}:async=1:first_pts=0`,
       ];
 

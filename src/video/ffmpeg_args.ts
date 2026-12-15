@@ -3,9 +3,9 @@ import { buildAlignedAudioFilters, type RenderTimeline } from "./render_filter.j
 
 const ANALYSIS_SAMPLE_RATE_HZ = 16_000;
 
-// The times of the first audio track's decoded frames, from at most maxPackets of its packets, or from all of them.
-export const buildFirstAudioFramesArgs = (inputPath: string, maxPackets?: number): string[] => [
-  ...["-v", "error", "-select_streams", "a:0"],
+// The times of a stream's decoded frames, from at most maxPackets of its packets, or from all of them.
+export const buildFirstFramesArgs = (inputPath: string, stream: "a:0" | "v:0", maxPackets?: number): string[] => [
+  ...["-v", "error", "-select_streams", stream],
   ...(maxPackets === undefined ? [] : ["-read_intervals", `%+#${String(maxPackets)}`]),
   ...["-show_entries", "frame=pts_time", "-of", "csv=p=0", inputPath],
 ];

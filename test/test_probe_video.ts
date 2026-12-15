@@ -45,39 +45,70 @@ describe("probeVideo", () => {
   });
 });
 
-// Answers the frame probes from the queue in order: the first 64 packets, then the whole track.
-const fakeFrames = (frameReplies: string[]): { run: CommandRunner; calls: (readonly string[])[] } => {
+// Answers each stream's frame probes from its queue in order: the first packets, then a wider reach.
+const fakeFrames = (replies: { "v:0": string[]; "a:0": string[] }, probeJson = WITH_STREAM_DURATION, packetCount = "unused") => {
   const calls: (readonly string[])[] = [];
   const run: CommandRunner = (_command, args) => {
     calls.push(args);
-    return Promise.resolve(args.includes("frame=pts_time") ? (frameReplies.shift() ?? "") : WITH_STREAM_DURATION);
+    const queue = args.includes("v:0") ? replies["v:0"] : replies["a:0"];
+    if (args.includes("frame=pts_time")) {
+      return Promise.resolve(queue.shift() ?? "");
+    }
+    return Promise.resolve(args.includes("-count_packets") ? packetCount : probeJson);
   };
-  return { run, calls };
+  const framesOf = (stream: string): (readonly string[])[] => calls.filter((args) => args.includes("frame=pts_time") && args.includes(stream));
+  return { run, calls, framesOf };
 };
+const VIDEO_AT = (start: string, duration = "1"): string =>
+  JSON.stringify({
+    streams: [{ codec_type: "video", r_frame_rate: "25/1", start_time: start, duration }, { codec_type: "audio" }],
+    format: { duration: "2" },
+  });
 
 describe("probeRecording", () => {
   it("starts the audio at its first decoded frame, read from the track's first packets", async () => {
-    const fake = fakeFrames(["N/A\n6.000000\n6.021333\n"]);
+    const fake = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["N/A\n6.000000\n6.021333\n"] });
     expect((await probeRecording(fake.run, "talk.mkv")).audioStart_s).toBe(6);
-    expect(fake.calls).toHaveLength(2);
-    expect(fake.calls[1]).toEqual(expect.arrayContaining(["-select_streams", "a:0", "-read_intervals", "%+#64", "talk.mkv"]));
+    expect(fake.framesOf("a:0")).toEqual([expect.arrayContaining(["-read_intervals", "%+#64", "talk.mkv"])]);
   });
 
-  it("reads the whole track when no frame decodes from its first packets", async () => {
-    const fake = fakeFrames(["", "1.256000\n"]);
+  it("reads the whole audio track when no frame decodes from its first packets", async () => {
+    const fake = fakeFrames({ "v:0": ["0\n"], "a:0": ["", "1.256000\n"] });
     expect((await probeRecording(fake.run, "talk.mp4")).audioStart_s).toBeCloseTo(1.256, 9);
-    expect(fake.calls[2]).not.toContain("-read_intervals");
+    expect(fake.framesOf("a:0").at(1)).not.toContain("-read_intervals");
   });
 
-  it("keeps the stream's start when no frame decodes at all", async () => {
-    expect((await probeRecording(fakeFrames(["", ""]).run, "talk.mp4")).audioStart_s).toBe(0);
+  it("starts the video at its first decoded frame and ends it where the stream said", async () => {
+    const probe = await probeRecording(fakeFrames({ "v:0": ["0.500000\n"], "a:0": ["0\n"] }, VIDEO_AT("0.2")).run, "talk.ts");
+    expect(probe.videoStart_s).toBeCloseTo(0.5, 9);
+    expect(probe.videoDuration_s).toBeCloseTo(0.7, 9);
   });
 
-  it("reads no frames without an audio track", async () => {
-    const fake = fakeFrames([]);
+  it("reaches further for a video's first frame, but never decodes the whole video", async () => {
+    const fake = fakeFrames({ "v:0": ["", "2.336000\n"], "a:0": ["1.04\n"] }, VIDEO_AT("1.296", "4"));
+    expect((await probeRecording(fake.run, "capture.ts")).videoStart_s).toBeCloseTo(2.336, 9);
+    expect(fake.framesOf("v:0").map((args) => args.at(args.indexOf("-read_intervals") + 1))).toEqual(["%+#64", "%+#2048"]);
+    const none = fakeFrames({ "v:0": ["", ""], "a:0": ["", ""] }, VIDEO_AT("1.296"));
+    const probe = await probeRecording(none.run, "capture.ts");
+    expect([probe.videoStart_s, probe.audioStart_s]).toEqual([1.296, 0]);
+    expect(none.framesOf("v:0").every((args) => args.includes("-read_intervals"))).toBe(true);
+  });
+
+  it("keeps the stream's start when the first frame would leave no video", async () => {
+    const probe = await probeRecording(fakeFrames({ "v:0": ["3.000000\n"], "a:0": ["0\n"] }, VIDEO_AT("1", "1")).run, "talk.ts");
+    expect([probe.videoStart_s, probe.videoDuration_s]).toEqual([1, 1]);
+  });
+
+  it("keeps a duration counted from the video's packets when its start moves", async () => {
+    const probe = await probeRecording(fakeFrames({ "v:0": ["6.000000\n"], "a:0": ["0\n"] }, MATROSKA, "30\n").run, "talk.mkv");
+    expect(probe.videoStart_s).toBe(6);
+    expect(probe.videoDuration_s).toBeCloseTo(1.001, 12);
+  });
+
+  it("reads no audio frames without an audio track", async () => {
     const silent = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "1" }], format: { duration: "1" } });
-    const run: CommandRunner = (command, args) => (args.includes("frame=pts_time") ? fake.run(command, args) : Promise.resolve(silent));
-    expect((await probeRecording(run, "silent.mp4")).audioStart_s).toBeUndefined();
-    expect(fake.calls).toHaveLength(0);
+    const fake = fakeFrames({ "v:0": ["0\n"], "a:0": [] }, silent);
+    expect((await probeRecording(fake.run, "silent.mp4")).audioStart_s).toBeUndefined();
+    expect(fake.framesOf("a:0")).toEqual([]);
   });
 });

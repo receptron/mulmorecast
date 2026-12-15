@@ -21,10 +21,14 @@ third of the intended offset.
 
 Place the audio by where its first sample is, not by what its timestamps say:
 
-- The audio starts at its first decoded frame (`probeRecording`: ffprobe reads the first 64 packets of `a:0`, and the
-  whole track if none decodes). A stream's reported start is its first packet's, before codec delay, and reads zero
-  when ffprobe's analysis did not reach it (Matroska audio delayed past 5 s), so it is used only when nothing decodes.
-- Its offset from the video's start is `audioOffset_s`; two starts more than half a wrap apart are one 33-bit MPEG-TS
+- Both streams are anchored on their first decoded frames (`probeRecording`): the edit counts video frames from the
+  first one that decodes, and the sound starts at its first decoded sample. A stream's reported start is an estimate
+  that can differ from either: before codec delay, before packets that do not decode (a capture cut between
+  keyframes), or zero where ffprobe's analysis did not reach the stream (Matroska audio delayed past 5 s). ffprobe reads
+  the first 64 packets of each; audio then reads its whole track, video (too costly to decode whole) a reach of 2048
+  packets, and a stream with no decoded frame keeps its reported start. A video duration the stream reported shrinks by
+  as much as its start moves; one counted from packets is kept. The segment render's trim uses the same video start.
+- The audio's offset from the video is `timestampGap_s`; two times more than half a wrap apart are one 33-bit MPEG-TS
   wrap apart.
 - The filter restarts the audio's timestamps at that offset, in whole ticks of its time base
   (`asetpts=PTS-STARTPTS+round((offset)/TB)`), and places the first sample at zero (`first_pts=0`, the same in any sample
@@ -38,10 +42,10 @@ Place the audio by where its first sample is, not by what its timestamps say:
 - Real-ffmpeg tests (`test/test_render_segments_e2e.ts`), probing through `probeRecording`: the beep stays on its frame
   in the transcription audio for late video, late audio in MPEG-TS, MPEG-TS audio just under the wrap, MPEG-TS
   timestamps that jump ahead, and Matroska audio delayed past ffprobe's window; and through the segment render as well
-  for a copy with both streams after zero. The segment render's video was not run on the jump fixture (`movie` keeps the
+  for a copy with both streams after zero and an MPEG-TS capture cut between keyframes. The segment render's video was not run on the jump fixture (`movie` keeps the
   jump; that predates this change).
-- Each part goes red when removed: the offset, the restart at the first sample, the wrap fold, the first decoded frame,
-  and reading the audio's start at all. The `-copyts` version fails the wrap and jump cases.
+- Each part goes red when removed: the offset, the restart at the first sample, the wrap fold, either stream's first
+  decoded frame, and reading the audio's start at all. The `-copyts` version fails the wrap and jump cases.
 - Byte comparison with main's commands, extracted at 16 kHz and aligned at 48 and 60 kHz: identical for stereo PCM and
   AAC at 44.1 and 48 kHz, 25 and 29.97 fps, late audio, late 44.1 kHz AAC at 29.97 fps, and Matroska audio delayed 6 s.
   An ordinary Opus Matroska file differs: its first sample decodes at 0 while the container starts at -0.007 s, so main
