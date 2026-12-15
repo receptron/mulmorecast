@@ -91,8 +91,6 @@ const addWord = (state: Grouping, word: TimedWord, options: CueOptions): Groupin
 
 interface PhraseGrouping {
   groups: PhraseWord[][];
-  // Words already cut off that could not be read before the words after them: they will open the next caption.
-  held: PhraseWord[];
   current: PhraseWord[];
 }
 
@@ -150,52 +148,42 @@ const cutAfter = (current: readonly PhraseWord[], word: PhraseWord, options: Cue
   return cuts.find((index) => index !== -1) ?? -1;
 };
 
-// The guarantee that no word is lost, and the one rule for every boundary: words end a caption only if, together
-// with any held words before them, they stay readable until the next word starts; otherwise they are held and open
-// the next caption, even onto another line. Words starting with the next (overlapping words) are never readable, so
-// they are held too, and no two captions share a start, which the review page tells them apart by.
-const endCaption = (state: PhraseGrouping, words: readonly PhraseWord[], nextStart_s: number, minDisplay_s: number): PhraseWord[] => {
-  const pending = [...state.held, ...words];
-  if (pending.length > 0 && staysReadable(pending, nextStart_s, minDisplay_s)) {
-    state.groups.push(pending);
-    return [];
-  }
-  return pending;
-};
-
+// The guarantee that no word is lost, and the one rule for every boundary: a caption ends, at a phrase or cut for
+// room, only where what it shows stays readable until the next word starts. Where there is no such place the words
+// stay in the caption, even past its lines, so every later check counts them. Words starting with the next word are
+// never readable, so no two captions share a start, which the review page tells them apart by.
 const makeRoom = (state: PhraseGrouping, word: PhraseWord, options: CueOptions): PhraseGrouping => {
-  if (!mustBreakBefore(state.current, word, options)) {
+  // A caption that cannot be read before this word has no readable part either (a part ends no later and gives way sooner).
+  if (!mustBreakBefore(state.current, word, options) || !staysReadable(state.current, word.start_s, options.minDisplay_s)) {
     return state;
   }
   const cut = silenceBefore(state.current, word, options) ? -1 : cutAfter(state.current, word, options);
   const kept = cut === -1 ? state.current : state.current.slice(0, cut + 1);
-  const rest = state.current.slice(kept.length);
-  const held = endCaption(state, kept, startOf(rest.length > 0 ? rest : [word]), options.minDisplay_s);
+  state.groups.push(kept);
   // The words after the cut start the next caption; they may still leave no room, so they are checked again.
-  return makeRoom({ groups: state.groups, held, current: rest }, word, options);
+  return makeRoom({ groups: state.groups, current: state.current.slice(kept.length) }, word, options);
 };
 
-// A caption may end after this word only if it stays readable until the next word starts.
 const addPhraseWord = (state: PhraseGrouping, word: PhraseWord, nextStart_s: number, options: CueOptions): PhraseGrouping => {
   const roomy = makeRoom(state, word, options);
-  const current = [...roomy.current, word];
-  const length = charCount(cueText(current));
-  const readable = staysReadable([...roomy.held, ...current], nextStart_s, options.minDisplay_s);
+  roomy.current.push(word);
+  const length = charCount(cueText(roomy.current));
+  const readable = staysReadable(roomy.current, nextStart_s, options.minDisplay_s);
   const endsHere = word.breakAfter === "phrase" && length >= options.minChars && readable && (word.pauseAfter || length >= PHRASE_CUE_CHARS);
-  if (endsHere) {
-    return { groups: roomy.groups, held: endCaption(roomy, current, nextStart_s, options.minDisplay_s), current: [] };
+  if (!endsHere) {
+    return roomy;
   }
-  return { ...roomy, current };
+  roomy.groups.push(roomy.current);
+  return { groups: roomy.groups, current: [] };
 };
 
+// The last words have nothing after them to be read before, so they always make a caption.
 const groupPhrases = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
-  const { groups, held, current } = withBoundaries(words).reduce<PhraseGrouping>(
+  const { groups, current } = withBoundaries(words).reduce<PhraseGrouping>(
     (state, word, index, all) => addPhraseWord(state, word, all.at(index + 1)?.start_s ?? Number.POSITIVE_INFINITY, options),
-    { groups: [], held: [], current: [] },
+    { groups: [], current: [] },
   );
-  // The last words have nothing after them to be read before, so they always make a caption.
-  const last = [...held, ...current];
-  return last.length > 0 ? [...groups, last] : groups;
+  return current.length > 0 ? [...groups, current] : groups;
 };
 
 const groupWords = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
@@ -220,6 +208,10 @@ const extendShort = (cues: readonly Cue[], minDisplay_s: number): Cue[] =>
 // Shorter than this a caption cannot be read, and an SRT reader may reject one that ends where it starts.
 export const MIN_READABLE_S = 0.3;
 
+// The last phrase caption is shown for minDisplay_s and kept only if that measures at least MIN_READABLE_S; a margin
+// over it keeps the rounding in start + minDisplay_s - start from dropping it with its words.
+const MIN_PHRASE_DISPLAY_S = 0.5;
+
 // Words Whisper squeezed onto one instant make a caption with no time of its own: it takes time from the pause
 // before it (the words were said then, or not at all), and one that still cannot be read is dropped.
 const giveRoomBefore = (cues: readonly Cue[], minDisplay_s: number): Cue[] =>
@@ -233,9 +225,8 @@ const giveRoomBefore = (cues: readonly Cue[], minDisplay_s: number): Cue[] =>
 
 // Fillers the cut left in (too short to cut) are dropped from the captions.
 export const buildCues = (transcript: Transcript, options: CueOptions = DEFAULT_CUE_OPTIONS): Cue[] => {
-  if (options.breaks === "phrase" && options.minDisplay_s < MIN_READABLE_S) {
-    // A last caption shown for less than this would be dropped with its words.
-    throw new Error(`phrase captions need minDisplay_s of at least ${String(MIN_READABLE_S)} s, got ${String(options.minDisplay_s)}`);
+  if (options.breaks === "phrase" && (Number.isNaN(options.minDisplay_s) || options.minDisplay_s < MIN_PHRASE_DISPLAY_S)) {
+    throw new Error(`phrase captions need minDisplay_s of at least ${String(MIN_PHRASE_DISPLAY_S)} s, got ${String(options.minDisplay_s)}`);
   }
   const words = toTimedWords(dropStrayWords(transcript), options.pause_s);
   const fillers = findFillerWordIndices(words);

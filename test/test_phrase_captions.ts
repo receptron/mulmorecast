@@ -12,6 +12,7 @@ import { buildCues, DEFAULT_CUE_OPTIONS, MIN_READABLE_S } from "../src/captions/
 import { boundaryAt } from "../src/captions/line_breaks.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildAss } from "../src/captions/subtitle_files.js";
+import { readCorrectedTranscript } from "../src/transcript/read_transcript.js";
 import { dropStrayWords } from "../src/transcript/stray_words.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 import { findFillerWordIndices, toTimedWords } from "../src/video/filler_words.js";
@@ -193,6 +194,17 @@ describe("phrase captions end to end", () => {
     };
     const options = { ...DEFAULT_CAPTION_OPTIONS, rules: phrase, handTelops: [{ start_s: 0, text: "手のテロップ" }], warn: () => undefined };
     const result = await makeCaptions("talk.edited.mp4", transcriptPath, paths, options, tools);
+    const saved = parseCaptionsData(readFileSync(paths.dataPath, "utf8"));
+    const transcriptRead = await readCorrectedTranscript(transcriptPath);
+    const inputs = captionsInputsFor({
+      rules: phrase,
+      showTopics: options.style.showTopics,
+      cuesPerBatch: options.cuesPerBatch,
+      handTelops: options.handTelops,
+    });
+    expect(saved.rules).toBe("phrase");
+    expect(inputs.showTopics).toBe(false);
+    expect(saved.madeFrom).toBe(captionsSource(transcriptRead, inputs));
     expect(prompts).toHaveLength(1);
     expect(prompts.at(0)).toContain("[1] 0:00 今日はかなりの天気で\n[2] 0:01 明日も");
     expect(result.topics).toEqual([]);
@@ -253,7 +265,8 @@ describe("hand fixes under phrase", () => {
 describe("joining a caption the next would leave unread", () => {
   it("joins a long fast run with what follows instead of losing it", () => {
     const transcript = wordsAt(["東京大学大学院情報学研究科", "教授会", "研究者たち", "です"], [0, 0.1, 0.15, 1.5, 2]);
-    expect(phraseCues(transcript)).toEqual(["東京大学大学院情報学研究科教授会研究者たちです"]);
+    // The fast run cannot be read on its own, so it stays with 研究者たち; the only readable cut left for room is before です.
+    expect(phraseCues(transcript)).toEqual(["東京大学大学院情報学研究科教授会研究者たち", "です"]);
   });
 
   it("parts particles where the speaker paused, not inside the next phrase", () => {
@@ -366,9 +379,28 @@ describe("joining a caption the next would leave unread", () => {
     ]);
   });
 
+  it("counts the words a caption could not end before toward a phrase end", () => {
+    const transcript = wordsAt(["東京大学大学院情報学", "京都大学の学生達は", "名古屋大学大学院"], [0, 0.1, 0.4, 2]);
+    expect(buildCues(transcript, cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")])).toEqual([
+      [0, "東京大学大学院情報学京都大学の学生達は"],
+      [0.4, "名古屋大学大学院"],
+    ]);
+  });
+
+  it("cuts for room at a word the caption can be read up to, rather than parting a particle", () => {
+    const transcript = wordsAt(["東京大学大学院情報学", "京都大学大学院生達", "名古屋大学大学院", "から"], [0, 0.1, 0.35, 0.55, 2]);
+    expect(buildCues(transcript, cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")])).toEqual([
+      [0, "東京大学大学院情報学京都大学大学院生達"],
+      [0.35, "名古屋大学大学院から"],
+    ]);
+  });
+
   it("refuses a minimum display too short to keep a lone last word", () => {
     expect(buildCues(wordsAt(["本題"], [0, 0.1]), cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.end_s, cue.text])).toEqual([[0, 1, "本題"]]);
     expect(() => buildCues(wordsAt(["本題"], [0, 0.1]), { ...cueOptionsFor(phrase), minDisplay_s: 0.1 })).toThrow("minDisplay_s");
+    expect(() => buildCues(wordsAt(["本題"], [4, 4.1]), { ...cueOptionsFor(phrase), minDisplay_s: 0.3 })).toThrow("minDisplay_s");
+    expect(() => buildCues(wordsAt(["本題"], [4, 4.1]), { ...cueOptionsFor(phrase), minDisplay_s: Number.NaN })).toThrow("minDisplay_s");
+    expect(buildCues(wordsAt(["本題"], [4, 4.1]), { ...cueOptionsFor(phrase), minDisplay_s: 0.5 }).map((cue) => cue.text)).toEqual(["本題"]);
   });
 
   it("shows a joined caption as soon as it can be read, instead of joining every fast phrase that follows", () => {
