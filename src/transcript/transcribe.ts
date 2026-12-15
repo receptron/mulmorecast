@@ -8,7 +8,7 @@ import { buildLoudnessArgs } from "../video/ffmpeg_args.js";
 import { parseLoudnessWindows } from "../video/loudness_windows.js";
 import { DEFAULT_CUT_OPTIONS, planCuts, type TimeRange } from "../video/plan_cuts.js";
 import { toRenderTimeline } from "../video/probe.js";
-import { probeVideo } from "../video/probe_video.js";
+import { probeRecording } from "../video/probe_video.js";
 import { readGlossaryFor, readTranscript } from "./read_transcript.js";
 import { formatTimestamp } from "./timestamps.js";
 import type { Transcript } from "./transcript.js";
@@ -46,7 +46,7 @@ interface FillContext {
 
 // Speech is found as `video` finds it: audio within the margin of the recording's own speech level.
 const prepareAudio = async (inputPath: string, workDir: string, run: CommandRunner): Promise<PreparedAudio> => {
-  const probe = await probeVideo(run, inputPath);
+  const probe = await probeRecording(run, inputPath);
   if (!probe.hasAudio) {
     throw new Error(`no audio track in ${inputPath}: nothing to transcribe`);
   }
