@@ -14,6 +14,8 @@ export interface CaptionsInputs {
   handTelops: readonly Telop[];
   // Absent when there is none, so captions made before glossaries existed keep their hand fixes.
   glossary?: readonly string[];
+  // What the reference transcription was made from, when one was asked for.
+  reference?: string;
 }
 
 // What the captions were worded from: the same inputs give the same lines, so hand fixes still line up.

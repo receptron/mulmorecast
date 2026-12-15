@@ -6,7 +6,9 @@ import { isRecord } from "../is_record.js";
 import { type CommandRunner, runCommand } from "../run_command.js";
 import { BUILTIN_PROVIDERS } from "./builtin.js";
 import { DEFAULT_CONFIG, type MulmorecastConfig, parseConfig } from "./config.js";
+import { createOpenAiReference } from "./openai_reference.js";
 import { isPathSpec } from "./plugin_spec.js";
+import { readReferenceSettings } from "./reference_request.js";
 import {
   buildRegistry,
   isProviderDefinition,
@@ -87,7 +89,8 @@ const buildToolkit = (registry: ProviderRegistry, config: MulmorecastConfig, run
   if (!isTranscriber(transcriber)) {
     throw new Error(`the transcriber provider "${config.transcriber.provider}" did not create a transcriber ({name, transcribe})`);
   }
-  return { run, text, transcriber };
+  const reference = config.reference === undefined ? {} : { reference: createOpenAiReference(readReferenceSettings(config.reference.options), process.env) };
+  return { run, text, transcriber, ...reference };
 };
 
 export const loadToolkit = async (request: ToolkitRequest = {}): Promise<Toolkit> => {

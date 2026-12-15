@@ -275,13 +275,14 @@ Read from the working directory, or from the file given with `--config <file>` (
 }
 ```
 
-| Field                  | Default       | Meaning                                                                                                                                      |
-| ---------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plugins`              | `[]`          | modules to load; a path is resolved from the config file's directory, anything else is imported as a package installed there                 |
-| `text.provider`        | `claude-code` | the text provider: blog, podcast chapters, caption wording and speakers, thumbnail line, publishing text                                     |
-| `text.options`         | `{}`          | passed to that provider                                                                                                                      |
-| `transcriber.provider` | `whisper-cpp` | the transcriber: `transcribe`, `check --fill`. `whisper-cpp` runs whisper.cpp's `whisper-cli`; `whisper-cli` runs openai-whisper's `whisper` |
-| `transcriber.options`  | `{}`          | passed to that provider                                                                                                                      |
+| Field                  | Default       | Meaning                                                                                                                                                                                                         |
+| ---------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`              | `[]`          | modules to load; a path is resolved from the config file's directory, anything else is imported as a package installed there                                                                                    |
+| `text.provider`        | `claude-code` | the text provider: blog, podcast chapters, caption wording and speakers, thumbnail line, publishing text                                                                                                        |
+| `text.options`         | `{}`          | passed to that provider                                                                                                                                                                                         |
+| `transcriber.provider` | `whisper-cpp` | the transcriber: `transcribe`, `check --fill`. `whisper-cpp` runs whisper.cpp's `whisper-cli`; `whisper-cli` runs openai-whisper's `whisper`                                                                    |
+| `reference`            | absent (off)  | A second transcription of the edited video's audio by OpenAI, read beside the captions when they are worded; see [Reference transcription](#reference-transcription-reference). It sends audio off this machine |
+| `transcriber.options`  | `{}`          | passed to that provider                                                                                                                                                                                         |
 
 Other keys, at the top level or inside `text` / `transcriber`, are errors.
 
@@ -308,6 +309,24 @@ Choose it with `"transcriber": { "provider": "whisper-cli" }`. It needs the `whi
 | `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off |
 
 An unknown option is an error. `--model`, `--language` and `--initial-prompt` on the command line win over the file.
+
+### Reference transcription: `reference`
+
+Whisper runs on this machine and mishears names and quiet speech. With `reference` in the config, `captions` also sends the edited video's audio to OpenAI's speech-to-text API and gives that transcription to the text model beside Whisper's, asking it to prefer the second one where they disagree on a word or a name; the timings and the cutting of the captions still come from Whisper. Nothing is sent without it.
+
+```json
+{ "reference": { "provider": "openai", "options": { "model": "gpt-transcribe" } } }
+```
+
+| Option       | Default                     | Meaning                                                                                                                                     |
+| ------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`      | `gpt-transcribe`            | The transcription model. `gpt-transcribe` gets the glossary as keywords; other models (`gpt-4o-transcribe`, `whisper-1`) get it as a prompt |
+| `language`   | `ja`                        | The language spoken                                                                                                                         |
+| `baseUrl`    | `https://api.openai.com/v1` | The API, for a proxy; `/audio/transcriptions` is added to it                                                                                |
+| `apiKeyEnv`  | `OPENAI_API_KEY`            | The environment variable holding the API key, read only when audio is sent                                                                  |
+| `timeout_ms` | `300000`                    | How long to wait for one piece                                                                                                              |
+
+Only the sound is sent, never the picture: mono 16 kHz FLAC, cut at the silences between Whisper's segments into pieces of about two minutes, sent one at a time. The pieces and the model's answers are kept in `<name>.reference.json`, so the audio is sent once; it is sent again when the transcript's timings, the model or the glossary change. The next `captions` reuses hand-fixed words only while the reference was made from the same things; a run that reuses hand fixes sends nothing. Unknown options are an error.
 
 ### Writing a plugin
 

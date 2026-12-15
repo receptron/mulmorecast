@@ -42,8 +42,19 @@ export interface TranscriberProviderDefinition {
 
 export type ProviderDefinition = TextProviderDefinition | TranscriberProviderDefinition;
 
+// Another speech recogniser, heard once more over the same audio so the caption wording has a second opinion.
+export interface ReferenceTranscriber {
+  name: string;
+  // Part of what the saved reference was made from: another model hears the audio differently.
+  model: string;
+  // A short piece of audio (FLAC) in, its text out.
+  transcribe: (audio: { path: string; vocabulary: readonly string[] }) => Promise<string>;
+}
+
 export interface Toolkit {
   run: CommandRunner;
   text: TextModel;
   transcriber: Transcriber;
+  // Only when the config asks for one: it sends audio off this machine.
+  reference?: ReferenceTranscriber;
 }

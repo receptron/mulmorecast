@@ -1,5 +1,6 @@
 import { isRecord } from "../is_record.js";
 import { CLAUDE_CODE, WHISPER_CPP } from "./builtin.js";
+import { OPENAI_REFERENCE, readReferenceSettings } from "./reference_request.js";
 import type { ProviderOptions } from "./types.js";
 
 interface ProviderChoice {
@@ -12,6 +13,8 @@ export interface MulmorecastConfig {
   plugins: string[];
   text: ProviderChoice;
   transcriber: ProviderChoice;
+  // Off unless the config names one: it sends the edited video's audio to that service.
+  reference?: ProviderChoice;
 }
 
 export const DEFAULT_CONFIG: MulmorecastConfig = {
@@ -20,7 +23,7 @@ export const DEFAULT_CONFIG: MulmorecastConfig = {
   transcriber: { provider: WHISPER_CPP, options: {} },
 };
 
-const TOP_LEVEL_KEYS: readonly string[] = ["plugins", "text", "transcriber"];
+const TOP_LEVEL_KEYS: readonly string[] = ["plugins", "text", "transcriber", "reference"];
 const CHOICE_KEYS: readonly string[] = ["provider", "options"];
 
 const findUnknownKey = (record: Record<string, unknown>, known: readonly string[]): string | undefined =>
@@ -59,6 +62,15 @@ const readChoice = (value: unknown, fallback: ProviderChoice, name: string): Pro
   return { provider, options };
 };
 
+const readReference = (value: unknown): ProviderChoice => {
+  const choice = readChoice(value, { provider: OPENAI_REFERENCE, options: {} }, "reference");
+  if (choice.provider !== OPENAI_REFERENCE) {
+    throw new Error(`config: reference.provider must be "${OPENAI_REFERENCE}"`);
+  }
+  readReferenceSettings(choice.options);
+  return choice;
+};
+
 // Every field is optional; what the file leaves out keeps the built-in providers.
 export const parseConfig = (jsonText: string): MulmorecastConfig => {
   const json: unknown = JSON.parse(jsonText);
@@ -73,5 +85,6 @@ export const parseConfig = (jsonText: string): MulmorecastConfig => {
     plugins: readPlugins(json["plugins"]),
     text: readChoice(json["text"], DEFAULT_CONFIG.text, "text"),
     transcriber: readChoice(json["transcriber"], DEFAULT_CONFIG.transcriber, "transcriber"),
+    ...(json["reference"] === undefined ? {} : { reference: readReference(json["reference"]) }),
   };
 };
