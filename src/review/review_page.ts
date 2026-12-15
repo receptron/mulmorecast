@@ -347,7 +347,8 @@ document.getElementById("save-wording").onclick = async () => {
   }
   button.disabled = true;
   const texts = (list) => wordingInputs(list).map((input) => input.value);
-  await postFix("/captions", { madeFrom: data.captions.madeFrom, cues: texts("cues"), telops: texts("telops"), topics: texts("topics") });
+  const cueStarts_s = data.captions.cues.map((cue) => cue.start_s);
+  await postFix("/captions", { madeFrom: data.captions.madeFrom, cueStarts_s, cues: texts("cues"), telops: texts("telops"), topics: texts("topics") });
   showWordingSave();
 };
 

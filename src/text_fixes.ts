@@ -57,7 +57,7 @@ export interface TextToFix {
 // What a fix sends: the madeFrom it was read with, and every text of the kind in the file's order.
 export interface TextFix {
   // Without topics, the saved topic labels stay as they are.
-  captions: { madeFrom: string; cues: string[]; telops: string[]; topics?: string[] };
+  captions: { madeFrom: string; cueStarts_s?: number[]; cues: string[]; telops: string[]; topics?: string[] };
   thumbnail: CatchLineFix;
   podcast: PodcastFix;
   shorts: { madeFrom: string; shorts: { title: string; hook: string }[] };

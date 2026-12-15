@@ -9,7 +9,7 @@ import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
 import { decideHandFixes } from "../hand_fixes.js";
 import { setAside } from "../set_aside.js";
-import { captionsSource } from "./caption_fixes.js";
+import { captionsInputsFor, captionsSource } from "./caption_fixes.js";
 import { type CaptionsData, parseCaptionsData, serializeCaptions } from "./captions_file.js";
 import { readIfPresent } from "../side_files.js";
 import { DEFAULT_CUES_PER_BATCH, splitIntoBatches, transcriptForBatch } from "./caption_batches.js";
@@ -212,7 +212,7 @@ const reuseCaptions = (saved: CaptionsData): CaptionResult => ({ cues: saved.cue
 // Hand-fixed words are burned again while everything they were made from is unchanged.
 const captionsFor = async (transcript: Transcript, transcriptPath: string, paths: CaptionPaths, options: CaptionOptions, text: TextModel) => {
   const { rules, cuesPerBatch, handTelops } = options;
-  const source = captionsSource(transcript, { rules: rules.name, showTopics: options.style.showTopics, cuesPerBatch, handTelops });
+  const source = captionsSource(transcript, captionsInputsFor({ rules, showTopics: options.style.showTopics, cuesPerBatch, handTelops }));
   const saved = await readIfPresent(paths.dataPath, parseCaptionsData);
   const decision = decideHandFixes(saved, source, options.regenerate);
   if (decision.setsAsideHandFixes) {

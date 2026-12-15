@@ -12,7 +12,7 @@ export interface CaptionRules {
   maxCharsPerSecond: number | undefined;
   // The caption size, in percent of the style's caption.size: longer lines need smaller text to fit the frame.
   captionSize_pct: number;
-  // "phrase" ends a caption only between phrases, never inside a word, even where Whisper heard a pause there.
+  // "phrase" prefers to end a caption between phrases, and ignores pauses Whisper heard inside a word or before a particle.
   cueBreaks: CueBreaks;
   // false: plain captions only (not bold, a thin outline), with no telops or topic labels from the text model.
   decorated: boolean;

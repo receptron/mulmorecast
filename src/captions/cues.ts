@@ -2,6 +2,7 @@ import { joinWords } from "../transcript/join_words.js";
 import { dropStrayWords } from "../transcript/stray_words.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { findFillerWordIndices, type TimedWord, toTimedWords } from "../video/filler_words.js";
+import type { Boundary } from "./line_breaks.js";
 import { type PhraseWord, withBoundaries } from "./phrase_boundaries.js";
 import type { Speaker } from "./speaker.js";
 
@@ -12,7 +13,7 @@ export interface Cue {
   speaker?: Speaker;
 }
 
-// "pause": a caption ends where the speaker paused. "phrase": only where a pause or the text falls between phrases.
+// "pause": a caption ends where the speaker paused. "phrase": where the text falls between phrases (see cutAfter).
 export type CueBreaks = "pause" | "phrase";
 
 export interface CueOptions {
@@ -93,13 +94,38 @@ interface PhraseGrouping {
   current: PhraseWord[];
 }
 
-const CUT_PREFERENCE = ["phrase", "word", "particle"] as const;
+// A caption shorter than this cannot be read, and the next one leaves it no time to stay up longer, so it would be
+// dropped with its words.
+const isReadable = (words: readonly TimedWord[]): boolean => {
+  const first = words.at(0);
+  const last = words.at(-1);
+  return first !== undefined && last !== undefined && last.end_s - first.start_s >= MIN_READABLE_S;
+};
 
-// Where a full caption is cut: after its last phrase, else its last word, else before a particle, keeping at least
-// minChars so no lone particle is left to flash by; else before the new word (-1).
+interface CutRule {
+  kind: Boundary;
+  // Whether the part before the cut must hold minChars, so a lone particle or word is not left to flash by.
+  full: boolean;
+}
+
+// The best cut first: between phrases, then between words, leaving a full caption; then the same leaving a short
+// one; a particle is parted from its word only when nothing else will do.
+const CUT_RULES: readonly CutRule[] = [
+  { kind: "phrase", full: true },
+  { kind: "word", full: true },
+  { kind: "phrase", full: false },
+  { kind: "word", full: false },
+  { kind: "particle", full: true },
+  { kind: "particle", full: false },
+];
+
+// The index of the word a full caption is cut after; -1 cuts before the new word.
 const cutAfter = (current: readonly PhraseWord[], minChars: number): number => {
-  const holdsEnough = (index: number): boolean => charCount(cueText(current.slice(0, index + 1))) >= minChars;
-  const cuts = CUT_PREFERENCE.map((kind) => current.findLastIndex((word, index) => word.breakAfter === kind && holdsEnough(index)));
+  const allows = (rule: CutRule, index: number): boolean => {
+    const kept = current.slice(0, index + 1);
+    return isReadable(kept) && (!rule.full || charCount(cueText(kept)) >= minChars);
+  };
+  const cuts = CUT_RULES.map((rule) => current.findLastIndex((word, index) => word.breakAfter === rule.kind && allows(rule, index)));
   return cuts.find((index) => index !== -1) ?? -1;
 };
 
@@ -117,7 +143,7 @@ const addPhraseWord = (state: PhraseGrouping, word: PhraseWord, options: CueOpti
   const roomy = makeRoom(state, word, options);
   const current = [...roomy.current, word];
   const length = charCount(cueText(current));
-  const endsHere = word.breakAfter === "phrase" && length >= options.minChars && (word.pauseAfter || length >= PHRASE_CUE_CHARS);
+  const endsHere = word.breakAfter === "phrase" && length >= options.minChars && isReadable(current) && (word.pauseAfter || length >= PHRASE_CUE_CHARS);
   return endsHere ? { groups: [...roomy.groups, current], current: [] } : { ...roomy, current };
 };
 

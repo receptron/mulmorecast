@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { applyCaptionFixes, captionsInputsFor, captionsSource } from "../src/captions/caption_fixes.js";
+import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
+import type { Toolkit } from "../src/providers/types.js";
 import { buildCaptionPrompt, parseCaptionReply } from "../src/captions/caption_prompt.js";
 import { CAPTION_RULES, captionTextStyle, cueOptionsFor, findCaptionRules } from "../src/captions/caption_rules.js";
 import { buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
@@ -60,6 +66,133 @@ describe("phrase cues", () => {
   it("leaves the default rules' cues unchanged", () => {
     expect(DEFAULT_CUE_OPTIONS.breaks).toBe("pause");
     expect(cueOptionsFor(CAPTION_RULES.youtube).breaks).toBe("pause");
+  });
+});
+
+// Words said one after another, each step_s long, with 0.3 s of silence before the indices in pausesBefore.
+const timed = (texts: readonly string[], step_s = 0.4, pausesBefore: readonly number[] = []): Transcript => {
+  const words = texts.reduce<{ end_s: number; words: ReturnType<typeof word>[] }>(
+    (state, text, index) => {
+      const start_s = state.end_s + (pausesBefore.includes(index) ? 0.3 : 0);
+      return { end_s: start_s + step_s, words: [...state.words, word(text, start_s, start_s + step_s)] };
+    },
+    { end_s: 0, words: [] },
+  ).words;
+  return transcriptOf(...words);
+};
+
+describe("phrase cues, exactly", () => {
+  it.each<[string, Transcript, string[]]>([
+    ["keeps a short first phrase rather than dropping its words", timed(["これはテストですので", "明日"], 0.25), ["これはテストですので明日"]],
+    [
+      "cuts a fast run where every part can be read",
+      timed(["本日は皆様に", "東京大学", "大学院教授", "からお話を伺います"], 0.25),
+      ["本日は皆様に東京大学", "大学院教授からお話を伺います"],
+    ],
+    ["keeps a particle after a pause with a word ending in kana", timed(["こちらの", "皆さん", "から"], 0.4, [2]), ["こちらの皆さんから"]],
+    [
+      "cuts a short phrase off rather than a particle",
+      timed(["今日は", "京都大学大学院情報学研究科教授", "から"]),
+      ["今日は", "京都大学大学院情報学研究科教授から"],
+    ],
+    [
+      "writes a name Whisper paused inside without a space",
+      timed(["を添えて", "中", "島", "さんの方", "から", "お願いします"], 0.3, [2]),
+      ["を添えて中島さんの方からお願いします"],
+    ],
+    ["ends at a pause between phrases once six characters are held", timed(["今日は天気が", "明日は雨です"], 0.4, [1]), ["今日は天気が", "明日は雨です"]],
+    ["ends at a phrase without a pause once ten characters are held", timed(["今日はとてもいい", "天気で", "明日も"]), ["今日はとてもいい天気で", "明日も"]],
+  ])("%s", (_name, transcript, expected) => {
+    expect(phraseCues(transcript)).toEqual(expected);
+  });
+
+  it("splits differently from the pause rules on the same words", () => {
+    const transcript = timed(["を添えて", "中", "島", "さんの方", "から", "お願いします"], 0.3, [2]);
+    expect(buildCues(transcript).map((cue) => cue.text)).not.toEqual(phraseCues(transcript));
+  });
+});
+
+describe("phrase captions end to end", () => {
+  const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-phrase-test-"));
+  afterAll(() => {
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  // The ASS burned in, read while the burn runs, before its folder is removed.
+  const burnedAss = (): string =>
+    readdirSync(tmpdir())
+      .filter((name) => name.startsWith("mulmorecast-captions-"))
+      .map((name) => path.join(tmpdir(), name, "captions.ass"))
+      .filter((assPath) => existsSync(assPath))
+      .map((assPath) => readFileSync(assPath, "utf8"))
+      .find((ass) => ass.includes("手のテロップ")) ?? "";
+
+  it("asks once, for captions only, and burns plain captions with the hand telops", async () => {
+    const transcriptPath = path.join(workDir, "talk.edited.transcript.json");
+    const spoken = timed(["今日は", "いい天気です"], 0.5);
+    writeFileSync(transcriptPath, JSON.stringify({ ...spoken, segments: spoken.segments.map((segment) => ({ ...segment, text: "今日はいい天気です" })) }));
+    const prompts: string[] = [];
+    const asses: string[] = [];
+    const tools: Toolkit = {
+      run: (command) => {
+        if (command === "ffmpeg") {
+          asses.push(burnedAss());
+        }
+        return Promise.resolve("");
+      },
+      text: {
+        name: "fake",
+        ask: (prompt) => {
+          prompts.push(prompt);
+          return Promise.resolve(JSON.stringify({ captions: [{ id: 1, text: "今日はいい天気です" }], telops: [{ id: 1, text: "天気" }] }));
+        },
+      },
+      transcriber: { name: "none", transcribe: () => Promise.reject(new Error("not used")) },
+    };
+    const paths = {
+      srtPath: path.join(workDir, "talk.srt"),
+      videoPath: path.join(workDir, "talk.captioned.mp4"),
+      dataPath: path.join(workDir, "talk.captions.json"),
+    };
+    const options = { ...DEFAULT_CAPTION_OPTIONS, rules: phrase, handTelops: [{ start_s: 0, text: "手のテロップ" }], warn: () => undefined };
+    const result = await makeCaptions("talk.edited.mp4", transcriptPath, paths, options, tools);
+    expect(prompts).toHaveLength(1);
+    expect(result.topics).toEqual([]);
+    expect(result.telops).toEqual([{ start_s: 0, text: "手のテロップ" }]);
+    const captionStyle = asses
+      .at(0)
+      ?.split("\n")
+      .find((line) => line.startsWith("Style: Caption,"));
+    expect(captionStyle?.split(",").slice(1, 3)).toEqual(["Hiragino Sans", String(Math.round(DEFAULT_CAPTION_STYLE.caption.size * 0.6))]);
+    expect(captionStyle?.split(",").at(7)).toBe("0");
+    expect(captionStyle?.split(",").at(16)).toBe("2");
+  });
+});
+
+describe("hand fixes under phrase", () => {
+  const transcript = timed(["今日は"]);
+  const sourceWith = (rules: typeof phrase, showTopics: boolean): string =>
+    captionsSource(transcript, captionsInputsFor({ rules, showTopics, cuesPerBatch: 120, handTelops: [] }));
+
+  it("keeps the source when only the topic switch it ignores changes", () => {
+    expect(sourceWith(phrase, false)).toBe(sourceWith(phrase, true));
+    expect(sourceWith(CAPTION_RULES.youtube, false)).not.toBe(sourceWith(CAPTION_RULES.youtube, true));
+  });
+
+  it("refuses a page whose captions start at other times, even with as many lines", () => {
+    const saved = {
+      cues: [
+        { start_s: 2, end_s: 3, text: "本題" },
+        { start_s: 4, end_s: 5, text: "そうですね" },
+      ],
+      telops: [],
+      topics: [],
+      madeFrom: "abc",
+    };
+    const fix = { madeFrom: "abc", cues: ["本題", "そう"], telops: [], topics: [] };
+    expect(() => applyCaptionFixes(saved, { ...fix, cueStarts_s: [0, 2] })).toThrow("reload the page");
+    expect(applyCaptionFixes(saved, { ...fix, cueStarts_s: [2, 4] }).cues.map((cue) => cue.text)).toEqual(["本題", "そう"]);
+    expect(applyCaptionFixes(saved, fix).cues).toHaveLength(2);
   });
 });
 
