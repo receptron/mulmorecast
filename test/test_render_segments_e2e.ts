@@ -42,6 +42,13 @@ const MID_GOP_BEEP_S = 1.2;
 const MID_GOP_CUT_PACKETS = 50;
 const TS_PACKET_BYTES = 188;
 const SHARED_START_S = 2;
+// Video delayed past ffprobe's window under a longer audio track, from which ffprobe infers the video's duration.
+const lateVideoMkvPath = path.join(workDir, "late-video.mkv");
+const LATE_MKV_VIDEO_S = 6;
+const LATE_MKV_VIDEO_FRAMES = 150;
+// B-frames in AVI: the first decoded frame carries no presentation time.
+const untimedAviPath = path.join(workDir, "untimed.avi");
+const UNTIMED_AVI_FRAMES = 150;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
@@ -97,6 +104,14 @@ beforeAll(async () => {
   await ffmpeg([
     ...["-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=8", "-itsoffset", String(LATE_MKV_AUDIO_S), "-f", "lavfi", "-i", BEEPING_SOUND],
     ...[...encode, "-c:a", "aac", lateMkvPath],
+  ]);
+  await ffmpeg([
+    ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", `color=s=96x96:r=25:d=${String(LATE_MKV_VIDEO_FRAMES / 25)}`],
+    ...["-f", "lavfi", "-i", `sine=r=48000:d=${String(LATE_MKV_VIDEO_S + LATE_MKV_VIDEO_FRAMES / 25 + 1)}`, "-c:v", "libx264", "-c:a", "aac", lateVideoMkvPath],
+  ]);
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `color=s=64x64:r=25:d=${String(UNTIMED_AVI_FRAMES / 25)}`, "-f", "lavfi", "-i", "sine=r=48000:d=6"],
+    ...["-c:v", "mpeg4", "-bf", "2", "-c:a", "pcm_s16le", untimedAviPath],
   ]);
   const midGopSource = path.join(workDir, "mid-gop-source.ts");
   await ffmpeg([
@@ -271,6 +286,21 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       const jump = parseProbe(await runCommand("ffprobe", buildProbeArgs(jumpTsPath)));
       expect(jump.videoDuration_s).toBeGreaterThan(JUMP_S);
       expect(parseProbe(await runCommand("ffprobe", buildProbeArgs(lateMkvPath))).audioStart_s).toBe(0);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["a Matroska video starts past the probe's window under longer audio", () => lateVideoMkvPath, LATE_MKV_VIDEO_S, LATE_MKV_VIDEO_FRAMES],
+    ["an AVI's first decoded frame carries no time", () => untimedAviPath, 0, UNTIMED_AVI_FRAMES],
+  ])(
+    "anchors and measures the video by its own frames when %s",
+    async (_name, fixture, start_s, frames) => {
+      const reported = parseProbe(await runCommand("ffprobe", buildProbeArgs(fixture())));
+      const probe = await probeRecording(runCommand, fixture());
+      expect(probe.videoStart_s).toBeCloseTo(start_s, 3);
+      expect(probe.videoDuration_s).toBeCloseTo(frames / 25, 6);
+      expect(reported.videoDuration_s === probe.videoDuration_s && reported.videoStart_s === probe.videoStart_s).toBe(start_s === 0);
     },
     E2E_TIMEOUT_MS,
   );

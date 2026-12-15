@@ -107,6 +107,7 @@ describe("parsePacketCount", () => {
   it.each([
     ["150\n", 150],
     [" 1 ", 1],
+    ["45\n\n45\n", 45],
   ])("reads %j", (text, count) => {
     expect(parsePacketCount(text, "talk.mkv")).toBe(count);
   });
@@ -125,5 +126,13 @@ describe("withCountedVideoDuration", () => {
     expect(counted.videoDuration_s).toBeCloseTo(1.001, 12);
     expect(counted.videoDurationFromStream).toBe(true);
     expect({ ...counted, videoDuration_s: 0, videoDurationFromStream: false }).toEqual({ ...probe, videoDuration_s: 0 });
+  });
+
+  it.each([
+    ["the stream's duration when the packets reach further", "0.8", 30, 0.8],
+    ["the packets' span when the stream's duration is longer", "13", 30, 1.001],
+  ])("takes %s", (_name, duration, packets, expected_s) => {
+    const probe = parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"30000/1001","duration":"${duration}"}`, '{"duration":"13"}'));
+    expect(withCountedVideoDuration(probe, packets).videoDuration_s).toBeCloseTo(expected_s, 12);
   });
 });

@@ -67,7 +67,7 @@ const VIDEO_AT = (start: string, duration = "1"): string =>
 
 describe("probeRecording", () => {
   it("starts the audio at its first decoded frame, read from the track's first packets", async () => {
-    const fake = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["N/A\n6.000000\n6.021333\n"] });
+    const fake = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["6.000000\n6.021333\n"] });
     expect((await probeRecording(fake.run, "talk.mkv")).audioStart_s).toBe(6);
     expect(fake.framesOf("a:0")).toEqual([expect.arrayContaining(["-read_intervals", "%+#64", "talk.mkv"])]);
   });
@@ -79,13 +79,25 @@ describe("probeRecording", () => {
   });
 
   it("starts the video at its first decoded frame and ends it where the stream said", async () => {
-    const probe = await probeRecording(fakeFrames({ "v:0": ["0.500000\n"], "a:0": ["0\n"] }, VIDEO_AT("0.2")).run, "talk.ts");
+    const probe = await probeRecording(fakeFrames({ "v:0": ["0.500000\n"], "a:0": ["0\n"] }, VIDEO_AT("0.2"), "25\n").run, "talk.ts");
     expect(probe.videoStart_s).toBeCloseTo(0.5, 9);
     expect(probe.videoDuration_s).toBeCloseTo(0.7, 9);
   });
 
+  it("measures a moved video by its packets too, where ffprobe inferred its duration from a longer audio track", async () => {
+    const probe = await probeRecording(fakeFrames({ "v:0": ["6.000000,N/A\n"], "a:0": ["0\n"] }, VIDEO_AT("-0.021", "13.021"), "150\n").run, "late.mkv");
+    expect([probe.videoStart_s, probe.videoDuration_s]).toEqual([6, 6]);
+  });
+
+  it("keeps the reported start when the first decoded frame carries no time, and reaches no further", async () => {
+    const fake = fakeFrames({ "v:0": ["N/A,0.040000\n0.080000\n", "0.5\n"], "a:0": ["N/A\n0.021333\n", "0.5\n"] }, VIDEO_AT("0", "6"));
+    const probe = await probeRecording(fake.run, "talk.avi");
+    expect([probe.videoStart_s, probe.videoDuration_s, probe.audioStart_s]).toEqual([0, 6, 0]);
+    expect([fake.framesOf("v:0").length, fake.framesOf("a:0").length]).toEqual([1, 1]);
+  });
+
   it("reaches further for a video's first frame, but never decodes the whole video", async () => {
-    const fake = fakeFrames({ "v:0": ["", "2.336000\n"], "a:0": ["1.04\n"] }, VIDEO_AT("1.296", "4"));
+    const fake = fakeFrames({ "v:0": ["", "2.336000\n"], "a:0": ["1.04\n"] }, VIDEO_AT("1.296", "4"), "100\n");
     expect((await probeRecording(fake.run, "capture.ts")).videoStart_s).toBeCloseTo(2.336, 9);
     expect(fake.framesOf("v:0").map((args) => args.at(args.indexOf("-read_intervals") + 1))).toEqual(["%+#64", "%+#2048"]);
     const none = fakeFrames({ "v:0": ["", ""], "a:0": ["", ""] }, VIDEO_AT("1.296"));

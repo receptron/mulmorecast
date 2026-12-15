@@ -87,13 +87,22 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   videoDuration_s: probe.videoDuration_s,
 });
 
-// The first frame time in `ffprobe -show_entries frame=pts_time -of csv=p=0`, or undefined when no frame decoded.
-export const parseFirstFrameTime_s = (text: string): number | undefined => {
+// A first decoded frame can carry no time (B-frames in AVI): the stream's reported start then stands, as it did before.
+export type FirstFrame = { decoded: false } | { decoded: true; time_s: number | undefined };
+
+export const NO_FRAME: FirstFrame = { decoded: false };
+
+// The first row of `ffprobe -show_entries frame=pts_time -of csv=p=0`: each row is one decoded frame.
+export const parseFirstFrame = (text: string): FirstFrame => {
   const first = text
     .split(/\r?\n/u)
     .map((line) => line.split(",")[0]?.trim() ?? "")
-    .find((field) => field !== "" && Number.isFinite(Number(field)));
-  return first === undefined ? undefined : Number(first);
+    .find((field) => field !== "");
+  if (first === undefined) {
+    return NO_FRAME;
+  }
+  const time_s = Number(first);
+  return { decoded: true, time_s: Number.isFinite(time_s) ? time_s : undefined };
 };
 
 export interface FirstFrames {
@@ -104,7 +113,8 @@ export interface FirstFrames {
 // A stream's reported start is an estimate that can differ from its first decoded frame: before codec delay, before
 // packets that do not decode (a capture cut between keyframes), or zero where ffprobe did not reach it. The edit counts
 // frames from the first decoded one and the sound starts at its first decoded sample, so those anchor the timeline. A
-// duration the stream reported ends where it did, so it shrinks by as much as the start moves; a counted one is kept.
+// duration the stream reported shrinks by as much as the start moves; one ffprobe inferred from a longer audio track
+// still overstates it, so a moved start is also measured by its packets (withCountedVideoDuration).
 const withFirstVideoFrame = (probe: ProbeResult, video_s: number | undefined): ProbeResult => {
   if (video_s === undefined) {
     return probe;
@@ -119,9 +129,11 @@ export const withFirstFrames = (probe: ProbeResult, frames: FirstFrames): ProbeR
   return frames.audio_s === undefined || anchored.audioStart_s === undefined ? anchored : { ...anchored, audioStart_s: frames.audio_s };
 };
 
-// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream.
+// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream, which MPEG-TS
+// lists again under each program that carries it; listings that disagree are not one stream's count.
 export const parsePacketCount = (text: string, inputPath: string): number => {
-  const count = Number(text.trim());
+  const listed = [...new Set(text.split(/\r?\n/u).map((line) => line.trim()))].filter((line) => line !== "");
+  const count = listed.length === 1 ? Number(listed[0]) : Number.NaN;
   if (!Number.isInteger(count) || count <= 0) {
     throw new Error(`ffprobe counted no video packets in ${inputPath}: "${text.trim()}"`);
   }
@@ -129,8 +141,12 @@ export const parsePacketCount = (text: string, inputPath: string): number => {
 };
 
 // A longer audio track sets the container's duration, so where the stream gave none the video's own frames measure it.
-export const withCountedVideoDuration = (probe: ProbeResult, packetCount: number): ProbeResult => ({
-  ...probe,
-  videoDuration_s: framesDuration_s(packetCount, probe.frameRate),
-  videoDurationFromStream: true,
-});
+// Where it gave one, both can only overstate the video (an inferred duration, packets that do not decode): take the less.
+export const withCountedVideoDuration = (probe: ProbeResult, packetCount: number): ProbeResult => {
+  const counted_s = framesDuration_s(packetCount, probe.frameRate);
+  return {
+    ...probe,
+    videoDuration_s: probe.videoDurationFromStream ? Math.min(probe.videoDuration_s, counted_s) : counted_s,
+    videoDurationFromStream: true,
+  };
+};
