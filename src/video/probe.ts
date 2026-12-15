@@ -1,7 +1,7 @@
 import { isRecord } from "../is_record.js";
 import type { RenderTimeline } from "./render_filter.js";
 import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
-import { timestampGap_s } from "./timestamp_gap.js";
+import { unwrappedFrom_s } from "./timestamp_gap.js";
 
 export interface ProbeResult {
   videoDuration_s: number;
@@ -118,9 +118,9 @@ export const parsePacketTimes_s = (text: string): number[] =>
 // before packets that do not decode (a capture cut between keyframes), or wrong where ffprobe did not reach the stream
 // (Matroska video delayed past its window, whose duration is then inferred from the audio). The edit counts frames from
 // the first decoded one, so when that is not the reported start, the video runs from it to the end of its latest
-// packet, measured rather than estimated. Times are read across an MPEG-TS wrap.
+// packet. That counts a timestamp jump, and packets at the end that do not decode, as video; the stream's estimates do too.
 export const withVideoSpan = (probe: ProbeResult, firstFrame_s: number, packetTimes_s: readonly number[]): ProbeResult => {
-  const latest_s = packetTimes_s.reduce((latest, time_s) => Math.max(latest, timestampGap_s(firstFrame_s, time_s)), Number.NEGATIVE_INFINITY);
+  const latest_s = unwrappedFrom_s(firstFrame_s, packetTimes_s).reduce((latest, time_s) => Math.max(latest, time_s), Number.NEGATIVE_INFINITY);
   const videoDuration_s = latest_s + framesDuration_s(1, probe.frameRate);
   return videoDuration_s > 0 ? { ...probe, videoStart_s: firstFrame_s, videoDuration_s, videoDurationFromStream: true } : probe;
 };

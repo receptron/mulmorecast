@@ -148,6 +148,7 @@ describe("withVideoSpan", () => {
     ["from the first decoded frame to the end of the latest packet, whatever the stream said", 6, [6, 6.08, 6.04, 11.96], 6],
     ["the frames before the first decoded one out", 2.336, [1.296, 1.336, 2.336, 5.296], 3],
     ["packets across an MPEG-TS wrap", MPEG_TS_WRAP_S - 0.04, [MPEG_TS_WRAP_S - 0.04, 0, 0.96], 1.04],
+    ["longer than half a wrap, as one long recording", 6, Array.from({ length: 49 }, (_unused, hour) => 6 + Math.min(hour * 1000, 47_999.96)), 48_000],
   ])("measures the video %s", (_name, firstFrame_s, packets, expected_s) => {
     const spanned = withVideoSpan(delayed, firstFrame_s, packets);
     expect(spanned.videoStart_s).toBe(firstFrame_s);
