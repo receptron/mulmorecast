@@ -1,7 +1,7 @@
 import { isRecord } from "../is_record.js";
 import type { RenderTimeline } from "./render_filter.js";
 import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
-import { timestampGap_s } from "./timestamps.js";
+import { timestampGap_s } from "./timestamp_gap.js";
 
 export interface ProbeResult {
   videoDuration_s: number;

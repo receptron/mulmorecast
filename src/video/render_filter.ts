@@ -1,5 +1,5 @@
 import { countFrames, type FrameRange, type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
-import { timestampGap_s } from "./timestamps.js";
+import { timestampGap_s } from "./timestamp_gap.js";
 
 export interface LoudnessTarget {
   integratedLufs: number;

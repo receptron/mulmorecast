@@ -7,7 +7,7 @@ import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
 import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
 import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
 import { probeRecording } from "../src/video/probe_video.js";
-import { MPEG_TS_WRAP_S } from "../src/video/timestamps.js";
+import { MPEG_TS_WRAP_S } from "../src/video/timestamp_gap.js";
 import { renderSegments, type SegmentRenderResult } from "../src/video/render_segments.js";
 import type { PlayedSegment } from "../src/video/segment_plan.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
