@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCommand } from "../src/run_command.js";
+import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
+import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
+import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
 import { renderSegments, type SegmentRenderResult } from "../src/video/render_segments.js";
 import type { PlayedSegment } from "../src/video/segment_plan.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
@@ -21,6 +24,8 @@ const sourcePath = path.join(workDir, "numbered.mp4");
 const silentPath = path.join(workDir, "silent.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
+const sharedStartPath = path.join(workDir, "shared-start.mov");
+const SHARED_START_S = 2;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
@@ -58,6 +63,8 @@ beforeAll(async () => {
     "aac",
     lateVideoPath,
   ]);
+  // Both streams start at the same time after zero, as in MPEG-TS and camera files: ffmpeg's -i moves them to zero.
+  await ffmpeg(["-i", sourcePath, "-c", "copy", "-output_ts_offset", String(SHARED_START_S), sharedStartPath]);
 });
 
 const sourceFrameNumbers = async (filePath: string): Promise<number[]> => {
@@ -159,14 +166,51 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     "starts each segment on its own frame when the video stream starts after the file",
     async () => {
       await render(
-        "late-video",
+        "late-video-render",
         [
           { start_s: 1.2, end_s: 1.6, speed: 1 },
           { start_s: 0, end_s: 0.4, speed: 1 },
         ],
         lateVideoPath,
       );
-      expect(await sourceFrameNumbers(path.join(workDir, "late-video.mp4"))).toEqual([...range(30, 39), ...range(0, 9)]);
+      expect(await sourceFrameNumbers(path.join(workDir, "late-video-render.mp4"))).toEqual([...range(30, 39), ...range(0, 9)]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps the sound on its frames when both streams start at the same time after zero",
+    async () => {
+      await render("shared-start", [{ start_s: 0.4, end_s: 1, speed: 1 }], sharedStartPath);
+      const outputPath = path.join(workDir, "shared-start.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual(range(10, 24));
+      // The beep at 0.6s of the source is 0.2s into the segment.
+      expect(Math.abs((await beepStart_s(outputPath)) - 0.2)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "extracts the audio for transcription from the first frame when both streams start after zero",
+    async () => {
+      const wavPath = path.join(workDir, "shared-start.wav");
+      const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(sharedStartPath)));
+      expect(probe.videoStart_s).toBeCloseTo(SHARED_START_S, 3);
+      await runCommand("ffmpeg", buildExtractAudioArgs(sharedStartPath, wavPath, toRenderTimeline(probe)));
+      expect(Math.abs((await beepStart_s(wavPath)) - BEEP_AT_S)).toBeLessThan(FRAME_S);
+      const [wav_s = Number.NaN] = await streamDurations_s(wavPath);
+      expect(Math.abs(wav_s - SOURCE_S)).toBeLessThan(FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "extracts the audio for transcription from the first frame when the video starts after the audio",
+    async () => {
+      const wavPath = path.join(workDir, "late-video.wav");
+      const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(lateVideoPath)));
+      await runCommand("ffmpeg", buildExtractAudioArgs(lateVideoPath, wavPath, toRenderTimeline(probe)));
+      expect(Math.abs((await beepStart_s(wavPath)) - (BEEP_AT_S - LATE_VIDEO_S))).toBeLessThan(FRAME_S);
     },
     E2E_TIMEOUT_MS,
   );

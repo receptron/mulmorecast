@@ -11,6 +11,7 @@ export interface ProbeResult {
   audioDuration_s: number | undefined;
   frameRate: FrameRate;
   videoStart_s: number;
+  containerStart_s: number;
 }
 
 const readPositive = (value: unknown): number | undefined => {
@@ -51,13 +52,13 @@ const readFrameRate = (videoStream: Record<string, unknown>): FrameRate => {
   return parseFrameRate(frameRate);
 };
 
-// ffprobe prints "N/A" when a container has no start time; the timeline then starts at zero.
-const readStart_s = (videoStream: Record<string, unknown>): number => {
-  const start_s = Number(videoStream["start_time"]);
+// ffprobe prints "N/A" when a stream or container has no start time; the timeline then starts at zero.
+const readStart_s = (entry: unknown): number => {
+  const start_s = Number(isRecord(entry) ? entry["start_time"] : undefined);
   return Number.isFinite(start_s) ? start_s : 0;
 };
 
-// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,start_time,duration:format=duration -of json`.
+// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time -of json`.
 export const parseProbe = (json: string): ProbeResult => {
   const parsed: unknown = JSON.parse(json);
   if (!isRecord(parsed)) {
@@ -73,12 +74,14 @@ export const parseProbe = (json: string): ProbeResult => {
     audioDuration_s: readAudioDuration_s(audioStream, parsed["format"]),
     frameRate: readFrameRate(videoStream),
     videoStart_s: readStart_s(videoStream),
+    containerStart_s: readStart_s(parsed["format"]),
   };
 };
 
 export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   frameRate: probe.frameRate,
   videoStart_s: probe.videoStart_s,
+  containerStart_s: probe.containerStart_s,
   videoDuration_s: probe.videoDuration_s,
 });
 

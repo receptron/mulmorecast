@@ -8,7 +8,7 @@ import {
 } from "../src/video/render_filter.js";
 
 const PAL = { numerator: 25, denominator: 1 };
-const AT_ZERO = { frameRate: PAL, videoStart_s: 0, videoDuration_s: 6 };
+const AT_ZERO = { frameRate: PAL, videoStart_s: 0, containerStart_s: 0, videoDuration_s: 6 };
 
 describe("buildSelectExpression", () => {
   it("joins inclusive frame ranges with +", () => {
@@ -23,7 +23,8 @@ describe("buildSelectExpression", () => {
 
 describe("buildAlignedAudioFilters", () => {
   it("starts audio at the first video frame, pads or trims it to the video's length and restarts the clock", () => {
-    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.5, videoDuration_s: 4.2 })).toEqual([
+    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.5, containerStart_s: 0, videoDuration_s: 4.2 })).toEqual([
+      "aresample=16000",
       "aresample=16000:async=1:first_pts=24000",
       "apad=whole_dur=4.2",
       "asetpts=N/SR/TB",
@@ -31,8 +32,21 @@ describe("buildAlignedAudioFilters", () => {
     ]);
   });
 
+  it.each([
+    { case: "both streams start at the same time after zero", videoStart_s: 2, containerStart_s: 2, firstSample: 0 },
+    { case: "the video starts after the container", videoStart_s: 2.5, containerStart_s: 2, firstSample: 8000 },
+    { case: "the container starts before zero", videoStart_s: 0, containerStart_s: -0.5, firstSample: 8000 },
+    { case: "both start at the same time before zero", videoStart_s: -0.5, containerStart_s: -0.5, firstSample: 0 },
+  ])("places the first sample at the video's start counted from the container's when $case", ({ videoStart_s, containerStart_s, firstSample }) => {
+    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s, containerStart_s, videoDuration_s: 1 })[1]).toBe(
+      `aresample=16000:async=1:first_pts=${String(firstSample)}`,
+    );
+  });
+
   it("keeps a negative video start time as a negative first sample", () => {
-    expect(buildAlignedAudioFilters(48_000, { frameRate: PAL, videoStart_s: -0.5, videoDuration_s: 1 })[0]).toBe("aresample=48000:async=1:first_pts=-24000");
+    expect(buildAlignedAudioFilters(48_000, { frameRate: PAL, videoStart_s: -0.5, containerStart_s: 0, videoDuration_s: 1 })[1]).toBe(
+      "aresample=48000:async=1:first_pts=-24000",
+    );
   });
 });
 
@@ -71,12 +85,19 @@ describe("buildAudioFilterScript", () => {
   });
 
   it("aligns audio to the video, then cuts it into frames one video frame long, padding the last", () => {
-    expect(script).toContain("[0:a:0]aresample=48000:async=1:first_pts=0,apad=whole_dur=6,asetpts=N/SR/TB,atrim=duration=6,asetnsamples=n=1920:p=1,atrim=");
+    expect(script).toContain(
+      "[0:a:0]aresample=48000,aresample=48000:async=1:first_pts=0,apad=whole_dur=6,asetpts=N/SR/TB,atrim=duration=6,asetnsamples=n=1920:p=1,atrim=",
+    );
   });
 
   it("raises the selection rate when the frame rate needs it", () => {
     expect(
-      buildAudioFilterScript([{ first: 0, last: 1 }], { frameRate: { numerator: 30000, denominator: 1001 }, videoStart_s: 0, videoDuration_s: 6 }),
+      buildAudioFilterScript([{ first: 0, last: 1 }], {
+        frameRate: { numerator: 30000, denominator: 1001 },
+        videoStart_s: 0,
+        containerStart_s: 0,
+        videoDuration_s: 6,
+      }),
     ).toContain("asetnsamples=n=2002:p=1");
   });
 

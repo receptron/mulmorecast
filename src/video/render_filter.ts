@@ -16,14 +16,18 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
+  // ffmpeg's -i moves every timestamp back by the container's start, so the audio is placed relative to it.
+  containerStart_s: number;
   videoDuration_s: number;
 }
 
 // Puts the first audio sample on the first video frame (padding or trimming the head, since streams can
 // start at different times), pads a short audio track with silence to the video's length or trims a long
 // one, and restarts the clock at zero, so audio time t is video time t for analysis, transcription and render.
+// first_pts counts in the input's sample rate, so the audio is resampled first and placed by a second aresample.
 export const buildAlignedAudioFilters = (sampleRate_hz: number, timeline: RenderTimeline): string[] => [
-  `aresample=${sampleRate_hz}:async=1:first_pts=${Math.round(timeline.videoStart_s * sampleRate_hz)}`,
+  `aresample=${sampleRate_hz}`,
+  `aresample=${sampleRate_hz}:async=1:first_pts=${Math.round((timeline.videoStart_s - timeline.containerStart_s) * sampleRate_hz)}`,
   `apad=whole_dur=${timeline.videoDuration_s}`,
   "asetpts=N/SR/TB",
   `atrim=duration=${timeline.videoDuration_s}`,

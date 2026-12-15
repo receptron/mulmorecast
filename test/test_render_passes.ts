@@ -5,7 +5,7 @@ import type { CommandRunner } from "../src/run_command.js";
 import { renderInPasses } from "../src/video/edit_video.js";
 import { buildAudioRenderArgs, buildVideoRenderArgs } from "../src/video/ffmpeg_args.js";
 
-const TIMELINE = { frameRate: { numerator: 30000, denominator: 1001 }, videoStart_s: 0, videoDuration_s: 6 };
+const TIMELINE = { frameRate: { numerator: 30000, denominator: 1001 }, videoStart_s: 0, containerStart_s: 0, videoDuration_s: 6 };
 const RANGES = [
   { first: 0, last: 9 },
   { first: 20, last: 29 },

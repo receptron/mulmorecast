@@ -14,7 +14,20 @@ describe("parseProbe", () => {
       audioDuration_s: 6,
       frameRate: { numerator: 25, denominator: 1 },
       videoStart_s: 0,
+      containerStart_s: 0,
     });
+  });
+
+  it("reads the container's start time, which ffmpeg's -i moves every stream back by", () => {
+    const probe = parseProbe(
+      probeJson('{"codec_type":"video","r_frame_rate":"25/1","start_time":"2.500000"}', '{"duration":"6.000000","start_time":"2.000000"}'),
+    );
+    expect(probe.videoStart_s).toBeCloseTo(2.5, 9);
+    expect(probe.containerStart_s).toBeCloseTo(2, 9);
+  });
+
+  it.each(['"N/A"', "null"])("treats a missing container start time (%s) as zero", (startTime) => {
+    expect(parseProbe(probeJson(VIDEO, `{"duration":"6.000000","start_time":${startTime}}`)).containerStart_s).toBe(0);
   });
 
   it("reads the video stream's start time", () => {
