@@ -6,10 +6,13 @@ import type { CommandRunner } from "../run_command.js";
 import type { ReferenceTranscriber } from "../providers/types.js";
 import { readIfPresent } from "../side_files.js";
 import type { TimeRange } from "../video/plan_cuts.js";
+import { toRenderTimeline } from "../video/probe.js";
+import { probeVideo } from "../video/probe_video.js";
 import { buildReferenceAudioArgs } from "./reference_audio_args.js";
 import { planReferenceChunks } from "./reference_chunks.js";
 import { parseReferenceFile, type ReferenceChunk, type ReferenceFile, referenceSource, serializeReferenceFile } from "./reference_file.js";
 import type { Transcript } from "./transcript.js";
+import { buildExtractAudioArgs } from "./whisper_args.js";
 
 export interface ReferenceJob {
   videoPath: string;
@@ -44,9 +47,20 @@ export const referenceMadeFrom = async (job: ReferenceJob, reference: ReferenceT
     vocabulary: job.vocabulary,
   });
 
-const hearChunk = async (job: ReferenceJob, range: TimeRange, index: number, tools: ReferenceTools, workDir: string) => {
+// The audio as Whisper heard it: started at the first frame and cut at the last, so a piece holds the speech its times name.
+const alignAudio = async (videoPath: string, run: CommandRunner, workDir: string): Promise<string> => {
+  const probe = await probeVideo(run, videoPath);
+  if (!probe.hasAudio) {
+    throw new Error(`no audio track in ${videoPath}: nothing to send for the reference transcription`);
+  }
+  const alignedPath = path.join(workDir, "aligned.wav");
+  await run("ffmpeg", buildExtractAudioArgs(videoPath, alignedPath, toRenderTimeline(probe)));
+  return alignedPath;
+};
+
+const hearChunk = async (job: ReferenceJob, alignedPath: string, range: TimeRange, index: number, tools: ReferenceTools, workDir: string) => {
   const audioPath = path.join(workDir, `chunk-${String(index)}.flac`);
-  await tools.run("ffmpeg", buildReferenceAudioArgs(job.videoPath, range, audioPath));
+  await tools.run("ffmpeg", buildReferenceAudioArgs(alignedPath, range, audioPath));
   const bytes = (await stat(audioPath)).size;
   if (bytes > MAX_UPLOAD_BYTES) {
     throw new Error(`the reference audio for ${range.start_s.toFixed(1)}-${range.end_s.toFixed(1)} s is ${String(bytes)} bytes, over the API's limit`);
@@ -61,8 +75,9 @@ const hearChunk = async (job: ReferenceJob, range: TimeRange, index: number, too
 const hearAll = async (job: ReferenceJob, ranges: readonly TimeRange[], tools: ReferenceTools): Promise<ReferenceChunk[]> => {
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-reference-"));
   try {
+    const alignedPath = await alignAudio(job.videoPath, tools.run, workDir);
     return await ranges.reduce<Promise<ReferenceChunk[]>>(
-      async (done, range, index) => [...(await done), await hearChunk(job, range, index, tools, workDir)],
+      async (done, range, index) => [...(await done), await hearChunk(job, alignedPath, range, index, tools, workDir)],
       Promise.resolve([]),
     );
   } finally {
@@ -70,7 +85,8 @@ const hearAll = async (job: ReferenceJob, ranges: readonly TimeRange[], tools: R
   }
 };
 
-// The reference heard for this transcript, recording, glossary and transcriber, sent for only once and kept in <name>.reference.json.
+// The reference heard for this transcript, recording, glossary and transcriber, kept in <name>.reference.json once every
+// piece is answered; a run stopped part way sends its pieces again.
 export const referenceFor = async (job: ReferenceJob, tools: ReferenceTools): Promise<ReferenceFile> => {
   const madeFrom = await referenceMadeFrom(job, tools.reference);
   const saved = await readIfPresent(job.referencePath, parseReferenceFile);

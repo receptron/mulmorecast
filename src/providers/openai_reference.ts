@@ -67,7 +67,10 @@ const post = async (form: FormData, settings: ReferenceSettings, apiKey: string,
   const outcome = await attempt(form, settings, apiKey, fetchAudio, controller.signal);
   clearTimeout(timer);
   if (!outcome.sent) {
-    throw new Error(`reference transcription at ${shownEndpoint(settings.endpoint)}: ${reasonFor(outcome.error, controller.signal, settings)}`);
+    const reason = reasonFor(outcome.error, controller.signal, settings);
+    // An error reply's body is never read; aborting closes it, or a stalled one would keep the process alive.
+    controller.abort();
+    throw new Error(`reference transcription at ${shownEndpoint(settings.endpoint)}: ${reason}`);
   }
   return outcome.reply;
 };

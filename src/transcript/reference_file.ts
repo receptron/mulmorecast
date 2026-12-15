@@ -9,7 +9,7 @@ export interface ReferenceChunk {
   text: string;
 }
 
-// What another speech recogniser heard in each piece of the audio, kept so it is paid for once.
+// What another speech recogniser heard in each piece of the audio, kept so a finished reference is paid for once.
 export interface ReferenceFile {
   madeFrom: string;
   model: string;
@@ -19,6 +19,8 @@ export interface ReferenceFile {
 // The same pieces of the same recording, sent with the same hints to the same transcriber, would come back the same.
 export const referenceSource = (inputs: { ranges: readonly TimeRange[]; videoBytes: number | null; identity: string; vocabulary: readonly string[] }): string =>
   hashSource({
+    // How the pieces are cut; a reference cut another way is heard again.
+    cut: "aligned to the video",
     ranges: inputs.ranges.map((range) => [range.start_s, range.end_s]),
     videoBytes: inputs.videoBytes,
     identity: inputs.identity,
