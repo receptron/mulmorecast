@@ -47,7 +47,7 @@
 保存する関数には、読んだときの `madeFrom` と、その種類の文言をファイルの順にすべて渡します。
 
 ```ts
-await saveCaptionsFix(target, { madeFrom, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // topics がなければ話題ラベルはそのまま
+await saveCaptionsFix(target, { madeFrom, cueStarts_s, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // topics がなければ話題ラベルはそのまま
 await saveCatchLineFix(target, { madeFrom, catchLine: "…" });
 await savePodcastFix(target, { madeFrom, title: "…", chapters: ["…", "…"] });
 await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] }); // 一言が空なら出しません
@@ -56,6 +56,7 @@ await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] });
 種類ごとの決まりは確認ページと同じです。
 
 - **字幕とテロップ**: 空にした字幕やテロップの行は消えます。
+- **字幕の開始時刻**: `cueStarts_s` は、読んだときの各字幕の開始時刻です（`captions.cues.map((cue) => cue.start_s)`）。渡すと、ファイルの開始時刻と食い違う保存は断ります。作り直した字幕は、別の言葉から同じ数の行になることがあるからです。相槌を外す `phrase` の決まりでは必須です。
 - **話題ラベル**: 空にした話題ラベルの間は、一つ前のラベルを次のラベルまで出します。
 - **題**: 題は空にできません。
 - **長さ**: キャッチコピー、ショートの題と一言は上限を超えられません。

@@ -304,6 +304,48 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
   );
 
   it(
+    "saves phrase captions, whose saves must carry each caption's start",
+    async () => {
+      const job = createRenderJob(
+        [{ name: "captions", args: ["captions"] }],
+        () => Promise.resolve(),
+        () => Promise.resolve(),
+      );
+      const captionsPath = path.join(workDir, "phrase.edited.captions.json");
+      const captions = {
+        cues: [
+          { start_s: 2, end_s: 3, text: "本題です" },
+          { start_s: 4, end_s: 5, text: "次へ" },
+        ],
+        telops: [],
+        topics: [],
+        rules: "phrase" as const,
+        madeFrom: "abc",
+      };
+      writeFileSync(captionsPath, JSON.stringify(captions));
+      const session = sessionIn(
+        "phrase",
+        { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0, captions: { ...captions, path: captionsPath } },
+        undefined,
+        job,
+      );
+      await onPage(session, async (page) => {
+        await page.locator("#caption-wording input").first().fill("本題に入ります");
+        await page.click("#save-wording");
+        await page.waitForSelector("#status:has-text('saved')");
+      });
+      expect(JSON.parse(readFileSync(captionsPath, "utf8"))).toMatchObject({
+        cues: [
+          { start_s: 2, text: "本題に入ります" },
+          { start_s: 4, text: "次へ" },
+        ],
+        handFixed: true,
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
     "says how to get wording to fix before captions ran, and keeps the captions-only render off",
     async () => {
       const session = sessionIn("no-wording", { lines: [], handCuts: [], corrections: [], telops: [], renderCount: 0 }, undefined);

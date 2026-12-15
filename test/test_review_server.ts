@@ -839,6 +839,26 @@ describe("loadReviewSession", () => {
     expect(session.renderCount).toBe(1);
   });
 
+  it("burns the captions by the rules the captions file was made with", async () => {
+    const captions = { cues: [{ start_s: 0, end_s: 1, text: "はい" }], rules: "phrase", madeFrom: "abc" };
+    const dir = prepare("captions-rules", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.edited.captions.json": JSON.stringify(captions),
+    });
+    const calls: string[][] = [];
+    const session = await loadReviewSession("talk.mp4", dir, (args) => {
+      calls.push([...args]);
+      return Promise.resolve();
+    });
+    expect(session.render?.start("captions")).toBe(true);
+    await vi.waitFor(() => {
+      expect(session.render?.status().state).toBe("done");
+    });
+    expect(calls).toEqual([["captions", path.join(dir, "talk.edited.mp4"), dir, "--caption-rules", "phrase"]]);
+    expect(session.render?.status().log.join("\n")).toContain("--caption-rules phrase");
+  });
+
   it("offers the captions file for fixing only once it records what it was made from", async () => {
     const captions = { cues: [{ start_s: 0, end_s: 1, text: "はい" }], telops: [], topics: [{ start_s: 0, text: "あいさつ" }] };
     const dir = prepare("page-captions", {

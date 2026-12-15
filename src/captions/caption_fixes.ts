@@ -1,7 +1,7 @@
 import { hashSource, oneLine } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
 import type { Transcript } from "../transcript/transcript.js";
-import type { CaptionRuleName, CaptionRules } from "./caption_rules.js";
+import { type CaptionRuleName, type CaptionRules, DEFAULT_CAPTION_RULES, findCaptionRules } from "./caption_rules.js";
 import type { CaptionsData } from "./captions_file.js";
 import type { Telop } from "./subtitle_files.js";
 
@@ -27,7 +27,8 @@ export const captionsInputsFor = (settings: {
   handTelops: settings.handTelops,
 });
 
-// What the captions were worded from: the same inputs give the same lines, so hand fixes still line up.
+// What the captions were worded from: hand fixes are reused only while it matches. It names the inputs, not the
+// lines: the same inputs worded again can give other lines, which is why a save also carries the caption starts.
 export const captionsSource = (transcript: Transcript, inputs: CaptionsInputs): string => hashSource({ ...inputs, transcript });
 
 // The page sends every caption line, telop and topic label in the file's order: the text to keep, blank to remove.
@@ -86,9 +87,16 @@ const keepFixed = <Item extends { text: string }>(items: readonly Item[], texts:
   });
 };
 
+// Rules that leave out lines (backchannels) can number as many lines from other words, so their saves must carry the
+// starts; under the other rules a save without them, as older pages and library calls send, is still taken.
+const startsRequired = (saved: CaptionsData): boolean => findCaptionRules(saved.rules ?? DEFAULT_CAPTION_RULES.name)?.dropsBackchannels === true;
+
+const isStale = (saved: CaptionsData, fixes: CaptionFixes): boolean =>
+  fixes.cueStarts_s === undefined ? startsRequired(saved) : !sameStarts(saved.cues, fixes.cueStarts_s);
+
 // Refused when the file was worded again since the page read it, as the lines would no longer match.
 export const applyCaptionFixes = (saved: CaptionsData, fixes: CaptionFixes): CaptionsData => {
-  const stale = fixes.cueStarts_s !== undefined && !sameStarts(saved.cues, fixes.cueStarts_s);
+  const stale = isStale(saved, fixes);
   if (saved.madeFrom === undefined || saved.madeFrom !== fixes.madeFrom || stale) {
     throw new Error("the captions were made again since this page was loaded: reload the page");
   }

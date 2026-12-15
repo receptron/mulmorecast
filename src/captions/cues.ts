@@ -94,38 +94,57 @@ interface PhraseGrouping {
   current: PhraseWord[];
 }
 
-// A caption shorter than this cannot be read, and the next one leaves it no time to stay up longer, so it would be
-// dropped with its words.
-const isReadable = (words: readonly TimedWord[]): boolean => {
+// How long a caption of these words stays up before one starting at nextStart_s, as extendShort will show it;
+// below MIN_READABLE_S giveRoomBefore may drop it with its words. Times are compared as giveRoomBefore compares them.
+const staysReadable = (words: readonly TimedWord[], nextStart_s: number, minDisplay_s: number): boolean => {
   const first = words.at(0);
   const last = words.at(-1);
-  return first !== undefined && last !== undefined && last.end_s - first.start_s >= MIN_READABLE_S;
+  return (
+    first !== undefined && last !== undefined && Math.max(last.end_s, Math.min(first.start_s + minDisplay_s, nextStart_s)) - first.start_s >= MIN_READABLE_S
+  );
 };
+
+const startOf = (words: readonly TimedWord[] | undefined): number => words?.at(0)?.start_s ?? Number.POSITIVE_INFINITY;
 
 interface CutRule {
   kind: Boundary;
   // Whether the part before the cut must hold minChars, so a lone particle or word is not left to flash by.
   full: boolean;
+  // Whether the speaker must have paused there: a particle gap where they paused is more likely a real phrase break.
+  paused?: boolean;
 }
 
 // The best cut first: between phrases, then between words, leaving a full caption; then the same leaving a short
-// one; a particle is parted from its word only when nothing else will do.
+// one; a particle is parted from its word only when nothing else will do, where the speaker paused if possible.
 const CUT_RULES: readonly CutRule[] = [
   { kind: "phrase", full: true },
   { kind: "word", full: true },
   { kind: "phrase", full: false },
   { kind: "word", full: false },
+  { kind: "particle", full: true, paused: true },
   { kind: "particle", full: true },
+  { kind: "particle", full: false, paused: true },
   { kind: "particle", full: false },
 ];
 
+// A cut must leave both parts on screen long enough: the kept part until the rest starts, and the rest, when it
+// will not fit with the new word either, until that word starts.
+const cutKeepsBothReadable = (current: readonly PhraseWord[], index: number, word: PhraseWord, options: CueOptions): boolean => {
+  const kept = current.slice(0, index + 1);
+  const rest = current.slice(index + 1);
+  const restFlushed = rest.length > 0 && mustBreakBefore(rest, word, options);
+  return (
+    staysReadable(kept, startOf(rest.length > 0 ? rest : [word]), options.minDisplay_s) &&
+    (!restFlushed || staysReadable(rest, word.start_s, options.minDisplay_s))
+  );
+};
+
 // The index of the word a full caption is cut after; -1 cuts before the new word.
-const cutAfter = (current: readonly PhraseWord[], minChars: number): number => {
-  const allows = (rule: CutRule, index: number): boolean => {
-    const kept = current.slice(0, index + 1);
-    return isReadable(kept) && (!rule.full || charCount(cueText(kept)) >= minChars);
-  };
-  const cuts = CUT_RULES.map((rule) => current.findLastIndex((word, index) => word.breakAfter === rule.kind && allows(rule, index)));
+const cutAfter = (current: readonly PhraseWord[], word: PhraseWord, options: CueOptions): number => {
+  const allows = (rule: CutRule, index: number): boolean =>
+    (!rule.full || charCount(cueText(current.slice(0, index + 1))) >= options.minChars) && cutKeepsBothReadable(current, index, word, options);
+  const fits = (rule: CutRule, candidate: PhraseWord): boolean => candidate.breakAfter === rule.kind && (rule.paused !== true || candidate.pauseHeard);
+  const cuts = CUT_RULES.map((rule) => current.findLastIndex((candidate, index) => fits(rule, candidate) && allows(rule, index)));
   return cuts.find((index) => index !== -1) ?? -1;
 };
 
@@ -133,24 +152,40 @@ const makeRoom = (state: PhraseGrouping, word: PhraseWord, options: CueOptions):
   if (!mustBreakBefore(state.current, word, options)) {
     return state;
   }
-  const cut = silenceBefore(state.current, word, options) ? -1 : cutAfter(state.current, options.minChars);
+  const cut = silenceBefore(state.current, word, options) ? -1 : cutAfter(state.current, word, options);
   const kept = cut === -1 ? state.current : state.current.slice(0, cut + 1);
   // The words after the cut start the next caption; they may still leave no room, so they are checked again.
   return makeRoom({ groups: [...state.groups, kept], current: state.current.slice(kept.length) }, word, options);
 };
 
+// A caption may end before the next word is heard only if it is readable however soon that word comes.
 const addPhraseWord = (state: PhraseGrouping, word: PhraseWord, options: CueOptions): PhraseGrouping => {
   const roomy = makeRoom(state, word, options);
   const current = [...roomy.current, word];
   const length = charCount(cueText(current));
-  const endsHere = word.breakAfter === "phrase" && length >= options.minChars && isReadable(current) && (word.pauseAfter || length >= PHRASE_CUE_CHARS);
+  const readable = staysReadable(current, word.end_s, options.minDisplay_s);
+  const endsHere = word.breakAfter === "phrase" && length >= options.minChars && readable && (word.pauseAfter || length >= PHRASE_CUE_CHARS);
   return endsHere ? { groups: [...roomy.groups, current], current: [] } : { ...roomy, current };
+};
+
+// The guarantee that no word is lost: a caption the next one would leave too little time joins that next one, even
+// if the two take a second line. Working from the end, every caption's next start is already final.
+const joinUnreadable = (groups: readonly PhraseWord[][], minDisplay_s: number): PhraseWord[][] =>
+  groups
+    .filter((group) => group.length > 0)
+    .reduceRight<PhraseWord[][]>((after, group) => {
+      const [next, ...rest] = after;
+      return next === undefined || staysReadable(group, startOf(next), minDisplay_s) ? [group, ...after] : [[...group, ...next], ...rest];
+    }, []);
+
+const groupPhrases = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
+  const { groups, current } = withBoundaries(words).reduce<PhraseGrouping>((state, word) => addPhraseWord(state, word, options), { groups: [], current: [] });
+  return joinUnreadable([...groups, current], options.minDisplay_s);
 };
 
 const groupWords = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
   if (options.breaks === "phrase") {
-    const { groups, current } = withBoundaries(words).reduce<PhraseGrouping>((state, word) => addPhraseWord(state, word, options), { groups: [], current: [] });
-    return [...groups, current];
+    return groupPhrases(words, options);
   }
   const { groups, current } = words.reduce<Grouping>((state, word) => addWord(state, word, options), { groups: [], current: [] });
   return [...groups, current];

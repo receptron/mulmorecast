@@ -81,7 +81,7 @@ cannot be checked against a fix.
 A save takes the `madeFrom` the text was read with and every text of that kind, in the file's order:
 
 ```ts
-await saveCaptionsFix(target, { madeFrom, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // without topics, they stay as they are
+await saveCaptionsFix(target, { madeFrom, cueStarts_s, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // without topics, they stay as they are
 await saveCatchLineFix(target, { madeFrom, catchLine: "…" });
 await savePodcastFix(target, { madeFrom, title: "…", chapters: ["…", "…"] });
 await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] }); // a blank hook means none
@@ -90,6 +90,9 @@ await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] });
 The rules for each kind are the review page's:
 
 - **Captions and telops.** A blank caption or telop removes that line.
+- **Caption starts.** `cueStarts_s` is the start of every caption as read (`captions.cues.map((cue) => cue.start_s)`).
+  When given, a save whose starts differ from the file's is refused, since captions worded again can number as many
+  lines from other words; under the `phrase` rules, which leave out backchannels, it is required.
 - **Topic labels.** A blank topic label lets the one before it run on.
 - **Titles.** Titles cannot be blank.
 - **Lengths.** The catch line, short titles and hooks are held to their limits.

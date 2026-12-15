@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import path from "node:path";
+import { parseCaptionsData } from "../captions/captions_file.js";
 import { parseTelopsFile } from "../captions/hand_telops.js";
 import { buildOutputPaths, type OutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
@@ -10,7 +11,7 @@ import { parseTranscriptJson } from "../transcript/transcript.js";
 import { parseHandEdits } from "../video/hand_edits.js";
 import { type EditMap, parseEditMap } from "./edit_map.js";
 import { createRenderJob, type StepRunner } from "./render_job.js";
-import { renderSteps } from "./render_status.js";
+import { renderSteps, withCaptionRules } from "./render_status.js";
 import type { ReviewData } from "./review_page.js";
 import { buildRecordingLines } from "./recording_lines.js";
 import { createReviewServer, type ReviewSession } from "./review_server.js";
@@ -53,11 +54,24 @@ const fixedFilePaths = (editedPaths: OutputPaths): Pick<ReviewSession, "captions
 const nextStepsFor = (inputPath: string, outputDir: string, editedVideoPath: string): ReviewSession["nextSteps"] => ({
   afterEdit: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${editedVideoPath} ${outputDir}`,
   afterCorrections: `To apply: mulmorecast captions ${editedVideoPath} ${outputDir}, then any other output again (no video run needed)`,
-  afterCaptionFixes: `To apply: press 字幕だけ書き出す, or run mulmorecast captions ${editedVideoPath} ${outputDir} (the text model is not asked again)`,
+  afterCaptionFixes: `To apply: press 字幕だけ書き出す, or run mulmorecast captions ${editedVideoPath} ${outputDir}, with the same --caption-rules if one was given (the text model is not asked again)`,
   afterCatchLineFix: `To apply: run mulmorecast thumbnail ${editedVideoPath} ${outputDir}, with the same --topic if one was given (the text model is not asked again)`,
   afterPodcastFix: `To apply: run mulmorecast podcast ${editedVideoPath} ${outputDir} (the text model is not asked again)`,
   afterShortsFix: `To apply: run mulmorecast shorts ${editedVideoPath} ${outputDir}, with the same --topic and lengths if any were given (the text model is not asked again)`,
 });
+
+// The captions step burns with the rules the captions file was made with, read when it runs, so a fix is not
+// worded again under the default rules.
+const runWithCaptionRules =
+  (run: StepRunner, captionsDataPath: string): StepRunner =>
+  async (args, onOutput) => {
+    const rules = args.at(0) === "captions" ? (await readIfPresent(captionsDataPath, parseCaptionsData))?.rules : undefined;
+    const finalArgs = withCaptionRules(args, rules);
+    if (finalArgs.length !== args.length) {
+      onOutput(`(the captions were made with --caption-rules ${String(rules)}, so this run uses them too)\n`);
+    }
+    await run(finalArgs, onOutput);
+  };
 
 // The session for one input: its edited video, the map back to the recording, and the files the page shows. With a
 // step runner the page can also render the final version, after which the map is read again.
@@ -103,7 +117,7 @@ export const loadReviewSession = async (inputPath: string, outputDir: string, ru
     get renderCount() {
       return renderCount;
     },
-    render: runStep === undefined ? undefined : createRenderJob(steps, runStep, rereadMap),
+    render: runStep === undefined ? undefined : createRenderJob(steps, runWithCaptionRules(runStep, editedPaths.captionsData), rereadMap),
     editedVideoPath: outputPaths.video,
     editsPath: outputPaths.edits,
     ...fixedFilePaths(editedPaths),

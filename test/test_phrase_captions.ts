@@ -1,13 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { applyCaptionFixes, captionsInputsFor, captionsSource } from "../src/captions/caption_fixes.js";
+import { applyCaptionFixes, captionsInputsFor, captionsSource, parseCaptionFixes } from "../src/captions/caption_fixes.js";
+import { parseCaptionsData } from "../src/captions/captions_file.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
 import type { Toolkit } from "../src/providers/types.js";
 import { buildCaptionPrompt, parseCaptionReply } from "../src/captions/caption_prompt.js";
 import { CAPTION_RULES, captionTextStyle, cueOptionsFor, findCaptionRules } from "../src/captions/caption_rules.js";
-import { buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
+import { buildCues, DEFAULT_CUE_OPTIONS, MIN_READABLE_S } from "../src/captions/cues.js";
 import { boundaryAt } from "../src/captions/line_breaks.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildAss } from "../src/captions/subtitle_files.js";
@@ -16,6 +17,15 @@ import type { Transcript } from "../src/transcript/transcript.js";
 const phrase = CAPTION_RULES.phrase;
 const word = (text: string, start_s: number, end_s: number) => ({ text, start_s, end_s, probability: 1 });
 const transcriptOf = (...words: ReturnType<typeof word>[]): Transcript => ({ language: "ja", segments: [{ start_s: 0, end_s: 100, text: "", words }] });
+// Words at given times: ends_s lists every start and the last end, or spans_s gives each word's own span.
+const wordsAt = (texts: readonly string[], ends_s: readonly number[], spans_s?: readonly (readonly [number, number])[]): Transcript =>
+  transcriptOf(
+    ...texts.map((text, index) => {
+      const span = spans_s?.at(index) ?? [ends_s.at(index) ?? 0, ends_s.at(index + 1) ?? 0];
+      return word(text, span[0], span[1]);
+    }),
+  );
+
 // Words said one after another, each 0.3 s, with a pause of pause_s before the ones listed.
 const spoken = (texts: readonly string[], pausesBefore: readonly number[] = [], pause_s = 0.3) =>
   texts.map((text, index) => {
@@ -101,7 +111,31 @@ describe("phrase cues, exactly", () => {
       ["を添えて中島さんの方からお願いします"],
     ],
     ["ends at a pause between phrases once six characters are held", timed(["今日は天気が", "明日は雨です"], 0.4, [1]), ["今日は天気が", "明日は雨です"]],
-    ["ends at a phrase without a pause once ten characters are held", timed(["今日はとてもいい", "天気で", "明日も"]), ["今日はとてもいい天気で", "明日も"]],
+    ["ends at a phrase without a pause once ten characters are held", timed(["今日はかなりの", "天気で", "明日も"]), ["今日はかなりの天気で", "明日も"]],
+    ["does not end at a phrase without a pause at nine characters", timed(["今日はすごく", "天気で", "明日も"]), ["今日はすごく天気で明日も"]],
+    [
+      "cuts where the part after the cut can still be read",
+      wordsAt(["本日は皆様に", "東京大学", "大学院教授", "からお話を伺いますね"], [0, 0.5, 0.6, 0.75, 2]),
+      ["本日は皆様に東京大学", "大学院教授からお話を伺いますね"],
+    ],
+    ...["だけ", "しか", "ほど", "とか", "か", "でも", "には"].map((particle): [string, Transcript, string[]] => [
+      `keeps ${particle} with the word before it across a pause`,
+      timed(["こちらの", "皆さん", particle], 0.4, [2]),
+      [`こちらの皆さん${particle}`],
+    ]),
+    [
+      "keeps a short phrase that has time until the next word",
+      wordsAt(
+        ["今日は", "京都大学大学院情報学研究科教授", "から"],
+        [0, 0.25, 0.35, 2, 2.5],
+        [
+          [0, 0.25],
+          [0.35, 2],
+          [2, 2.5],
+        ],
+      ),
+      ["今日は", "京都大学大学院情報学研究科教授から"],
+    ],
   ])("%s", (_name, transcript, expected) => {
     expect(phraseCues(transcript)).toEqual(expected);
   });
@@ -118,14 +152,12 @@ describe("phrase captions end to end", () => {
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  // The ASS burned in, read while the burn runs, before its folder is removed.
-  const burnedAss = (): string =>
-    readdirSync(tmpdir())
-      .filter((name) => name.startsWith("mulmorecast-captions-"))
-      .map((name) => path.join(tmpdir(), name, "captions.ass"))
-      .filter((assPath) => existsSync(assPath))
-      .map((assPath) => readFileSync(assPath, "utf8"))
-      .find((ass) => ass.includes("手のテロップ")) ?? "";
+  // The ASS this burn draws, named in its own filter and read while it runs, before its folder is removed.
+  const burnedAss = (args: readonly string[]): string => {
+    const filter = args.at(args.indexOf("-vf") + 1) ?? "";
+    const assPath = /ass=filename='([^']+)'/u.exec(filter)?.at(1);
+    return assPath === undefined ? "" : readFileSync(assPath, "utf8");
+  };
 
   it("asks once, for captions only, and burns plain captions with the hand telops", async () => {
     const transcriptPath = path.join(workDir, "talk.edited.transcript.json");
@@ -134,9 +166,9 @@ describe("phrase captions end to end", () => {
     const prompts: string[] = [];
     const asses: string[] = [];
     const tools: Toolkit = {
-      run: (command) => {
-        if (command === "ffmpeg") {
-          asses.push(burnedAss());
+      run: (command, args) => {
+        if (command === "ffmpeg" && args.includes("-vf")) {
+          asses.push(burnedAss(args));
         }
         return Promise.resolve("");
       },
@@ -193,6 +225,126 @@ describe("hand fixes under phrase", () => {
     expect(() => applyCaptionFixes(saved, { ...fix, cueStarts_s: [0, 2] })).toThrow("reload the page");
     expect(applyCaptionFixes(saved, { ...fix, cueStarts_s: [2, 4] }).cues.map((cue) => cue.text)).toEqual(["本題", "そう"]);
     expect(applyCaptionFixes(saved, fix).cues).toHaveLength(2);
+  });
+
+  it("refuses a phrase save without starts, as read from the page's JSON", () => {
+    const saved = parseCaptionsData(JSON.stringify({ cues: [{ start_s: 2, end_s: 3, text: "本題" }], rules: "phrase", madeFrom: "abc" }));
+    const without = parseCaptionFixes(JSON.stringify({ madeFrom: "abc", cues: ["本題です"], telops: [] }));
+    expect(() => applyCaptionFixes(saved, without)).toThrow("reload the page");
+    const withStarts = parseCaptionFixes(JSON.stringify({ madeFrom: "abc", cueStarts_s: [2], cues: ["本題です"], telops: [] }));
+    expect(applyCaptionFixes(saved, withStarts).cues.at(0)?.text).toBe("本題です");
+  });
+
+  it("reads no topic labels from a phrase file", () => {
+    const topics = [{ start_s: 0, text: "話題" }];
+    expect(parseCaptionsData(JSON.stringify({ cues: [], topics, rules: "phrase" })).topics).toEqual([]);
+    expect(parseCaptionsData(JSON.stringify({ cues: [], topics, rules: "youtube" })).topics).toEqual(topics);
+  });
+});
+
+describe("joining a caption the next would leave unread", () => {
+  it("joins a long fast run with what follows instead of losing it", () => {
+    const transcript = wordsAt(["東京大学大学院情報学研究科", "教授会", "研究者たち", "です"], [0, 0.1, 0.15, 1.5, 2]);
+    expect(phraseCues(transcript)).toEqual(["東京大学大学院情報学研究科教授会研究者たちです"]);
+  });
+
+  it("parts particles where the speaker paused, not inside the next phrase", () => {
+    const transcript = wordsAt(
+      ["お昼ご飯には", "からあげ", "をよく食べています"],
+      [],
+      [
+        [0, 1],
+        [1.3, 2],
+        [2, 3],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["お昼ご飯には", "からあげをよく食べています"]);
+  });
+
+  it("does not end a phrase too short to read, which would later be joined whole onto a second line", () => {
+    const transcript = wordsAt(
+      ["今日は皆さん", "東京大学大学院情報学", "研究科です"],
+      [],
+      [
+        [0, 0.1],
+        [0.25, 1.5],
+        [1.6, 2.5],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["今日は皆さん 東京大学大学院情報学", "研究科です"]);
+  });
+});
+
+describe("conservation under phrase", () => {
+  const PIECES = [
+    "今日は",
+    "東京",
+    "大学",
+    "から",
+    "皆さん",
+    "だけ",
+    "に",
+    "は",
+    "お話",
+    "を",
+    "伺い",
+    "ます",
+    "中",
+    "島",
+    "さん",
+    "の",
+    "そして",
+    "AI",
+    "について",
+    "2026",
+    "年",
+    "です",
+    "とても",
+    "楽しみ",
+    "研究科",
+    "教授",
+  ];
+  const SEED = 7;
+  const RUNS = 500;
+
+  // A small deterministic generator, so a failure names the run that found it.
+  const generator = (seed: number): (() => number) => {
+    const state = { value: seed };
+    return () => {
+      state.value = (state.value * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return state.value / 2_147_483_648;
+    };
+  };
+
+  const randomTalk = (random: () => number): Transcript => {
+    const count = 1 + Math.floor(random() * 40);
+    const spans = Array.from({ length: count }).reduce<{ end_s: number; words: ReturnType<typeof word>[] }>(
+      (state) => {
+        const gap_s = random() < 0.15 ? random() * 1.5 : random() * 0.1;
+        const length_s = random() < 0.2 ? random() * 0.05 : 0.05 + random() * 0.5;
+        const start_s = Number((state.end_s + gap_s).toFixed(2));
+        const text = PIECES.at(Math.floor(random() * PIECES.length)) ?? "";
+        return { end_s: start_s + length_s, words: [...state.words, word(text, start_s, Number((start_s + length_s).toFixed(2)))] };
+      },
+      { end_s: random() * 2, words: [] },
+    ).words;
+    return transcriptOf(...spans);
+  };
+
+  const spokenText = (transcript: Transcript): string => transcript.segments.flatMap((segment) => segment.words.map((spoken) => spoken.text)).join("");
+
+  it(`loses no word and shows every caption long enough to read (seed ${String(SEED)})`, () => {
+    const random = generator(SEED);
+    Array.from({ length: RUNS }).forEach((_unused, run) => {
+      const transcript = randomTalk(random);
+      const said = spokenText(transcript);
+      const cues = buildCues(transcript, cueOptionsFor(phrase));
+      expect(cues.map((cue) => cue.text.replaceAll(" ", "")).join(""), `run ${String(run)}`).toBe(said);
+      expect(
+        cues.filter((cue) => cue.end_s - cue.start_s < MIN_READABLE_S),
+        `run ${String(run)}`,
+      ).toEqual([]);
+    });
   });
 });
 

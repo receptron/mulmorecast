@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createRenderJob, type StepRunner } from "../src/review/render_job.js";
-import { appendOutput, fail, finish, IDLE_STATUS, MAX_LOG_LINES, renderSteps, startStep, takeLines } from "../src/review/render_status.js";
+import { appendOutput, fail, finish, IDLE_STATUS, MAX_LOG_LINES, renderSteps, startStep, takeLines, withCaptionRules } from "../src/review/render_status.js";
 import { spawnCliStep } from "../src/review/spawn_step.js";
 
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-render-test-"));
@@ -12,6 +12,21 @@ afterAll(() => {
 });
 
 const STEPS = renderSteps("talk.mp4", "out", "out/talk.edited.mp4");
+
+describe("withCaptionRules", () => {
+  it("adds the caption rules to the captions step only, once, and only when known", () => {
+    expect(withCaptionRules(["captions", "e.mp4", "out"], "phrase")).toEqual(["captions", "e.mp4", "out", "--caption-rules", "phrase"]);
+    expect(withCaptionRules(["captions", "e.mp4", "out"], undefined)).toEqual(["captions", "e.mp4", "out"]);
+    expect(withCaptionRules(["video", "talk.mp4", "out"], "phrase")).toEqual(["video", "talk.mp4", "out"]);
+    expect(withCaptionRules(["captions", "e.mp4", "out", "--caption-rules", "film"], "phrase")).toEqual([
+      "captions",
+      "e.mp4",
+      "out",
+      "--caption-rules",
+      "film",
+    ]);
+  });
+});
 
 describe("render status", () => {
   it("passes the review page's config on to both steps", () => {
