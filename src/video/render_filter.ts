@@ -16,18 +16,25 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
-  // ffmpeg's -i moves every timestamp back by the container's start, so the audio is placed relative to it.
-  containerStart_s: number;
+  // ffmpeg's -i moves every timestamp back by the container's start, so the audio is placed relative to it. Plans made
+  // before it was read have none; zero places the audio as they did.
+  containerStart_s?: number;
   videoDuration_s: number;
 }
 
 // Puts the first audio sample on the first video frame (padding or trimming the head, since streams can
 // start at different times), pads a short audio track with silence to the video's length or trims a long
 // one, and restarts the clock at zero, so audio time t is video time t for analysis, transcription and render.
-// first_pts counts in the input's sample rate, so the audio is resampled first and placed by a second aresample.
+// first_pts counts in the input's sample rate, so audio that has to move is resampled first and placed by a second
+// aresample at the same rate. Audio that starts with the video keeps one resampler, which rounds once.
+const placeFirstSample = (sampleRate_hz: number, timeline: RenderTimeline): string[] => {
+  const firstSample = Math.round((timeline.videoStart_s - (timeline.containerStart_s ?? 0)) * sampleRate_hz);
+  const placed = `aresample=${String(sampleRate_hz)}:async=1:first_pts=${String(firstSample)}`;
+  return firstSample === 0 ? [placed] : [`aresample=${String(sampleRate_hz)}`, placed];
+};
+
 export const buildAlignedAudioFilters = (sampleRate_hz: number, timeline: RenderTimeline): string[] => [
-  `aresample=${sampleRate_hz}`,
-  `aresample=${sampleRate_hz}:async=1:first_pts=${Math.round((timeline.videoStart_s - timeline.containerStart_s) * sampleRate_hz)}`,
+  ...placeFirstSample(sampleRate_hz, timeline),
   `apad=whole_dur=${timeline.videoDuration_s}`,
   "asetpts=N/SR/TB",
   `atrim=duration=${timeline.videoDuration_s}`,

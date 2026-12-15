@@ -63,7 +63,8 @@ beforeAll(async () => {
     "aac",
     lateVideoPath,
   ]);
-  // Both streams start at the same time after zero, as in MPEG-TS and camera files: ffmpeg's -i moves them to zero.
+  // Both streams start after zero, as in MPEG-TS and camera files (the AAC audio a priming frame before the video):
+  // ffmpeg's -i moves them back by the container's start.
   await ffmpeg(["-i", sourcePath, "-c", "copy", "-output_ts_offset", String(SHARED_START_S), sharedStartPath]);
 });
 
@@ -179,7 +180,7 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
   );
 
   it(
-    "keeps the sound on its frames when both streams start at the same time after zero",
+    "keeps the sound on its frames when both streams start after zero",
     async () => {
       await render("shared-start", [{ start_s: 0.4, end_s: 1, speed: 1 }], sharedStartPath);
       const outputPath = path.join(workDir, "shared-start.mp4");
