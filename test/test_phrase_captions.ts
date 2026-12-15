@@ -158,7 +158,8 @@ describe("phrase captions end to end", () => {
   // The ASS this burn draws, named in its own filter and read while it runs, before its folder is removed.
   const burnedAss = (args: readonly string[]): string => {
     const filter = args.at(args.indexOf("-vf") + 1) ?? "";
-    const assPath = /ass=filename='([^']+)'/u.exec(filter)?.at(1);
+    // The filter escapes "\\", ":" and "'" in the path (a Windows drive reads C\:/…); undone to open the file.
+    const assPath = /ass=filename='([^']+)'/u.exec(filter)?.at(1)?.replaceAll(/\\(.)/gu, "$1");
     return assPath === undefined ? "" : readFileSync(assPath, "utf8");
   };
 
