@@ -1,6 +1,7 @@
 import { isRecord } from "../is_record.js";
 import { keepUniqueIds } from "../llm/unique_ids.js";
 import { extractJsonObject } from "../llm/extract_json.js";
+import { glossaryLine } from "../transcript/glossary.js";
 import { formatTimestamp, formatTranscriptLines } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { captionCharLimit, type CaptionRules, DEFAULT_CAPTION_RULES } from "./caption_rules.js";
@@ -50,9 +51,25 @@ const cueLine = (cue: Cue, index: number, rules: CaptionRules): string => {
   return `[${String(index + 1)}] ${formatTimestamp(cue.start_s)} ${limit}${cue.text}`;
 };
 
-export const buildCaptionPrompt = (cues: readonly Cue[], transcript: Transcript, rules: CaptionRules = DEFAULT_CAPTION_RULES): string =>
+const GLOSSARY_RULE = "- 「用語集」は話に出てくる名前や用語の正しい表記です。字幕の聞き間違いや表記の揺れは、用語集の表記に直してください。";
+
+// Without a glossary the prompt is exactly what it was before glossaries existed.
+const glossarySection = (glossary: readonly string[]): string[] => (glossary.length === 0 ? [] : ["", "用語集:", glossaryLine(glossary)]);
+
+const withGlossaryRule = (lines: readonly string[], glossary: readonly string[]): string[] => {
+  const lastRuleIndex = lines.indexOf("- すべての番号について返してください。");
+  return glossary.length === 0 || lastRuleIndex === -1 ? [...lines] : [...lines.slice(0, lastRuleIndex), GLOSSARY_RULE, ...lines.slice(lastRuleIndex)];
+};
+
+export const buildCaptionPrompt = (
+  cues: readonly Cue[],
+  transcript: Transcript,
+  rules: CaptionRules = DEFAULT_CAPTION_RULES,
+  glossary: readonly string[] = [],
+): string =>
   [
-    ...instructions(rules),
+    ...withGlossaryRule(instructions(rules), glossary),
+    ...glossarySection(glossary),
     "",
     "字幕:",
     ...cues.map((cue, index) => cueLine(cue, index, rules)),

@@ -74,7 +74,7 @@ node lib/cli.js captions output/talk.edited.mp4
 node lib/cli.js transcribe <input-video> [output-dir] [--model turbo] [--language ja] [--initial-prompt <text>]
 ```
 
-このマシンの上で単語ごとの時刻つきで文字起こしし、`<name>.transcript.json` に書きます。Whisper が飛ばした部分は音量から見つけて、もう一度文字起こしします。日本語では、既定の指示文のおかげで言いよどみが文字起こしに残り、`video` がそれを切れます。`--initial-prompt ""` でこれを止められます。
+このマシンの上で単語ごとの時刻つきで文字起こしし、`<name>.transcript.json` に書きます。Whisper が飛ばした部分は音量から見つけて、もう一度文字起こしします。日本語では、既定の指示文のおかげで言いよどみが文字起こしに残り、`video` がそれを切れます。`--initial-prompt ""` でこれを止められます。`<name>.glossary.txt` に 1 行 1 語で名前や用語を書いておくと、Whisper がその表記で書き起こすよう指示文に加え、字幕を整える文章モデルにも渡します。[用語集](docs/ja/configuration.md#用語集-nameglossarytxt)を参照してください。
 
 ### check
 

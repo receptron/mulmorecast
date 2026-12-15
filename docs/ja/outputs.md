@@ -9,6 +9,7 @@
 | ファイル                                                       | 書くコマンド                                                | 読むコマンド                                                                                             |
 | -------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `talk.transcript.json`                                         | `transcribe`。`check --fill` が直します                     | `video`（言いよどみのカット）、`check`、`review`（動画の横の一覧）。`talk.mp4` を渡したコマンド          |
+| `talk.glossary.txt`                                            | 自分                                                        | `transcribe`、`check --fill`（Whisper の指示文）。`captions`（文言）                                     |
 | `talk.edits.json`                                              | 自分、または `review`（追記。戻したカットと置き換えの削除） | `video`（カット、テロップ）。`captions`、`thumbnail`、`podcast`、`blog`、`publish`、`shorts`（置き換え） |
 | `talk.edited.mp4`                                              | `video`                                                     | `review`、およびこれを渡したすべてのコマンド                                                             |
 | `talk.edited.transcript.json`                                  | `video`（文字起こしがあるとき）                             | 編集後の動画を渡した `captions`、`thumbnail`、`podcast`、`blog`、`publish`、`shorts`                     |

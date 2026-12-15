@@ -9,7 +9,7 @@ import { parseLoudnessWindows } from "../video/loudness_windows.js";
 import { DEFAULT_CUT_OPTIONS, planCuts, type TimeRange } from "../video/plan_cuts.js";
 import { toRenderTimeline } from "../video/probe.js";
 import { probeVideo } from "../video/probe_video.js";
-import { readTranscript } from "./read_transcript.js";
+import { readGlossaryFor, readTranscript } from "./read_transcript.js";
 import { formatTimestamp } from "./timestamps.js";
 import type { Transcript } from "./transcript.js";
 import { DEFAULT_GAP_OPTIONS, findTranscriptGaps, type GapOptions, mergeGapTranscript, type TranscriptGap } from "./transcript_gaps.js";
@@ -41,6 +41,7 @@ interface FillContext {
   audio: PreparedAudio;
   tools: Toolkit;
   gapOptions: GapOptions;
+  vocabulary: readonly string[];
 }
 
 // Speech is found as `video` finds it: audio within the margin of the recording's own speech level.
@@ -60,7 +61,7 @@ const transcribeGap = async (context: FillContext, gap: TranscriptGap, name: str
   const gapWavPath = path.join(path.dirname(context.audio.wavPath), `${name}.wav`);
   await context.tools.run("ffmpeg", buildGapAudioArgs(context.audio.wavPath, gap, gapWavPath));
   const source = `${context.audio.inputPath} at ${formatTimestamp(gap.start_s)}-${formatTimestamp(gap.end_s)}`;
-  return context.tools.transcriber.transcribe({ wavPath: gapWavPath, source });
+  return context.tools.transcriber.transcribe({ wavPath: gapWavPath, source, vocabulary: context.vocabulary });
 };
 
 interface PassResult {
@@ -113,8 +114,9 @@ export const transcribe = async (
 ): Promise<TranscribeResult> =>
   withWorkDir(async (workDir) => {
     const audio = await prepareAudio(inputPath, workDir, tools.run);
-    const context: FillContext = { audio, tools, gapOptions };
-    const result = await fillGaps(context, await tools.transcriber.transcribe({ wavPath: audio.wavPath, source: inputPath }));
+    const vocabulary = await readGlossaryFor(outputPath);
+    const context: FillContext = { audio, tools, gapOptions, vocabulary };
+    const result = await fillGaps(context, await tools.transcriber.transcribe({ wavPath: audio.wavPath, source: inputPath, vocabulary }));
     await writeTranscript(outputPath, result.transcript);
     return result;
   });
@@ -134,7 +136,7 @@ export const checkTranscript = async (
   const transcript = await readTranscript(transcriptPath);
   return withWorkDir(async (workDir) => {
     const audio = await prepareAudio(inputPath, workDir, tools.run);
-    const context: FillContext = { audio, tools, gapOptions: options.gapOptions };
+    const context: FillContext = { audio, tools, gapOptions: options.gapOptions, vocabulary: await readGlossaryFor(transcriptPath) };
     if (!options.fill) {
       return { filled: [], remaining: findGaps(context, transcript) };
     }

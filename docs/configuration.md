@@ -36,6 +36,23 @@ Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the rec
 
 After editing cuts or telops, run `video` and then `captions` again; after editing only corrections, run `captions` first and then any other output again (`shorts` takes its caption text from the `<name>.captions.json` that `captions` writes).
 
+## Glossary: `<name>.glossary.txt`
+
+Names and terms said in the video (speakers, products, events), spelled as they should be written: one a line. Blank lines and lines starting with `#` are skipped, and a term listed twice counts once.
+
+```text
+# speakers
+中島聡
+# terms
+Singularity Society
+Life is Beautiful
+```
+
+- **`transcribe`** and **`check --fill`** add the terms after Whisper's prompt (`initialPrompt`, or the default filler prompt), joined with `、`, so Whisper spells them as listed. Whisper reads only the end of a long prompt, so terms are added in order while the list stays within 120 characters; the rest are left out of the Whisper prompt only. A transcriber added by a plugin receives the list as `vocabulary` and may use it or not.
+- **`captions`** lists all the terms in the prompt and asks the text model to write misheard names and spellings as the glossary does. A changed glossary counts as a changed input, so captions with hand-fixed wording are worded again (the fixes are kept aside); with no glossary the prompt and the hand-fix check are as before.
+- The file is looked for as the edits file is: `<name>.glossary.txt` beside `<name>.transcript.json`, then, for `<name>.edited.transcript.json`, the recording's `<name>.glossary.txt`. So one file next to the recording's outputs serves every command.
+- Changing the glossary does not change an existing transcript: run `transcribe` again for Whisper to use it, or only `captions` for the wording.
+
 ## Caption style: `captions --style`
 
 ```bash

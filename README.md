@@ -74,7 +74,7 @@ Every command takes `[output-dir]` after the input (default `./output`) and `--c
 node lib/cli.js transcribe <input-video> [output-dir] [--model turbo] [--language ja] [--initial-prompt <text>]
 ```
 
-Transcribes on this machine, with word timings, into `<name>.transcript.json`. Stretches Whisper skipped are found from the audio level and transcribed again. For Japanese the default prompt keeps fillers in the transcript so `video` can cut them; `--initial-prompt ""` turns that off.
+Transcribes on this machine, with word timings, into `<name>.transcript.json`. Stretches Whisper skipped are found from the audio level and transcribed again. For Japanese the default prompt keeps fillers in the transcript so `video` can cut them; `--initial-prompt ""` turns that off. Names and terms listed in `<name>.glossary.txt`, one a line, are given to Whisper so it spells them as written, and later to the text model that words the captions; see [Glossary](docs/configuration.md#glossary-nameglossarytxt).
 
 ### check
 
