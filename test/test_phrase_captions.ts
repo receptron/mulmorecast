@@ -261,6 +261,56 @@ describe("joining a caption the next would leave unread", () => {
     expect(phraseCues(transcript)).toEqual(["お昼ご飯には", "からあげをよく食べています"]);
   });
 
+  it("prefers a short prefix at a pause to a full one that splits a particle from its word", () => {
+    const transcript = wordsAt(
+      ["お昼には", "からあげ", "をよく食べていますよね"],
+      [],
+      [
+        [0, 1],
+        [1.3, 2],
+        [2, 3],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["お昼には", "からあげをよく食べていますよね"]);
+  });
+
+  it("ends a phrase spoken in under 0.3 s when the next word leaves it time to be read", () => {
+    const tight = wordsAt(
+      ["今日は天気が", "明日は雨です"],
+      [],
+      [
+        [0, 0.25],
+        [0.29, 1.5],
+      ],
+    );
+    const roomy = wordsAt(
+      ["今日は天気が", "明日は雨です"],
+      [],
+      [
+        [0, 0.25],
+        [0.6, 1.5],
+      ],
+    );
+    expect(phraseCues(roomy)).toEqual(["今日は天気が", "明日は雨です"]);
+    expect(phraseCues(tight)).toEqual(["今日は天気が明日は雨です"]);
+  });
+
+  it("joins captions that would start together, since the review page tells them apart by their starts", () => {
+    const cues = buildCues(
+      wordsAt(
+        ["なるほど", "今日のイベントの内容を説明します"],
+        [],
+        [
+          [0, 0.4],
+          [0, 1.5],
+        ],
+      ),
+      cueOptionsFor(phrase),
+    );
+    expect(new Set(cues.map((cue) => cue.start_s)).size).toBe(cues.length);
+    expect(cues.map((cue) => cue.text).join("")).toBe("なるほど今日のイベントの内容を説明します");
+  });
+
   it("does not end a phrase too short to read, which would later be joined whole onto a second line", () => {
     const transcript = wordsAt(
       ["今日は皆さん", "東京大学大学院情報学", "研究科です"],

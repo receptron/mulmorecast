@@ -108,7 +108,8 @@ A save that cannot be made throws a `TextFixError` with a `reason`, and leaves t
 
 - `malformed`: the fix itself is wrong, for example a blank title or a text over its limit.
 - `missing`: the command has not written the file yet; the message names it.
-- `stale`: the file was made again since it was read (another `madeFrom`), the number of entries differs, or the file no
+- `stale`: the file was made again since it was read (another `madeFrom`), the number of entries differs, the captions'
+  starts (`cueStarts_s`) differ from the file's or are missing where the rules require them (`phrase`), or the file no
   longer reads. Read it again before fixing.
 - `rendering`: a `renderFinalVersion` of this edited video is running in this process. Save again when it is done.
 

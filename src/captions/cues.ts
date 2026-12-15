@@ -115,15 +115,15 @@ interface CutRule {
 }
 
 // The best cut first: between phrases, then between words, leaving a full caption; then the same leaving a short
-// one; a particle is parted from its word only when nothing else will do, where the speaker paused if possible.
+// one; a particle is parted from its word only when nothing else will do, where the speaker paused if anywhere.
 const CUT_RULES: readonly CutRule[] = [
   { kind: "phrase", full: true },
   { kind: "word", full: true },
   { kind: "phrase", full: false },
   { kind: "word", full: false },
   { kind: "particle", full: true, paused: true },
-  { kind: "particle", full: true },
   { kind: "particle", full: false, paused: true },
+  { kind: "particle", full: true },
   { kind: "particle", full: false },
 ];
 
@@ -158,28 +158,33 @@ const makeRoom = (state: PhraseGrouping, word: PhraseWord, options: CueOptions):
   return makeRoom({ groups: [...state.groups, kept], current: state.current.slice(kept.length) }, word, options);
 };
 
-// A caption may end before the next word is heard only if it is readable however soon that word comes.
-const addPhraseWord = (state: PhraseGrouping, word: PhraseWord, options: CueOptions): PhraseGrouping => {
+// A caption may end after this word only if it stays readable until the next word starts.
+const addPhraseWord = (state: PhraseGrouping, word: PhraseWord, nextStart_s: number, options: CueOptions): PhraseGrouping => {
   const roomy = makeRoom(state, word, options);
   const current = [...roomy.current, word];
   const length = charCount(cueText(current));
-  const readable = staysReadable(current, word.end_s, options.minDisplay_s);
+  const readable = staysReadable(current, nextStart_s, options.minDisplay_s);
   const endsHere = word.breakAfter === "phrase" && length >= options.minChars && readable && (word.pauseAfter || length >= PHRASE_CUE_CHARS);
   return endsHere ? { groups: [...roomy.groups, current], current: [] } : { ...roomy, current };
 };
 
 // The guarantee that no word is lost: a caption the next one would leave too little time joins that next one, even
-// if the two take a second line. Working from the end, every caption's next start is already final.
+// if the two take a second line. One starting with the next (overlapping words) joins it too, since the review page
+// tells captions apart by their starts. Working from the end, every caption's next start is already final.
 const joinUnreadable = (groups: readonly PhraseWord[][], minDisplay_s: number): PhraseWord[][] =>
   groups
     .filter((group) => group.length > 0)
     .reduceRight<PhraseWord[][]>((after, group) => {
       const [next, ...rest] = after;
-      return next === undefined || staysReadable(group, startOf(next), minDisplay_s) ? [group, ...after] : [[...group, ...next], ...rest];
+      const separate = next === undefined || (startOf(next) > startOf(group) && staysReadable(group, startOf(next), minDisplay_s));
+      return separate ? [group, ...after] : [[...group, ...next], ...rest];
     }, []);
 
 const groupPhrases = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
-  const { groups, current } = withBoundaries(words).reduce<PhraseGrouping>((state, word) => addPhraseWord(state, word, options), { groups: [], current: [] });
+  const { groups, current } = withBoundaries(words).reduce<PhraseGrouping>(
+    (state, word, index, all) => addPhraseWord(state, word, startOf(all.slice(index + 1)), options),
+    { groups: [], current: [] },
+  );
   return joinUnreadable([...groups, current], options.minDisplay_s);
 };
 
