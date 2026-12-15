@@ -25,6 +25,8 @@ const silentPath = path.join(workDir, "silent.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
 const sharedStartPath = path.join(workDir, "shared-start.mov");
+const lateAudioTsPath = path.join(workDir, "late-audio.ts");
+const LATE_AUDIO_S = 0.4;
 const SHARED_START_S = 2;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
@@ -63,9 +65,13 @@ beforeAll(async () => {
     "aac",
     lateVideoPath,
   ]);
-  // Both streams start after zero, as in MPEG-TS and camera files (the AAC audio a priming frame before the video):
-  // ffmpeg's -i moves them back by the container's start.
+  // Both streams start after zero, as in MPEG-TS and camera files (the AAC audio a priming frame before the video).
   await ffmpeg(["-i", sourcePath, "-c", "copy", "-output_ts_offset", String(SHARED_START_S), sharedStartPath]);
+  // MPEG-TS whose audio starts after its video: reading the audio alone, ffmpeg recomputes the input's start from it.
+  await ffmpeg([
+    ...["-i", silentPath, "-itsoffset", String(LATE_AUDIO_S), "-f", "lavfi", "-i", BEEPING_SOUND],
+    ...["-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", lateAudioTsPath],
+  ]);
 });
 
 const sourceFrameNumbers = async (filePath: string): Promise<number[]> => {
@@ -212,6 +218,17 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(lateVideoPath)));
       await runCommand("ffmpeg", buildExtractAudioArgs(lateVideoPath, wavPath, toRenderTimeline(probe)));
       expect(Math.abs((await beepStart_s(wavPath)) - (BEEP_AT_S - LATE_VIDEO_S))).toBeLessThan(FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "extracts the audio for transcription from the first frame when an MPEG-TS's audio starts after its video",
+    async () => {
+      const wavPath = path.join(workDir, "late-audio.wav");
+      const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(lateAudioTsPath)));
+      await runCommand("ffmpeg", buildExtractAudioArgs(lateAudioTsPath, wavPath, toRenderTimeline(probe)));
+      expect(Math.abs((await beepStart_s(wavPath)) - (BEEP_AT_S + LATE_AUDIO_S))).toBeLessThan(FRAME_S);
     },
     E2E_TIMEOUT_MS,
   );

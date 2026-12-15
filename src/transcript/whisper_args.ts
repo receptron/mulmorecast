@@ -1,4 +1,4 @@
-import { buildAlignedAudioFilters, type RenderTimeline } from "../video/render_filter.js";
+import { alignedInputArgs, buildAlignedAudioFilters, type RenderTimeline } from "../video/render_filter.js";
 import type { TimeRange } from "../video/plan_cuts.js";
 
 export interface WhisperOptions {
@@ -26,7 +26,7 @@ const WHISPER_SAMPLE_RATE_HZ = 16_000;
 
 // The audio is put on the video's clock, as for the cut analysis, so transcript times are video times.
 export const buildExtractAudioArgs = (inputPath: string, wavPath: string, timeline: RenderTimeline): string[] => [
-  ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-i", inputPath, "-map", "0:a:0", "-vn"],
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-y", ...alignedInputArgs(inputPath), "-map", "0:a:0", "-vn"],
   ...["-af", buildAlignedAudioFilters(WHISPER_SAMPLE_RATE_HZ, timeline).join(","), "-ac", "1", "-c:a", "pcm_s16le", wavPath],
 ];
 

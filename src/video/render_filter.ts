@@ -16,25 +16,23 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
-  // ffmpeg's -i moves every timestamp back by the container's start, so the audio is placed relative to it. Plans made
-  // before it was read have none; zero places the audio as they did.
-  containerStart_s?: number;
   videoDuration_s: number;
 }
+
+// The input the aligned filters read: -copyts keeps each stream's own timestamps. Without it -i moves them back by the
+// input's start, which ffmpeg recomputes from the selected streams for MPEG-TS, so the audio's offset is lost.
+export const alignedInputArgs = (inputPath: string): string[] => ["-copyts", "-i", inputPath];
 
 // Puts the first audio sample on the first video frame (padding or trimming the head, since streams can
 // start at different times), pads a short audio track with silence to the video's length or trims a long
 // one, and restarts the clock at zero, so audio time t is video time t for analysis, transcription and render.
-// first_pts counts in the input's sample rate, so audio that has to move is resampled first and placed by a second
-// aresample at the same rate. Audio that starts with the video keeps one resampler, which rounds once.
-const placeFirstSample = (sampleRate_hz: number, timeline: RenderTimeline): string[] => {
-  const firstSample = Math.round((timeline.videoStart_s - (timeline.containerStart_s ?? 0)) * sampleRate_hz);
-  const placed = `aresample=${String(sampleRate_hz)}:async=1:first_pts=${String(firstSample)}`;
-  return firstSample === 0 ? [placed] : [`aresample=${String(sampleRate_hz)}`, placed];
-};
+// The audio's timestamps are moved so the first frame is at zero, then placed there: first_pts counts in the input's
+// sample rate, which zero does not depend on.
+const fromFirstFrame = (timeline: RenderTimeline): string[] => (timeline.videoStart_s === 0 ? [] : [`asetpts=PTS-(${String(timeline.videoStart_s)})/TB`]);
 
 export const buildAlignedAudioFilters = (sampleRate_hz: number, timeline: RenderTimeline): string[] => [
-  ...placeFirstSample(sampleRate_hz, timeline),
+  ...fromFirstFrame(timeline),
+  `aresample=${sampleRate_hz}:async=1:first_pts=0`,
   `apad=whole_dur=${timeline.videoDuration_s}`,
   "asetpts=N/SR/TB",
   `atrim=duration=${timeline.videoDuration_s}`,

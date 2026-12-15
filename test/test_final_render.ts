@@ -26,7 +26,7 @@ const videoResult: VideoStepResult = {
   edit: {
     plan: { keep: [], speechLevelDb: 0, thresholdDb: 0 },
     originalDuration_s: 0,
-    timeline: { frameRate: { numerator: 25, denominator: 1 }, videoStart_s: 0, containerStart_s: 0, videoDuration_s: 0 },
+    timeline: { frameRate: { numerator: 25, denominator: 1 }, videoStart_s: 0, videoDuration_s: 0 },
     fillerCuts: [],
     frameRanges: [],
   },

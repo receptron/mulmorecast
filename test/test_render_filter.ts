@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  alignedInputArgs,
   buildAlignedAudioFilters,
   buildAudioFilterScript,
   buildAudioJoinGraph,
@@ -8,7 +9,7 @@ import {
 } from "../src/video/render_filter.js";
 
 const PAL = { numerator: 25, denominator: 1 };
-const AT_ZERO = { frameRate: PAL, videoStart_s: 0, containerStart_s: 0, videoDuration_s: 6 };
+const AT_ZERO = { frameRate: PAL, videoStart_s: 0, videoDuration_s: 6 };
 
 describe("buildSelectExpression", () => {
   it("joins inclusive frame ranges with +", () => {
@@ -23,41 +24,35 @@ describe("buildSelectExpression", () => {
 
 describe("buildAlignedAudioFilters", () => {
   it("starts audio at the first video frame, pads or trims it to the video's length and restarts the clock", () => {
-    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.5, containerStart_s: 0, videoDuration_s: 4.2 })).toEqual([
-      "aresample=16000",
-      "aresample=16000:async=1:first_pts=24000",
+    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.5, videoDuration_s: 4.2 })).toEqual([
+      "asetpts=PTS-(1.5)/TB",
+      "aresample=16000:async=1:first_pts=0",
       "apad=whole_dur=4.2",
       "asetpts=N/SR/TB",
       "atrim=duration=4.2",
     ]);
   });
 
-  it.each([
-    { case: "both streams start at the same time after zero", videoStart_s: 2, containerStart_s: 2, firstSample: 0 },
-    { case: "the video starts after the container", videoStart_s: 2.5, containerStart_s: 2, firstSample: 8000 },
-    { case: "the container starts before zero", videoStart_s: 0, containerStart_s: -0.5, firstSample: 8000 },
-    { case: "both start at the same time before zero", videoStart_s: -0.5, containerStart_s: -0.5, firstSample: 0 },
-  ])("places the first sample at the video's start counted from the container's when $case", ({ videoStart_s, containerStart_s, firstSample }) => {
-    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s, containerStart_s, videoDuration_s: 1 }).at(firstSample === 0 ? 0 : 1)).toBe(
-      `aresample=16000:async=1:first_pts=${String(firstSample)}`,
-    );
-  });
-
-  it("resamples once when the audio starts with the video, so its samples round as before", () => {
-    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 2, containerStart_s: 2, videoDuration_s: 1 }).slice(0, 2)).toEqual([
-      "aresample=16000:async=1:first_pts=0",
-      "apad=whole_dur=1",
+  it("moves the audio by a negative video start time too", () => {
+    expect(buildAlignedAudioFilters(48_000, { frameRate: PAL, videoStart_s: -0.5, videoDuration_s: 1 }).slice(0, 2)).toEqual([
+      "asetpts=PTS-(-0.5)/TB",
+      "aresample=48000:async=1:first_pts=0",
     ]);
   });
 
-  it("places audio from a plan made before the container's start was read as it did then", () => {
-    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 0, videoDuration_s: 1 })[0]).toBe("aresample=16000:async=1:first_pts=0");
+  it("leaves the timestamps of a video that starts at zero as they are, with one resampler", () => {
+    expect(buildAlignedAudioFilters(16_000, AT_ZERO)).toEqual([
+      "aresample=16000:async=1:first_pts=0",
+      "apad=whole_dur=6",
+      "asetpts=N/SR/TB",
+      "atrim=duration=6",
+    ]);
   });
+});
 
-  it("keeps a negative video start time as a negative first sample", () => {
-    expect(buildAlignedAudioFilters(48_000, { frameRate: PAL, videoStart_s: -0.5, containerStart_s: 0, videoDuration_s: 1 })[1]).toBe(
-      "aresample=48000:async=1:first_pts=-24000",
-    );
+describe("alignedInputArgs", () => {
+  it("keeps the streams' own timestamps, which the aligned filters count from", () => {
+    expect(alignedInputArgs("talk.ts")).toEqual(["-copyts", "-i", "talk.ts"]);
   });
 });
 
@@ -101,12 +96,7 @@ describe("buildAudioFilterScript", () => {
 
   it("raises the selection rate when the frame rate needs it", () => {
     expect(
-      buildAudioFilterScript([{ first: 0, last: 1 }], {
-        frameRate: { numerator: 30000, denominator: 1001 },
-        videoStart_s: 0,
-        containerStart_s: 0,
-        videoDuration_s: 6,
-      }),
+      buildAudioFilterScript([{ first: 0, last: 1 }], { frameRate: { numerator: 30000, denominator: 1001 }, videoStart_s: 0, videoDuration_s: 6 }),
     ).toContain("asetnsamples=n=2002:p=1");
   });
 
