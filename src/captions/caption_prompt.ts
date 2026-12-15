@@ -25,7 +25,7 @@ const lengthRule = (rules: CaptionRules): string =>
     ? `- 1 つの字幕は ${String(rules.maxLineChars * rules.maxLines)} 文字以内。${NO_PUNCTUATION}`
     : `- 字幕は 1 秒に ${String(rules.maxCharsPerSecond)} 文字までしか読めません。各字幕は、時刻の後にある（最大 N 文字）の N 文字以内に収まるよう、意味を保って短く要約してください。${NO_PUNCTUATION}`;
 
-const instructions = (rules: CaptionRules): string[] => [
+const instructions = (rules: CaptionRules, extraRules: readonly string[]): string[] => [
   "あなたは動画の字幕編集者です。インタビュー動画の字幕を整え、テロップを選んでください。",
   "",
   "字幕について:",
@@ -34,6 +34,7 @@ const instructions = (rules: CaptionRules): string[] => [
   "- 各字幕を、意味と語順を保ったまま読みやすく直してください。言いよどみ（えー、あのー、まあ）は消し、聞き間違いは文脈から明らかなら直し、抜けた語は参考から補ってください。",
   "- 字幕どうしで内容を移したり、話していないことを足したりしないでください。",
   lengthRule(rules),
+  ...extraRules,
   "- すべての番号について返してください。",
   '- 各字幕を誰が話しているかを speaker に入れてください。インタビューされている人や主に話している人は "guest"、聞き手・司会は "host"、それ以外の人は "other" です。話の流れと口調から判断してください。',
   "",
@@ -56,11 +57,6 @@ const GLOSSARY_RULE = "- 「用語集」は話に出てくる名前や用語の�
 // Without a glossary the prompt is exactly what it was before glossaries existed.
 const glossarySection = (glossary: readonly string[]): string[] => (glossary.length === 0 ? [] : ["", "用語集:", glossaryLine(glossary)]);
 
-const withGlossaryRule = (lines: readonly string[], glossary: readonly string[]): string[] => {
-  const lastRuleIndex = lines.indexOf("- すべての番号について返してください。");
-  return glossary.length === 0 || lastRuleIndex === -1 ? [...lines] : [...lines.slice(0, lastRuleIndex), GLOSSARY_RULE, ...lines.slice(lastRuleIndex)];
-};
-
 export const buildCaptionPrompt = (
   cues: readonly Cue[],
   transcript: Transcript,
@@ -68,7 +64,7 @@ export const buildCaptionPrompt = (
   glossary: readonly string[] = [],
 ): string =>
   [
-    ...withGlossaryRule(instructions(rules), glossary),
+    ...instructions(rules, glossary.length === 0 ? [] : [GLOSSARY_RULE]),
     ...glossarySection(glossary),
     "",
     "字幕:",

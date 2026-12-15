@@ -1,12 +1,13 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildCaptionPrompt } from "../src/captions/caption_prompt.js";
 import { CAPTION_RULES } from "../src/captions/caption_rules.js";
 import { parseGlossary, promptWithGlossary, termsWithin, WHISPER_GLOSSARY_CHARS, withVocabulary } from "../src/transcript/glossary.js";
 import { glossaryPathsForTranscript, readGlossaryFor } from "../src/transcript/read_transcript.js";
 import type { Transcript } from "../src/transcript/transcript.js";
+import { buildWhisperArgs } from "../src/transcript/whisper_args.js";
 import { buildWhisperCppArgs } from "../src/transcript/whisper_cpp.js";
 
 describe("parseGlossary", () => {
@@ -16,6 +17,10 @@ describe("parseGlossary", () => {
       "Singularity Society",
       "Life is Beautiful",
     ]);
+  });
+
+  it("splits on a lone carriage return too", () => {
+    expect(parseGlossary("A\r# note\rB")).toEqual(["A", "B"]);
   });
 
   it("is empty for an empty file", () => {
@@ -28,6 +33,26 @@ describe("Whisper prompt", () => {
   it("adds the terms after the style prompt", () => {
     expect(promptWithGlossary("えー、あのー。", ["中島聡", "GraphAI"])).toBe("えー、あのー。中島聡、GraphAI。");
     expect(promptWithGlossary(undefined, ["中島聡"])).toBe("中島聡。");
+  });
+
+  it("keeps a prompt ending in a letter or digit apart from the first term", () => {
+    expect(promptWithGlossary("Host", ["GraphAI"])).toBe("Host GraphAI。");
+    expect(promptWithGlossary("第2", ["回"])).toBe("第2 回。");
+    expect(promptWithGlossary("Host. ", ["GraphAI"])).toBe("Host. GraphAI。");
+  });
+
+  it("still gives the terms when the filler style is turned off with an empty prompt", () => {
+    expect(promptWithGlossary("", ["GraphAI"])).toBe("GraphAI。");
+    expect(promptWithGlossary("", [])).toBe("");
+  });
+
+  it("attaches a prompt starting with a hyphen to openai-whisper's option, so it is not read as another option", () => {
+    const args = buildWhisperArgs("a.wav", "out", withVocabulary({ model: "turbo", language: "ja", initialPrompt: "" }, ["-san"]));
+    expect(args).toContain("--initial_prompt=-san。");
+    expect(args).not.toContain("--initial_prompt");
+    expect(buildWhisperArgs("a.wav", "out", { model: "turbo", language: "ja", initialPrompt: "えー。" })).toEqual(
+      expect.arrayContaining(["--initial_prompt", "えー。"]),
+    );
   });
 
   it("leaves the prompt alone without terms", () => {
@@ -69,14 +94,6 @@ describe("caption prompt", () => {
 });
 
 describe("glossary file", () => {
-  let dir = "";
-  beforeEach(async () => {
-    dir = await mkdtemp(path.join(tmpdir(), "glossary-"));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
-
   it("is looked for beside the transcript, then for an edited transcript beside the recording's", () => {
     expect(glossaryPathsForTranscript(path.join("out", "talk.edited.transcript.json"))).toEqual([
       path.join("out", "talk.edited.glossary.txt"),
@@ -86,9 +103,14 @@ describe("glossary file", () => {
   });
 
   it("reads the recording's glossary for the edited transcript, and none when there is no file", async () => {
-    const transcriptPath = path.join(dir, "talk.edited.transcript.json");
-    expect(await readGlossaryFor(transcriptPath)).toEqual([]);
-    await writeFile(path.join(dir, "talk.glossary.txt"), "中島聡\n");
-    expect(await readGlossaryFor(transcriptPath)).toEqual(["中島聡"]);
+    const dir = await mkdtemp(path.join(tmpdir(), "glossary-"));
+    try {
+      const transcriptPath = path.join(dir, "talk.edited.transcript.json");
+      expect(await readGlossaryFor(transcriptPath)).toEqual([]);
+      await writeFile(path.join(dir, "talk.glossary.txt"), "中島聡\n");
+      expect(await readGlossaryFor(transcriptPath)).toEqual(["中島聡"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

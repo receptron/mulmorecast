@@ -15,6 +15,9 @@ const FILLER_PROMPTS: ReadonlyMap<string, string> = new Map([
   ["ja", "えー、あのー、まあ、その、えっと、なんか、うん、はい。えーと、あのですね、まあ、そうですね。"],
 ]);
 
+// argparse takes a value starting with "-" for another option, so such a prompt (a glossary term like -san) is attached.
+const initialPromptArgs = (prompt: string): string[] => (prompt.startsWith("-") ? [`--initial_prompt=${prompt}`] : ["--initial_prompt", prompt]);
+
 export const defaultInitialPrompt = (language: string): string | undefined => FILLER_PROMPTS.get(language);
 
 export const DEFAULT_WHISPER_OPTIONS: WhisperOptions = { model: "turbo", language: "ja" };
@@ -32,7 +35,7 @@ export const buildWhisperArgs = (wavPath: string, outputDir: string, options: Wh
   wavPath,
   ...["--model", options.model, "--language", options.language],
   ...["--word_timestamps", "True", "--output_format", "json", "--output_dir", outputDir, "--fp16", "False", "--verbose", "False"],
-  ...(options.initialPrompt === undefined ? [] : ["--initial_prompt", options.initialPrompt, "--carry_initial_prompt", "True"]),
+  ...(options.initialPrompt === undefined ? [] : [...initialPromptArgs(options.initialPrompt), "--carry_initial_prompt", "True"]),
 ];
 
 // Decoded rather than copied, so the piece starts and ends at the sample (a copy ends on a packet boundary);
