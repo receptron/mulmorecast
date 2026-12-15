@@ -1,7 +1,7 @@
 import { hashSource, oneLine } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
 import type { Transcript } from "../transcript/transcript.js";
-import type { CaptionRuleName } from "./caption_rules.js";
+import { type CaptionRuleName, type CaptionRules, DEFAULT_CAPTION_RULES, findCaptionRules } from "./caption_rules.js";
 import type { CaptionsData } from "./captions_file.js";
 import type { Telop } from "./subtitle_files.js";
 
@@ -18,12 +18,29 @@ export interface CaptionsInputs {
   reference?: string;
 }
 
-// What the captions were worded from: the same inputs give the same lines, so hand fixes still line up.
+// Rules without decoration show no topics whatever the style says, so only the flag that takes effect counts.
+export const captionsInputsFor = (settings: {
+  rules: CaptionRules;
+  showTopics: boolean;
+  cuesPerBatch: number;
+  handTelops: readonly Telop[];
+}): CaptionsInputs => ({
+  rules: settings.rules.name,
+  showTopics: settings.showTopics && settings.rules.decorated,
+  cuesPerBatch: settings.cuesPerBatch,
+  handTelops: settings.handTelops,
+});
+
+// What the captions were worded from: hand fixes are reused only while it matches. It names the inputs, not the
+// lines: the same inputs worded again can give other lines, which is why a save also carries the caption starts.
 export const captionsSource = (transcript: Transcript, inputs: CaptionsInputs): string => hashSource({ ...inputs, transcript });
 
 // The page sends every caption line, telop and topic label in the file's order: the text to keep, blank to remove.
 export interface CaptionFixes {
   madeFrom: string;
+  // When each caption the page showed starts: captions worded again from the same inputs can leave out other
+  // lines (a dropped backchannel) and still number as many, so the count alone would not catch a stale page.
+  cueStarts_s?: number[];
   cues: string[];
   telops: string[];
   // Absent from a page opened before topic labels could be fixed: the saved labels then stay as they are.
@@ -37,6 +54,19 @@ const readTexts = (value: unknown, name: string): string[] => {
   return value.filter((entry) => typeof entry === "string");
 };
 
+const readCueStarts = (value: unknown): { cueStarts_s?: number[] } => {
+  if (value === undefined) {
+    return {};
+  }
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "number" && Number.isFinite(entry))) {
+    throw new Error('"cueStarts_s" must be a list of numbers');
+  }
+  return { cueStarts_s: value.filter((entry) => typeof entry === "number") };
+};
+
+const sameStarts = (cues: readonly { start_s: number }[], starts_s: readonly number[]): boolean =>
+  cues.length === starts_s.length && cues.every((cue, index) => cue.start_s === starts_s.at(index));
+
 export const parseCaptionFixes = (jsonText: string): CaptionFixes => {
   const json: unknown = JSON.parse(jsonText);
   if (!isRecord(json) || typeof json["madeFrom"] !== "string") {
@@ -44,6 +74,7 @@ export const parseCaptionFixes = (jsonText: string): CaptionFixes => {
   }
   return {
     madeFrom: json["madeFrom"],
+    ...readCueStarts(json["cueStarts_s"]),
     cues: readTexts(json["cues"], "cues"),
     telops: readTexts(json["telops"], "telops"),
     topics: json["topics"] === undefined ? undefined : readTexts(json["topics"], "topics"),
@@ -60,9 +91,17 @@ const keepFixed = <Item extends { text: string }>(items: readonly Item[], texts:
   });
 };
 
+// Rules that leave out lines (backchannels) can number as many lines from other words, so their saves must carry the
+// starts; under the other rules a save without them, as older pages and library calls send, is still taken.
+const startsRequired = (saved: CaptionsData): boolean => findCaptionRules(saved.rules ?? DEFAULT_CAPTION_RULES.name)?.dropsBackchannels === true;
+
+const isStale = (saved: CaptionsData, fixes: CaptionFixes): boolean =>
+  fixes.cueStarts_s === undefined ? startsRequired(saved) : !sameStarts(saved.cues, fixes.cueStarts_s);
+
 // Refused when the file was worded again since the page read it, as the lines would no longer match.
 export const applyCaptionFixes = (saved: CaptionsData, fixes: CaptionFixes): CaptionsData => {
-  if (saved.madeFrom === undefined || saved.madeFrom !== fixes.madeFrom) {
+  const stale = isStale(saved, fixes);
+  if (saved.madeFrom === undefined || saved.madeFrom !== fixes.madeFrom || stale) {
     throw new Error("the captions were made again since this page was loaded: reload the page");
   }
   return {

@@ -44,6 +44,8 @@ export interface ReviewSession {
 
 // Enough for thousands of cuts and telops; a larger body is not something the page sends.
 const MAX_BODY_BYTES = 1_000_000;
+// A captions save carries every caption's start besides its words, so a long talk needs more room than other saves.
+const CAPTIONS_MAX_BODY_BYTES = 2 * MAX_BODY_BYTES;
 const REVIEW_NOTE = "review";
 const HTTP_OK = 200;
 const HTTP_ACCEPTED = 202;
@@ -70,13 +72,13 @@ const sendJson = (response: ServerResponse, status: number, body: unknown): void
   response.end(JSON.stringify(body));
 };
 
-const readBody = async (request: IncomingMessage): Promise<string> => {
+const readBody = async (request: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> => {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       throw new RequestError(HTTP_TOO_LARGE, "request too large");
     }
     chunks.push(buffer);
@@ -168,10 +170,10 @@ const HAND_FIX_STATUS: Readonly<Record<TextFixFailure, number>> = {
 
 // The session's file for one kind, and what to run to use the saved words.
 const saveHandFix =
-  (text: FixableText<unknown>, place: (session: ReviewSession) => { path: string; nextStep: string }) =>
+  (text: FixableText<unknown>, place: (session: ReviewSession) => { path: string; nextStep: string }, maxBytes = MAX_BODY_BYTES) =>
   async (session: ReviewSession, request: IncomingMessage, response: ServerResponse): Promise<void> => {
     requireCurrentPage(session, request);
-    const body = await readBody(request);
+    const body = await readBody(request, maxBytes);
     const { path, nextStep } = place(session);
     try {
       const { saved } = await text.save(path, body);
@@ -263,7 +265,10 @@ type PostHandler = (session: ReviewSession, request: IncomingMessage, response: 
 
 const POSTS: ReadonlyMap<string, PostHandler> = new Map([
   ["/edits", saveEdits],
-  ["/captions", saveHandFix(CAPTIONS_TEXT, (session) => ({ path: session.captionsPath, nextStep: session.nextSteps.afterCaptionFixes }))],
+  [
+    "/captions",
+    saveHandFix(CAPTIONS_TEXT, (session) => ({ path: session.captionsPath, nextStep: session.nextSteps.afterCaptionFixes }), CAPTIONS_MAX_BODY_BYTES),
+  ],
   ["/thumbnail", saveHandFix(THUMBNAIL_TEXT, (session) => ({ path: session.thumbnailPlanPath, nextStep: session.nextSteps.afterCatchLineFix }))],
   ["/podcast", saveHandFix(PODCAST_TEXT, (session) => ({ path: session.podcastOutlinePath, nextStep: session.nextSteps.afterPodcastFix }))],
   ["/shorts", saveHandFix(SHORTS_TEXT, (session) => ({ path: session.shortsListPath, nextStep: session.nextSteps.afterShortsFix }))],

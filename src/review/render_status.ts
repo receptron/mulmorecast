@@ -30,6 +30,11 @@ export const renderSteps = (inputPath: string, outputDir: string, editedVideoPat
   ];
 };
 
+// The captions step words and burns by the rules the captions file was made with, read when it runs: without them
+// it would take the default rules, set the hand fixes aside and word everything again.
+export const withCaptionRules = (args: readonly string[], captionRules: string | undefined): string[] =>
+  args.at(0) === "captions" && captionRules !== undefined && !args.includes("--caption-rules") ? [...args, "--caption-rules", captionRules] : [...args];
+
 export const startStep = (status: RenderStatus, step: RenderStep, isFirst: boolean): RenderStatus => ({
   state: "running",
   step: step.name,

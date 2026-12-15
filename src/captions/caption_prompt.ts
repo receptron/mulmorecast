@@ -25,8 +25,25 @@ const lengthRule = (rules: CaptionRules): string =>
     ? `- 1 つの字幕は ${String(rules.maxLineChars * rules.maxLines)} 文字以内。${NO_PUNCTUATION}`
     : `- 字幕は 1 秒に ${String(rules.maxCharsPerSecond)} 文字までしか読めません。各字幕は、時刻の後にある（最大 N 文字）の N 文字以内に収まるよう、意味を保って短く要約してください。${NO_PUNCTUATION}`;
 
+const BACKCHANNEL_RULE =
+  '- 相槌（うん、はい、ええ、なるほど など）や言いよどみだけの字幕は、text を空 "" にしてください。その字幕は表示しません。文の中の相槌は、その部分だけ消してください。';
+
+const TELOP_SECTION = [
+  "",
+  "テロップについて:",
+  "- 画面上部に大きく出す強調です。話題が変わるところや、印象的な発言・キーワードに付けます。",
+  "- 18 文字以内の短い言葉で、出し始める字幕の番号を指定します。数は 1 分に 1 つ程度まで。",
+  "- 話していないことは書かないでください。",
+];
+
+const OUTPUT_RULE = "出力は次の形の JSON だけにしてください。前置きや説明、コードフェンスは付けないでください。";
+const DECORATED_REPLY = '{"captions": [{"id": 1, "text": "字幕", "speaker": "host"}], "telops": [{"id": 3, "text": "テロップ"}]}';
+const PLAIN_REPLY = '{"captions": [{"id": 1, "text": "字幕", "speaker": "host"}]}';
+
 const instructions = (rules: CaptionRules, extraRules: readonly string[]): string[] => [
-  "あなたは動画の字幕編集者です。インタビュー動画の字幕を整え、テロップを選んでください。",
+  rules.decorated
+    ? "あなたは動画の字幕編集者です。インタビュー動画の字幕を整え、テロップを選んでください。"
+    : "あなたは動画の字幕編集者です。インタビュー動画の字幕を整えてください。",
   "",
   "字幕について:",
   "- 「字幕」の各行は [番号] 時刻 本文 です。本文は音声認識の単語から作ったもので、言いよどみ・聞き間違い・抜けた語を含みます。",
@@ -34,17 +51,14 @@ const instructions = (rules: CaptionRules, extraRules: readonly string[]): strin
   "- 各字幕を、意味と語順を保ったまま読みやすく直してください。言いよどみ（えー、あのー、まあ）は消し、聞き間違いは文脈から明らかなら直し、抜けた語は参考から補ってください。",
   "- 字幕どうしで内容を移したり、話していないことを足したりしないでください。",
   lengthRule(rules),
+  ...(rules.dropsBackchannels ? [BACKCHANNEL_RULE] : []),
   ...extraRules,
   "- すべての番号について返してください。",
   '- 各字幕を誰が話しているかを speaker に入れてください。インタビューされている人や主に話している人は "guest"、聞き手・司会は "host"、それ以外の人は "other" です。話の流れと口調から判断してください。',
+  ...(rules.decorated ? TELOP_SECTION : []),
   "",
-  "テロップについて:",
-  "- 画面上部に大きく出す強調です。話題が変わるところや、印象的な発言・キーワードに付けます。",
-  "- 18 文字以内の短い言葉で、出し始める字幕の番号を指定します。数は 1 分に 1 つ程度まで。",
-  "- 話していないことは書かないでください。",
-  "",
-  "出力は次の形の JSON だけにしてください。前置きや説明、コードフェンスは付けないでください。",
-  '{"captions": [{"id": 1, "text": "字幕", "speaker": "host"}], "telops": [{"id": 3, "text": "テロップ"}]}',
+  OUTPUT_RULE,
+  rules.decorated ? DECORATED_REPLY : PLAIN_REPLY,
 ];
 
 const cueLine = (cue: Cue, index: number, rules: CaptionRules): string => {
@@ -111,6 +125,20 @@ const readEntries = (value: unknown): ReadonlyMap<number, ReplyEntry> => keepUni
 
 const fits = (text: string | undefined, maxChars: number): text is string => text !== undefined && text !== "" && Array.from(text).length <= maxChars;
 
+interface EditedCue {
+  // Undefined when the model emptied a caption that held only a backchannel.
+  cue: Cue | undefined;
+  changed: boolean;
+}
+
+const editedCue = (cue: Cue, entry: ReplyEntry | undefined, rules: CaptionRules): EditedCue => {
+  if (rules.dropsBackchannels && entry?.text === "") {
+    return { cue: undefined, changed: true };
+  }
+  const withSpeaker: Cue = entry?.speaker === undefined ? cue : { ...cue, speaker: entry.speaker };
+  return fits(entry?.text, captionCharLimit(rules, cue)) ? { cue: { ...withSpeaker, text: entry.text }, changed: true } : { cue: withSpeaker, changed: false };
+};
+
 export const spaceOutTelops = (telops: readonly Telop[], minGap_s: number): Telop[] =>
   telops.reduce<Telop[]>((kept, telop) => {
     const previous = kept.at(-1);
@@ -130,21 +158,15 @@ export const parseCaptionReply = (
     throw new Error("the model returned no caption JSON");
   }
   const captions = readEntries(json["captions"]);
-  const edited = cues.map((cue, index) => {
-    const entry = captions.get(index + 1);
-    const withSpeaker: Cue = entry?.speaker === undefined ? cue : { ...cue, speaker: entry.speaker };
-    return fits(entry?.text, captionCharLimit(rules, cue))
-      ? { cue: { ...withSpeaker, text: entry.text }, changed: true }
-      : { cue: withSpeaker, changed: false };
-  });
-  const telops = [...readEntries(json["telops"])]
+  const edited = cues.map((cue, index) => editedCue(cue, captions.get(index + 1), rules));
+  const telops = [...readEntries(rules.decorated ? json["telops"] : [])]
     .flatMap(([id, { text }]) => {
       const cue = cues.at(id - 1);
       return id >= 1 && cue !== undefined && fits(text, limits.maxTelopChars) ? [{ start_s: cue.start_s, text }] : [];
     })
     .toSorted((first, second) => first.start_s - second.start_s);
   return {
-    cues: edited.map((entry) => entry.cue),
+    cues: edited.flatMap((entry) => (entry.cue === undefined ? [] : [entry.cue])),
     telops: spaceOutTelops(telops, limits.minTelopGap_s),
     unchanged: edited.filter((entry) => !entry.changed).length,
   };

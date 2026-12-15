@@ -500,6 +500,16 @@ describe("review server caption fixes", () => {
     });
   });
 
+  it("reads a captions save larger than other saves may be, since it carries every caption's start", async () => {
+    const port = await start(sessionWithCaptions("large-captions", CAPTIONS));
+    const cues = Array.from({ length: 20_000 }, () => "字".repeat(16));
+    const starts = cues.map((_cue, index) => index);
+    const reply = await postFixes(port, { madeFrom: "old", cues, telops: [], topics: [], cueStarts_s: starts });
+    expect(reply.status).toBe(409);
+    const tooLarge = await postFixes(port, { madeFrom: "old", cues: ["字".repeat(1_000_000)], telops: [], topics: [] });
+    expect(tooLarge.status).toBe(413);
+  });
+
   it.each([
     [
       "captions made again since the page loaded",
@@ -837,6 +847,26 @@ describe("loadReviewSession", () => {
     });
     expect(calls).toEqual([["captions", path.join(dir, "talk.edited.mp4"), dir]]);
     expect(session.renderCount).toBe(1);
+  });
+
+  it("burns the captions by the rules the captions file was made with", async () => {
+    const captions = { cues: [{ start_s: 0, end_s: 1, text: "はい" }], rules: "phrase", madeFrom: "abc" };
+    const dir = prepare("captions-rules", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.edited.captions.json": JSON.stringify(captions),
+    });
+    const calls: string[][] = [];
+    const session = await loadReviewSession("talk.mp4", dir, (args) => {
+      calls.push([...args]);
+      return Promise.resolve();
+    });
+    expect(session.render?.start("captions")).toBe(true);
+    await vi.waitFor(() => {
+      expect(session.render?.status().state).toBe("done");
+    });
+    expect(calls).toEqual([["captions", path.join(dir, "talk.edited.mp4"), dir, "--caption-rules", "phrase"]]);
+    expect(session.render?.status().log.join("\n")).toContain("--caption-rules phrase");
   });
 
   it("offers the captions file for fixing only once it records what it was made from", async () => {

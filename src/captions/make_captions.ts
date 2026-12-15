@@ -11,7 +11,7 @@ import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
 import { decideHandFixes } from "../hand_fixes.js";
 import { setAside } from "../set_aside.js";
-import { captionsSource } from "./caption_fixes.js";
+import { captionsInputsFor, captionsSource } from "./caption_fixes.js";
 import { type CaptionsData, parseCaptionsData, serializeCaptions } from "./captions_file.js";
 import { readIfPresent } from "../side_files.js";
 import { DEFAULT_CUES_PER_BATCH, splitIntoBatches, transcriptForBatch } from "./caption_batches.js";
@@ -109,7 +109,7 @@ const editCaptions = async (cues: readonly Cue[], sources: CaptionSources, optio
 
 // Topic labels are context, not content: when the model gives none usable, the captions go ahead without them.
 const askTopics = async (transcript: Transcript, options: CaptionOptions, text: TextModel): Promise<TopicLabel[]> => {
-  if (!options.style.showTopics) {
+  if (!options.style.showTopics || !options.rules.decorated) {
     return [];
   }
   try {
@@ -255,15 +255,11 @@ const captionsFor = async (inputPath: string, transcript: Transcript, transcript
   const { rules, cuesPerBatch, handTelops } = options;
   const glossary = await readGlossaryFor(transcriptPath);
   const reference = await referenceJobFor(inputPath, transcript, paths, glossary, tools);
-  const inputs = {
-    rules: rules.name,
-    showTopics: options.style.showTopics,
-    cuesPerBatch,
-    handTelops,
+  const source = captionsSource(transcript, {
+    ...captionsInputsFor({ rules, showTopics: options.style.showTopics, cuesPerBatch, handTelops }),
     ...(glossary.length === 0 ? {} : { glossary }),
     ...(reference === undefined ? {} : { reference: reference.madeFrom }),
-  };
-  const source = captionsSource(transcript, inputs);
+  });
   const saved = await readIfPresent(paths.dataPath, parseCaptionsData);
   const decision = decideHandFixes(saved, source, options.regenerate);
   if (decision.setsAsideHandFixes) {

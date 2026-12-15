@@ -1,5 +1,5 @@
 import type { Cue } from "./cues.js";
-import { captionSize, type CaptionRules } from "./caption_rules.js";
+import { type CaptionRules, captionTextStyle } from "./caption_rules.js";
 import { breakLines } from "./line_breaks.js";
 import { insideSafeArea, percentSafeArea, type SafeArea } from "./safe_area.js";
 import { ALIGN_BOTTOM_CENTRE, ALIGN_TOP_CENTRE, ALIGN_TOP_LEFT, type AssStyle, buildAssDocument, dialogue, escapeAss, rawDialogue } from "./ass.js";
@@ -66,10 +66,10 @@ export interface AssContent {
 }
 
 // Sizes and margins in the style are for 1080p.
-// The rules set the line length and scale the caption size to it.
+// The rules set the line length, scale the caption size to it, and may make the captions plain.
 export const buildAss = (content: AssContent, style: CaptionStyle, rules: CaptionRules): string => {
   const area = wideSafeArea(style);
-  const caption = insideSafeArea({ ...style.caption, size: captionSize(rules, style.caption.size) }, area);
+  const caption = insideSafeArea(captionTextStyle(rules, style.caption), area);
   return buildAssDocument({
     width: CAPTION_WIDTH,
     height: CAPTION_HEIGHT,

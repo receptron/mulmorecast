@@ -81,7 +81,7 @@ cannot be checked against a fix.
 A save takes the `madeFrom` the text was read with and every text of that kind, in the file's order:
 
 ```ts
-await saveCaptionsFix(target, { madeFrom, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // without topics, they stay as they are
+await saveCaptionsFix(target, { madeFrom, cueStarts_s, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // without topics, they stay as they are
 await saveCatchLineFix(target, { madeFrom, catchLine: "…" });
 await savePodcastFix(target, { madeFrom, title: "…", chapters: ["…", "…"] });
 await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] }); // a blank hook means none
@@ -90,6 +90,9 @@ await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] });
 The rules for each kind are the review page's:
 
 - **Captions and telops.** A blank caption or telop removes that line.
+- **Caption starts.** `cueStarts_s` is the start of every caption as read (`captions.cues.map((cue) => cue.start_s)`).
+  When given, a save whose starts differ from the file's is refused, since captions worded again can number as many
+  lines from other words; under the `phrase` rules, which leave out backchannels, it is required.
 - **Topic labels.** A blank topic label lets the one before it run on.
 - **Titles.** Titles cannot be blank.
 - **Lengths.** The catch line, short titles and hooks are held to their limits.
@@ -105,7 +108,8 @@ A save that cannot be made throws a `TextFixError` with a `reason`, and leaves t
 
 - `malformed`: the fix itself is wrong, for example a blank title or a text over its limit.
 - `missing`: the command has not written the file yet; the message names it.
-- `stale`: the file was made again since it was read (another `madeFrom`), the number of entries differs, or the file no
+- `stale`: the file was made again since it was read (another `madeFrom`), the number of entries differs, the captions'
+  starts (`cueStarts_s`) differ from the file's or are missing where the rules require them (`phrase`), or the file no
   longer reads. Read it again before fixing.
 - `rendering`: a `renderFinalVersion` of this edited video is running in this process. Save again when it is done.
 
@@ -131,7 +135,7 @@ const { video, captions } = await renderFinalVersion(
 );
 ```
 
-The request also takes `cutOptions`, as `makeEditedVideo` does, and `stylePath` and `rules`, as `makeCaptionsFor` does.
+The request also takes `cutOptions`, as `makeEditedVideo` does, and `stylePath` and `rules`, as `makeCaptionsFor` does. Unlike `review`, it does not read the caption rules from the existing `<name>.edited.captions.json`: pass the same `rules` and `stylePath` as the last `captions` run, or a render after hand fixes made under `phrase`, `film` or `compact` words the captions again under `youtube` and sets the fixes aside.
 
 - **Progress.** `onProgress` is called when each step starts and when it is done. A step that fails reports no `done`.
 - **Cancel.** The signal is checked before each step, including after `onProgress` reports it started. When it

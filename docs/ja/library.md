@@ -47,7 +47,7 @@
 保存する関数には、読んだときの `madeFrom` と、その種類の文言をファイルの順にすべて渡します。
 
 ```ts
-await saveCaptionsFix(target, { madeFrom, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // topics がなければ話題ラベルはそのまま
+await saveCaptionsFix(target, { madeFrom, cueStarts_s, cues: ["…", "…"], telops: ["…"], topics: ["…"] }); // topics がなければ話題ラベルはそのまま
 await saveCatchLineFix(target, { madeFrom, catchLine: "…" });
 await savePodcastFix(target, { madeFrom, title: "…", chapters: ["…", "…"] });
 await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] }); // 一言が空なら出しません
@@ -56,6 +56,7 @@ await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] });
 種類ごとの決まりは確認ページと同じです。
 
 - **字幕とテロップ**: 空にした字幕やテロップの行は消えます。
+- **字幕の開始時刻**: `cueStarts_s` は、読んだときの各字幕の開始時刻です（`captions.cues.map((cue) => cue.start_s)`）。渡すと、ファイルの開始時刻と食い違う保存は断ります。作り直した字幕は、別の言葉から同じ数の行になることがあるからです。相槌を外す `phrase` の決まりでは必須です。
 - **話題ラベル**: 空にした話題ラベルの間は、一つ前のラベルを次のラベルまで出します。
 - **題**: 題は空にできません。
 - **長さ**: キャッチコピー、ショートの題と一言は上限を超えられません。
@@ -68,7 +69,7 @@ await saveShortsFix(target, { madeFrom, shorts: [{ title: "…", hook: "" }] });
 
 - `malformed`: 直しそのものが誤っています（題が空、文言が上限を超えているなど）。
 - `missing`: コマンドがまだファイルを書いていません。メッセージにファイル名が入ります。
-- `stale`: 読んだ後にファイルが作り直された（`madeFrom` が違う）、項目の数が違う、またはファイルが読めなくなっています。読み直してから直してください。
+- `stale`: 読んだ後にファイルが作り直された（`madeFrom` が違う）、項目の数が違う、字幕の開始時刻（`cueStarts_s`）がファイルと違うか、決まりが求めるのに無い（`phrase`）、またはファイルが読めなくなっています。読み直してから直してください。
 - `rendering`: この編集後の動画の `renderFinalVersion` が同じプロセスで実行中です。終わってから保存し直してください。
 
 一つのファイルへの保存を重ねないでください。それぞれが前の保存の結果を読むからです。そのファイルを書き直す書き出し（`video` のあと `captions`）の最中にも保存しないでください。保存が断るのは、同じプロセスで始めた書き出しだけです。
@@ -90,7 +91,7 @@ const { video, captions } = await renderFinalVersion(
 );
 ```
 
-ほかに、`makeEditedVideo` と同じ `cutOptions`、`makeCaptionsFor` と同じ `stylePath` と `rules` も受け取ります。
+ほかに、`makeEditedVideo` と同じ `cutOptions`、`makeCaptionsFor` と同じ `stylePath` と `rules` も受け取ります。`review` と違い、字幕の決まりを既存の `<name>.edited.captions.json` から読みません。前の `captions` と同じ `rules` と `stylePath` を渡してください。渡さないと、`phrase`、`film`、`compact` で手直しした字幕を `youtube` で作り直し、手直しは脇に取り置きます。
 
 - **進み具合**: `onProgress` は各段階の始まりと終わりに呼ばれます。失敗した段階には `done` を知らせません。
 - **取り消し**: 各段階の前に `signal` を確かめます。`onProgress` が段階の始まりを知らせた直後にも確かめます。取り消されると、その時に動いているコマンド（ffmpeg、ffprobe、組み込みの実行で動かす文章モデル）を止め、`signal` の理由で失敗します。道具一式にホスト独自の `run` を渡した場合、そのコマンドは止めません。取り消しが届いても段階の仕事が終わった場合（最後のコマンドがもう終わっていた、またはホスト独自の `run` が止まらなかった）は、作ったものを残します。動画の段階なら字幕の前で止まり、字幕の段階なら最後の版を返します。

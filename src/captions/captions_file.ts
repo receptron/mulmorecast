@@ -70,15 +70,21 @@ const readRuleName = (value: unknown): { rules?: CaptionRuleName } => {
   return { rules: rules.name };
 };
 
+// Rules without decoration show no topic labels, so labels written into such a file by hand are neither burned in
+// nor translated.
+const topicsUnder = (rules: { rules?: CaptionRuleName }, topics: Telop[]): Telop[] =>
+  rules.rules !== undefined && findCaptionRules(rules.rules)?.decorated === false ? [] : topics;
+
 // A file without "telops" or "topics" (written before they were kept) reads as having none.
 export const parseCaptionsData = (jsonText: string): CaptionsData => {
   const json: unknown = JSON.parse(jsonText);
   const record = isRecord(json) ? json : {};
+  const rules = readRuleName(record["rules"]);
   return {
     cues: readList(record["cues"], "cues", toCue, CUE_SHAPE),
     telops: readOptionalList(record["telops"], "telops"),
-    topics: readOptionalList(record["topics"], "topics"),
-    ...readRuleName(record["rules"]),
+    topics: topicsUnder(rules, readOptionalList(record["topics"], "topics")),
+    ...rules,
     ...readHandFixOrigin(record),
   };
 };
