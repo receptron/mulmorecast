@@ -42,8 +42,11 @@ const MID_GOP_BEEP_S = 1.2;
 const MID_GOP_CUT_PACKETS = 50;
 const TS_PACKET_BYTES = 188;
 const SHARED_START_S = 2;
-// Video delayed past ffprobe's window under a longer audio track, from which ffprobe infers the video's duration.
+// Video delayed past ffprobe's window, whose duration ffprobe infers from the audio: a longer track, and one ending
+// just before the video does.
 const lateVideoMkvPath = path.join(workDir, "late-video.mkv");
+const shortAudioMkvPath = path.join(workDir, "short-audio.mkv");
+const SHORT_AUDIO_EARLY_S = 0.1;
 const LATE_MKV_VIDEO_S = 6;
 const LATE_MKV_VIDEO_FRAMES = 150;
 // B-frames in AVI: the first decoded frame carries no presentation time.
@@ -108,6 +111,11 @@ beforeAll(async () => {
   await ffmpeg([
     ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", `color=s=96x96:r=25:d=${String(LATE_MKV_VIDEO_FRAMES / 25)}`],
     ...["-f", "lavfi", "-i", `sine=r=48000:d=${String(LATE_MKV_VIDEO_S + LATE_MKV_VIDEO_FRAMES / 25 + 1)}`, "-c:v", "libx264", "-c:a", "aac", lateVideoMkvPath],
+  ]);
+  await ffmpeg([
+    ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", `color=s=96x96:r=25:d=${String(LATE_MKV_VIDEO_FRAMES / 25)}`],
+    ...["-f", "lavfi", "-i", `sine=r=16000:d=${String(LATE_MKV_VIDEO_S + LATE_MKV_VIDEO_FRAMES / 25 - SHORT_AUDIO_EARLY_S)}`],
+    ...["-c:v", "libx264", "-c:a", "aac", shortAudioMkvPath],
   ]);
   await ffmpeg([
     ...["-f", "lavfi", "-i", `color=s=64x64:r=25:d=${String(UNTIMED_AVI_FRAMES / 25)}`, "-f", "lavfi", "-i", "sine=r=48000:d=6"],
@@ -251,7 +259,9 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       const reported = parseProbe(await runCommand("ffprobe", buildProbeArgs(midGopPath)));
       const probe = await probeRecording(runCommand, midGopPath);
       expect(probe.videoStart_s - reported.videoStart_s).toBeGreaterThan(FRAME_S);
-      const [firstFrame = Number.NaN] = await sourceFrameNumbers(midGopPath);
+      const decoded = await sourceFrameNumbers(midGopPath);
+      expect(probe.videoDuration_s).toBeCloseTo(decoded.length * FRAME_S, 6);
+      const [firstFrame = Number.NaN] = decoded;
       const beep_s = MID_GOP_BEEP_S - firstFrame * FRAME_S;
       const wavPath = path.join(workDir, "mid-gop.wav");
       await runCommand("ffmpeg", buildExtractAudioArgs(midGopPath, wavPath, toRenderTimeline(probe)));
@@ -292,6 +302,7 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
 
   it.each([
     ["a Matroska video starts past the probe's window under longer audio", () => lateVideoMkvPath, LATE_MKV_VIDEO_S, LATE_MKV_VIDEO_FRAMES],
+    ["a Matroska video starts past the probe's window and its audio ends first", () => shortAudioMkvPath, LATE_MKV_VIDEO_S, LATE_MKV_VIDEO_FRAMES],
     ["an AVI's first decoded frame carries no time", () => untimedAviPath, 0, UNTIMED_AVI_FRAMES],
   ])(
     "anchors and measures the video by its own frames when %s",

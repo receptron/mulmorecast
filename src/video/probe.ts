@@ -105,35 +105,33 @@ export const parseFirstFrame = (text: string): FirstFrame => {
   return { decoded: true, time_s: Number.isFinite(time_s) ? time_s : undefined };
 };
 
-export interface FirstFrames {
-  video_s: number | undefined;
-  audio_s: number | undefined;
-}
+// The times in `ffprobe -show_entries packet=pts_time -of csv=p=0`; packets without one are skipped.
+export const parsePacketTimes_s = (text: string): number[] =>
+  text
+    .split(/\r?\n/u)
+    .map((line) => line.split(",")[0]?.trim() ?? "")
+    .filter((field) => field !== "")
+    .map(Number)
+    .filter((time_s) => Number.isFinite(time_s));
 
-// A stream's reported start is an estimate that can differ from its first decoded frame: before codec delay, before
-// packets that do not decode (a capture cut between keyframes), or zero where ffprobe did not reach it. The edit counts
-// frames from the first decoded one and the sound starts at its first decoded sample, so those anchor the timeline. A
-// duration the stream reported shrinks by as much as the start moves; one ffprobe inferred from a longer audio track
-// still overstates it, so a moved start is also measured by its packets (withCountedVideoDuration).
-const withFirstVideoFrame = (probe: ProbeResult, video_s: number | undefined): ProbeResult => {
-  if (video_s === undefined) {
-    return probe;
-  }
-  const moved_s = timestampGap_s(probe.videoStart_s, video_s);
-  const videoDuration_s = probe.videoDurationFromStream ? probe.videoDuration_s - moved_s : probe.videoDuration_s;
-  return videoDuration_s > 0 ? { ...probe, videoStart_s: video_s, videoDuration_s } : probe;
+// A stream's reported start and duration are estimates that can miss its first decoded frame: before codec delay,
+// before packets that do not decode (a capture cut between keyframes), or wrong where ffprobe did not reach the stream
+// (Matroska video delayed past its window, whose duration is then inferred from the audio). The edit counts frames from
+// the first decoded one, so when that is not the reported start, the video runs from it to the end of its latest
+// packet, measured rather than estimated. Times are read across an MPEG-TS wrap.
+export const withVideoSpan = (probe: ProbeResult, firstFrame_s: number, packetTimes_s: readonly number[]): ProbeResult => {
+  const latest_s = packetTimes_s.reduce((latest, time_s) => Math.max(latest, timestampGap_s(firstFrame_s, time_s)), Number.NEGATIVE_INFINITY);
+  const videoDuration_s = latest_s + framesDuration_s(1, probe.frameRate);
+  return videoDuration_s > 0 ? { ...probe, videoStart_s: firstFrame_s, videoDuration_s, videoDurationFromStream: true } : probe;
 };
 
-export const withFirstFrames = (probe: ProbeResult, frames: FirstFrames): ProbeResult => {
-  const anchored = withFirstVideoFrame(probe, frames.video_s);
-  return frames.audio_s === undefined || anchored.audioStart_s === undefined ? anchored : { ...anchored, audioStart_s: frames.audio_s };
-};
+// The sound starts at its first decoded sample, which codec delay and an unreached start (read as zero) can move.
+export const withFirstAudioFrame = (probe: ProbeResult, audio_s: number | undefined): ProbeResult =>
+  audio_s === undefined || probe.audioStart_s === undefined ? probe : { ...probe, audioStart_s: audio_s };
 
-// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream, which MPEG-TS
-// lists again under each program that carries it; listings that disagree are not one stream's count.
+// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream.
 export const parsePacketCount = (text: string, inputPath: string): number => {
-  const listed = [...new Set(text.split(/\r?\n/u).map((line) => line.trim()))].filter((line) => line !== "");
-  const count = listed.length === 1 ? Number(listed[0]) : Number.NaN;
+  const count = Number(text.trim());
   if (!Number.isInteger(count) || count <= 0) {
     throw new Error(`ffprobe counted no video packets in ${inputPath}: "${text.trim()}"`);
   }
@@ -141,12 +139,8 @@ export const parsePacketCount = (text: string, inputPath: string): number => {
 };
 
 // A longer audio track sets the container's duration, so where the stream gave none the video's own frames measure it.
-// Where it gave one, both can only overstate the video (an inferred duration, packets that do not decode): take the less.
-export const withCountedVideoDuration = (probe: ProbeResult, packetCount: number): ProbeResult => {
-  const counted_s = framesDuration_s(packetCount, probe.frameRate);
-  return {
-    ...probe,
-    videoDuration_s: probe.videoDurationFromStream ? Math.min(probe.videoDuration_s, counted_s) : counted_s,
-    videoDurationFromStream: true,
-  };
-};
+export const withCountedVideoDuration = (probe: ProbeResult, packetCount: number): ProbeResult => ({
+  ...probe,
+  videoDuration_s: framesDuration_s(packetCount, probe.frameRate),
+  videoDurationFromStream: true,
+});

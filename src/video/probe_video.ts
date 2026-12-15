@@ -1,5 +1,5 @@
 import type { CommandRunner } from "../run_command.js";
-import { buildFirstFramesArgs, buildProbeArgs, buildVideoPacketCountArgs } from "./ffmpeg_args.js";
+import { buildFirstFramesArgs, buildProbeArgs, buildVideoPacketCountArgs, buildVideoPacketTimesArgs } from "./ffmpeg_args.js";
 import {
   type FirstFrame,
   NO_FRAME,
@@ -7,8 +7,10 @@ import {
   parsePacketCount,
   parseProbe,
   type ProbeResult,
+  parsePacketTimes_s,
   withCountedVideoDuration,
-  withFirstFrames,
+  withFirstAudioFrame,
+  withVideoSpan,
 } from "./probe.js";
 
 // A first frame decodes within this many packets unless the track starts damaged or, for video, far from a keyframe.
@@ -29,21 +31,26 @@ const readFirstFrame_s = async (
   return first.decoded ? first.time_s : undefined;
 };
 
-const countVideo = async (run: CommandRunner, inputPath: string, probe: ProbeResult): Promise<ProbeResult> =>
-  withCountedVideoDuration(probe, parsePacketCount(await run("ffprobe", buildVideoPacketCountArgs(inputPath)), inputPath));
-
 // A longer audio track sets the container's duration; where the video stream reports none (Matroska), its packets measure it.
 const measureVideo = async (run: CommandRunner, inputPath: string, probe: ProbeResult): Promise<ProbeResult> =>
-  probe.videoDurationFromStream ? probe : countVideo(run, inputPath, probe);
+  probe.videoDurationFromStream
+    ? probe
+    : withCountedVideoDuration(probe, parsePacketCount(await run("ffprobe", buildVideoPacketCountArgs(inputPath)), inputPath));
+
+// Starts the video at its first decoded frame; where that is not the reported start, measures it from there.
+const anchorVideo = async (run: CommandRunner, inputPath: string, probe: ProbeResult): Promise<ProbeResult> => {
+  const firstFrame_s = await readFirstFrame_s(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
+  return firstFrame_s === undefined || firstFrame_s === probe.videoStart_s
+    ? measureVideo(run, inputPath, probe)
+    : withVideoSpan(probe, firstFrame_s, parsePacketTimes_s(await run("ffprobe", buildVideoPacketTimesArgs(inputPath))));
+};
 
 export const probeVideo = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> =>
   measureVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
 
 // probeVideo, anchored on the first decoded frames, for the passes that put the audio on the video's clock.
 export const probeRecording = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> => {
-  const probe = parseProbe(await run("ffprobe", buildProbeArgs(inputPath)));
-  const video_s = await readFirstFrame_s(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
-  const audio_s = probe.hasAudio ? await readFirstFrame_s(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : undefined;
-  const anchored = withFirstFrames(probe, { video_s, audio_s });
-  return anchored.videoStart_s === probe.videoStart_s ? measureVideo(run, inputPath, anchored) : countVideo(run, inputPath, anchored);
+  const anchored = await anchorVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
+  const audio_s = anchored.hasAudio ? await readFirstFrame_s(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : undefined;
+  return withFirstAudioFrame(anchored, audio_s);
 };

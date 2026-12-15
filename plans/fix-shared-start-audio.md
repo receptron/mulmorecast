@@ -27,9 +27,11 @@ Place the audio by where its first sample is, not by what its timestamps say:
   keyframes), or zero where ffprobe's analysis did not reach the stream (Matroska audio delayed past 5 s). ffprobe reads
   the first 64 packets of each; audio then reads its whole track, video (too costly to decode whole) a reach of 2048
   packets. A stream with no decoded frame, or whose first decoded frame carries no time (B-frames in AVI), keeps its
-  reported start. A video duration the stream reported shrinks by as much as its start moves; ffprobe can also have
-  inferred it from a longer audio track (Matroska video delayed past its window), so a moved video is measured by its
-  packets as well and the shorter of the two is kept. The segment render's trim uses the same video start.
+  reported start. When the first decoded video frame is not the reported start, the reported duration is not used at
+  all: the video runs from that frame to the end of its latest packet (every packet's time is read without decoding,
+  across an MPEG-TS wrap). Estimates from the stream's duration were wrong in both directions: ffprobe infers a delayed
+  Matroska video's duration from the audio, longer or shorter than the video. A video whose first frame is where the
+  stream said keeps main's duration rule. The segment render's trim uses the same video start.
 - The audio's offset from the video is `timestampGap_s`; two times more than half a wrap apart are one 33-bit MPEG-TS
   wrap apart.
 - The filter restarts the audio's timestamps at that offset, in whole ticks of its time base
