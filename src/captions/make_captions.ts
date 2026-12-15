@@ -269,7 +269,7 @@ const captionsFor = async (inputPath: string, transcript: Transcript, transcript
   if (decision.setsAsideHandFixes) {
     const keptPath = await setAside(paths.dataPath);
     options.warn(
-      `the hand fixes in ${paths.dataPath} were made from other caption inputs (transcript, caption rules, hand telops, topic labels, glossary or reference), or --regenerate was given: kept in ${keptPath}, captions worded again`,
+      `the hand fixes in ${paths.dataPath} were made from other caption inputs (transcript, caption rules, batch size, hand telops, topic labels, glossary or reference), or --regenerate was given: kept in ${keptPath}, captions worded again`,
     );
   }
   if (saved !== undefined && decision.plan === "reuse") {

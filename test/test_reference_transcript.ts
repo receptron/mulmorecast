@@ -450,6 +450,21 @@ describe("referenceFor", () => {
     expect(referenceSource(inputs)).not.toBe(cutFromTheContainer);
   });
 
+  it("sends nothing for a piece that starts where the video has already ended", async () => {
+    const heard: string[] = [];
+    const { tools } = fakeTools(heard);
+    const pastTheEnd = transcriptOf(segment(0, 10, "一つ目"), segment(303, 304, "終わりの後"));
+    const file = await referenceFor(
+      { videoPath: "talk.mp4", transcript: pastTheEnd, referencePath: path.join(workDir, "end.reference.json"), vocabulary: [] },
+      tools,
+    );
+    expect(heard).toEqual(["chunk-0.flac"]);
+    expect(file.chunks.map((chunk) => [chunk.start_s, chunk.text])).toEqual([
+      [0, "text 1"],
+      [301, ""],
+    ]);
+  });
+
   it("refuses to send a piece over the API's size limit", async () => {
     const heard: string[] = [];
     const { tools } = fakeTools(heard, "fake-model ja here", 25_000_001);
