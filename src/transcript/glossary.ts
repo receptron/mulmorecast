@@ -2,7 +2,7 @@
 export const parseGlossary = (text: string): string[] => [
   ...new Set(
     text
-      .split(/\r?\n/u)
+      .split(/\r\n|\r|\n/u)
       .map((line) => line.trim())
       .filter((line) => line !== "" && !line.startsWith("#")),
   ),
@@ -20,10 +20,15 @@ export const termsWithin = (terms: readonly string[], maxChars: number): string[
     return length <= maxChars ? [...kept, term] : kept;
   }, []);
 
-// The terms follow the style prompt, so Whisper sees how the names are spelled and still keeps the fillers.
+// A prompt ending in a letter or digit would run into the first term and change its spelling.
+const jointAfter = (prompt: string): string => (/[\p{L}\p{N}]$/u.test(prompt) ? " " : "");
+
+// The terms follow the style prompt, so Whisper sees how the names are spelled and still keeps the fillers. An
+// empty prompt (the filler style turned off) still gets the terms.
 export const promptWithGlossary = (prompt: string | undefined, terms: readonly string[]): string | undefined => {
   const kept = termsWithin(terms, WHISPER_GLOSSARY_CHARS);
-  return kept.length === 0 ? prompt : `${prompt ?? ""}${kept.join(TERM_SEPARATOR)}。`;
+  const style = prompt ?? "";
+  return kept.length === 0 ? prompt : `${style}${jointAfter(style)}${kept.join(TERM_SEPARATOR)}。`;
 };
 
 // Whisper's options with the audio's vocabulary added to the prompt it imitates, so it spells the names as written.

@@ -294,7 +294,7 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 | `modelDir`      | `~/mulmoclaude/models`                      | モデルの名前を探す場所                                                                                  |
 | `dtw`           | モデルの名前から決めます                    | whisper.cpp の `--dtw` の設定名（`large.v3.turbo`、`small` など）。名前が標準でないモデルにだけ要ります |
 | `language`      | `ja`                                        | 話されている言語                                                                                        |
-| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます                                             |
+| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます（用語集の語は加えます）                     |
 
 単語の時刻は whisper.cpp の DTW 位置合わせ（`--dtw`。`-nfa` と組みで使います）で出します。これが無いと時刻が粗く、言いよどみを切れません。モデルが無いときは、取得する `curl` のコマンドを示して止まります。
 
@@ -302,11 +302,11 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 
 `"transcriber": { "provider": "whisper-cli" }` で選びます。openai-whisper の `whisper` コマンドが `PATH` にあることが要ります（`pipx install openai-whisper`。Windows では pip か pipx で入れると `whisper.exe` ができます）。
 
-| 設定            | 既定値                                      | 意味                                                        |
-| --------------- | ------------------------------------------- | ----------------------------------------------------------- |
-| `model`         | `turbo`                                     | Whisper のモデル（初回に取得されます）                      |
-| `language`      | `ja`                                        | 話されている言語                                            |
-| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます |
+| 設定            | 既定値                                      | 意味                                                                                |
+| --------------- | ------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `model`         | `turbo`                                     | Whisper のモデル（初回に取得されます）                                              |
+| `language`      | `ja`                                        | 話されている言語                                                                    |
+| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます（用語集の語は加えます） |
 
 知らない設定は誤りになります。コマンドラインの `--model`、`--language`、`--initial-prompt` はファイルより優先されます。
 
@@ -330,7 +330,7 @@ Whisper はこのマシンで動き、名前や小さな声を聞き間違えま
 
 ### プラグインの書き方
 
-プラグインは `providers` を書き出すモジュールです。`providers` は `{ kind: "text" | "transcriber", name, create(options, context) }` の一覧です。`create` は、文章モデルなら `{ name, ask(prompt) }`、文字起こしなら `{ name, transcribe({ wavPath, source }) }` を返します。文字起こしの時刻は WAV の時刻でなければなりません（型は `src/providers/types.ts`）。同じ名前を二度使うと誤りになり、知らない名前を指定すると使える名前の一覧を表示します。プラグインは実行されるコードなので、信頼できるモジュールだけを読み込んでください。
+プラグインは `providers` を書き出すモジュールです。`providers` は `{ kind: "text" | "transcriber", name, create(options, context) }` の一覧です。`create` は、文章モデルなら `{ name, ask(prompt) }`、文字起こしなら `{ name, transcribe({ wavPath, source, vocabulary }) }` を返します（`vocabulary` は用語集で、使わなくてもかまいません）。文字起こしの時刻は WAV の時刻でなければなりません（型は `src/providers/types.ts`）。同じ名前を二度使うと誤りになり、知らない名前を指定すると使える名前の一覧を表示します。プラグインは実行されるコードなので、信頼できるモジュールだけを読み込んでください。
 
 `examples/plugins/openai_compatible.ts` は、OpenAI 互換の対話 API で使える文章モデルです（`model` は必須、`baseUrl`、`apiKeyEnv`（既定は `OPENAI_API_KEY`）、`timeout_ms` は省略可）。Node 24 以降は `.ts` のプラグインをそのまま読み込めます。
 

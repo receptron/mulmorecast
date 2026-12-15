@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { WHISPER_CLI } from "../src/providers/builtin.js";
@@ -184,5 +184,56 @@ describe("checkTranscript", () => {
         builtinToolkit(fakeRunner([]).run, {}, WHISPER_CLI),
       ),
     ).rejects.toThrow(/run "mulmorecast transcribe" first/);
+  });
+});
+
+describe("the glossary on the command paths", () => {
+  const promptOf = (args: readonly string[]): string => args.find((arg) => arg.startsWith("--initial_prompt=")) ?? valueAfter(args, "--initial_prompt");
+
+  it("is given to Whisper on the first run and on each gap", async () => {
+    writeFileSync(path.join(testDir, "glossed.glossary.txt"), "中島聡\n");
+    const fake = fakeRunner([FIRST_RUN, whisperJson([0.5, 9.5, "中盤"])]);
+    await transcribe("talk.mp4", path.join(testDir, "glossed.transcript.json"), builtinToolkit(fake.run, {}, WHISPER_CLI));
+    const prompts = fake.calls.filter((call) => call.command === "whisper").map((call) => promptOf(call.args));
+    expect(prompts).toHaveLength(2);
+    prompts.forEach((prompt) => {
+      expect(prompt).toContain("中島聡。");
+    });
+  });
+
+  it("is given to a plugin transcriber as vocabulary, on the first run and with check --fill", async () => {
+    writeFileSync(path.join(testDir, "plugin.glossary.txt"), "GraphAI\n");
+    const heard: (readonly string[] | undefined)[] = [];
+    const fake = fakeRunner([]);
+    const replies = [FIRST_RUN, whisperJson([0.5, 9.5, "中盤"])];
+    const tools = {
+      ...builtinToolkit(fake.run, {}, WHISPER_CLI),
+      transcriber: {
+        name: "plugin",
+        transcribe: (audio: { vocabulary?: readonly string[] }) => {
+          heard.push(audio.vocabulary);
+          return Promise.resolve(parseWhisperJson(replies.shift() ?? whisperJson()));
+        },
+      },
+    };
+    const transcriptPath = path.join(testDir, "plugin.transcript.json");
+    await transcribe("talk.mp4", transcriptPath, tools);
+    writeFileSync(transcriptPath, JSON.stringify(parseWhisperJson(FIRST_RUN)));
+    replies.push(whisperJson([0.5, 9.5, "中盤"]));
+    await checkTranscript("talk.mp4", transcriptPath, { fill: true, gapOptions: DEFAULT_GAP_OPTIONS }, tools);
+    expect(heard).toEqual([["GraphAI"], ["GraphAI"], ["GraphAI"]]);
+  });
+
+  it("is not read by a plain check, so an unreadable glossary does not stop the report", async () => {
+    const transcriptPath = path.join(testDir, "unreadable.transcript.json");
+    writeFileSync(transcriptPath, JSON.stringify(parseWhisperJson(FIRST_RUN)));
+    mkdirSync(path.join(testDir, "unreadable.glossary.txt"));
+    const report = await checkTranscript(
+      "talk.mp4",
+      transcriptPath,
+      { fill: false, gapOptions: DEFAULT_GAP_OPTIONS },
+      builtinToolkit(fakeRunner([]).run, {}, WHISPER_CLI),
+    );
+    expect(report.remaining).toHaveLength(1);
   });
 });

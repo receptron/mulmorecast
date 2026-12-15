@@ -37,6 +37,10 @@ const SAVED: CaptionsData = {
 const INPUTS: CaptionsInputs = { rules: "youtube", showTopics: true, cuesPerBatch: 40, handTelops: [{ start_s: 1, text: "手" }] };
 
 describe("captionsSource", () => {
+  it("is what main wrote for the same inputs when there is no glossary, so earlier hand fixes still match", () => {
+    expect(captionsSource(TRANSCRIPT, INPUTS)).toBe("f097a383f0e3557a83ed92abc690f3b73b18c068be4e88398410106b7a1bd469");
+  });
+
   it("is the same for the same transcript and inputs", () => {
     expect(captionsSource(TRANSCRIPT, INPUTS)).toBe(captionsSource(structuredClone(TRANSCRIPT), structuredClone(INPUTS)));
   });
@@ -300,6 +304,31 @@ describe("makeCaptions with a saved file", () => {
     expect(readFileSync(setAsidePath(run.paths.dataPath), "utf8")).toBe(first);
     expect(readFileSync(setAsidePath(run.paths.dataPath, 2), "utf8")).toBe(second);
     expect(run.warnings.join("\n")).toContain(setAsidePath(run.paths.dataPath, 2));
+  });
+
+  it("sends the glossary to the text model, reuses hand fixes while it is the same, and words again when it changes", async () => {
+    const run = setUp("glossary");
+    const glossaryPath = path.join(workDir, "glossary", "talk.glossary.txt");
+    writeFileSync(glossaryPath, "# names\n中島聡\n");
+    await run.make();
+    expect(run.prompts.find((prompt) => prompt.includes("字幕:"))).toContain("用語集:\n中島聡");
+    handFix(run.paths.dataPath, "今日は快晴です");
+    const asked = run.prompts.length;
+    expect((await run.make()).reused).toBe(true);
+    expect(run.prompts).toHaveLength(asked);
+    writeFileSync(glossaryPath, "中島聡\nGraphAI\n");
+    const result = await run.make();
+    expect(result.reused).toBe(false);
+    expect(run.prompts.length).toBeGreaterThan(asked);
+    expect(existsSync(setAsidePath(run.paths.dataPath))).toBe(true);
+  });
+
+  it("keeps hand fixes made without a glossary when the glossary holds only notes", async () => {
+    const run = setUp("glossary-notes");
+    await run.make();
+    handFix(run.paths.dataPath, "今日は快晴です");
+    writeFileSync(path.join(workDir, "glossary-notes", "talk.glossary.txt"), "# nothing yet\n\n");
+    expect((await run.make()).reused).toBe(true);
   });
 
   it("words again when the transcript changed since the hand fixes", async () => {

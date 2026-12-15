@@ -215,6 +215,18 @@ describe("the whisper-cpp transcriber", () => {
     expect(transcript.segments[0]?.words).toHaveLength(6);
   });
 
+  it("adds the vocabulary to the prompt it passes to whisper-cli", async () => {
+    const calls: (readonly string[])[] = [];
+    const run: CommandRunner = (_command, args) => {
+      calls.push(args);
+      writeFileSync(`${args[args.indexOf("-of") + 1] ?? ""}.json`, CPP_JSON);
+      return Promise.resolve("");
+    };
+    await builtinToolkit(run, { model: modelPath }).transcriber.transcribe({ ...audio("vocabulary"), vocabulary: ["中島聡", "GraphAI"] });
+    const prompt = calls.at(0)?.[(calls.at(0)?.indexOf("--prompt") ?? -2) + 1] ?? "";
+    expect(prompt.endsWith("中島聡、GraphAI。")).toBe(true);
+  });
+
   it("stops before running anything when the model is missing, with the command that downloads it", async () => {
     const run: CommandRunner = () => Promise.reject(new Error("no command should run"));
     const missing = path.join(testDir, "none", "ggml-small.bin");

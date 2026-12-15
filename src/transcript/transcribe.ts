@@ -136,7 +136,8 @@ export const checkTranscript = async (
   const transcript = await readTranscript(transcriptPath);
   return withWorkDir(async (workDir) => {
     const audio = await prepareAudio(inputPath, workDir, tools.run);
-    const context: FillContext = { audio, tools, gapOptions: options.gapOptions, vocabulary: await readGlossaryFor(transcriptPath) };
+    const vocabulary = options.fill ? await readGlossaryFor(transcriptPath) : [];
+    const context: FillContext = { audio, tools, gapOptions: options.gapOptions, vocabulary };
     if (!options.fill) {
       return { filled: [], remaining: findGaps(context, transcript) };
     }
