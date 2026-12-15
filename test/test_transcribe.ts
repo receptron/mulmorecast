@@ -41,6 +41,9 @@ const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOut
     if (command === failOn) {
       return Promise.reject(new Error(`${command} failed`));
     }
+    if (command === "ffprobe" && args.includes("frame=pts_time")) {
+      return Promise.resolve("0.000000\n");
+    }
     if (command === "ffprobe") {
       return Promise.resolve(args.includes("-count_packets") ? packetCount : probeOutput);
     }
@@ -62,20 +65,20 @@ describe("transcribe", () => {
   it("works on the video's length, not a longer audio track's, when the stream reports none", async () => {
     const fake = fakeRunner(WHISPER_JSON, undefined, MATROSKA_PROBE_JSON, "25");
     await transcribe("talk.mkv", path.join(testDir, "mkv.transcript.json"), builtinToolkit(fake.run, {}, WHISPER_CLI));
-    expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
-    expect(fake.calls[2]?.args.join(" ")).toContain("apad=whole_dur=1,");
-    expect(fake.calls[3]?.args.join(" ")).toContain("atrim=duration=1,");
+    expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffprobe", "ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
+    expect(fake.calls[3]?.args.join(" ")).toContain("apad=whole_dur=1,");
+    expect(fake.calls[4]?.args.join(" ")).toContain("atrim=duration=1,");
   });
 
   it("extracts audio, runs Whisper on it, writes the parsed transcript and removes its work dir", async () => {
     const fake = fakeRunner(WHISPER_JSON);
     const outputPath = path.join(testDir, "nested", "talk.transcript.json");
     const { transcript, filled, remaining } = await transcribe("talk.mp4", outputPath, builtinToolkit(fake.run, {}, WHISPER_CLI));
-    expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
-    expect(fake.calls[3]?.args[0]).toBe(fake.calls[1]?.args.at(-1));
+    expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
+    expect(fake.calls[4]?.args[0]).toBe(fake.calls[2]?.args.at(-1));
     expect(filled).toEqual([]);
     expect(remaining).toEqual([]);
-    expect(fake.calls[1]?.args.join(" ")).toContain("apad=whole_dur=2");
+    expect(fake.calls[2]?.args.join(" ")).toContain("apad=whole_dur=2");
     expect(transcript.segments[0]?.text).toBe("はい");
     expect(JSON.parse(readFileSync(outputPath, "utf8"))).toEqual(transcript);
     expect(existsSync(workDirOf(fake))).toBe(false);

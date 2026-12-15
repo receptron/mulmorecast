@@ -6,6 +6,7 @@ import { runCommand } from "../src/run_command.js";
 import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
 import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
 import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
+import { probeRecording } from "../src/video/probe_video.js";
 import { MPEG_TS_WRAP_S } from "../src/video/render_filter.js";
 import { renderSegments, type SegmentRenderResult } from "../src/video/render_segments.js";
 import type { PlayedSegment } from "../src/video/segment_plan.js";
@@ -31,6 +32,9 @@ const LATE_AUDIO_S = 0.4;
 const wrapTsPath = path.join(workDir, "wrap.ts");
 const jumpTsPath = path.join(workDir, "jump.ts");
 const JUMP_S = 12;
+const lateMkvPath = path.join(workDir, "late-audio.mkv");
+// Past ffprobe's analysis window, so the stream reports its start as zero.
+const LATE_MKV_AUDIO_S = 6;
 const SHARED_START_S = 2;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
@@ -82,6 +86,10 @@ beforeAll(async () => {
   await ffmpeg([...numberedWithBeep, "-bf", "0", "-avoid_negative_ts", "disabled", "-output_ts_offset", "0", "-mpegts_copyts", "1", wrapTsPath]);
   // MPEG-TS whose timestamps jump 12 s ahead in both streams before the beep, as after a recorder's pause.
   const jump = `PTS+${String(JUMP_S)}/TB*gte(T\\,0.5)`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=8", "-itsoffset", String(LATE_MKV_AUDIO_S), "-f", "lavfi", "-i", BEEPING_SOUND],
+    ...[...encode, "-c:a", "aac", lateMkvPath],
+  ]);
   await ffmpeg([...numberedWithBeep, "-vf", `setpts=${jump}`, "-af", `asetpts=${jump}`, "-fps_mode", "passthrough", "-mpegts_copyts", "1", jumpTsPath]);
 });
 
@@ -212,7 +220,7 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     "extracts the audio for transcription from the first frame when both streams start after zero",
     async () => {
       const wavPath = path.join(workDir, "shared-start.wav");
-      const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(sharedStartPath)));
+      const probe = await probeRecording(runCommand, sharedStartPath);
       expect(probe.videoStart_s).toBeCloseTo(SHARED_START_S, 3);
       await runCommand("ffmpeg", buildExtractAudioArgs(sharedStartPath, wavPath, toRenderTimeline(probe)));
       expect(Math.abs((await beepStart_s(wavPath)) - BEEP_AT_S)).toBeLessThan(FRAME_S);
@@ -223,12 +231,13 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
   );
 
   it(
-    "builds MPEG-TS fixtures whose audio timestamps wrap and whose timestamps jump",
+    "builds fixtures whose audio timestamps wrap, whose timestamps jump, and whose audio start reads as zero",
     async () => {
       const wrap = parseProbe(await runCommand("ffprobe", buildProbeArgs(wrapTsPath)));
       expect(wrap.audioStart_s).toBeGreaterThan(MPEG_TS_WRAP_S / 2);
       const jump = parseProbe(await runCommand("ffprobe", buildProbeArgs(jumpTsPath)));
       expect(jump.videoDuration_s).toBeGreaterThan(JUMP_S);
+      expect(parseProbe(await runCommand("ffprobe", buildProbeArgs(lateMkvPath))).audioStart_s).toBe(0);
     },
     E2E_TIMEOUT_MS,
   );
@@ -238,11 +247,12 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     ["an MPEG-TS's audio starts after its video", () => lateAudioTsPath, BEEP_AT_S + LATE_AUDIO_S],
     ["an MPEG-TS's audio timestamps start just under the wrap", () => wrapTsPath, BEEP_AT_S],
     ["an MPEG-TS's timestamps jump ahead", () => jumpTsPath, BEEP_AT_S],
+    ["a Matroska audio track starts past the probe's window", () => lateMkvPath, BEEP_AT_S + LATE_MKV_AUDIO_S],
   ])(
     "extracts the audio for transcription from the first frame when %s",
     async (_name, fixture, beep_s) => {
       const wavPath = `${fixture()}.wav`;
-      const probe = parseProbe(await runCommand("ffprobe", buildProbeArgs(fixture())));
+      const probe = await probeRecording(runCommand, fixture());
       await runCommand("ffmpeg", buildExtractAudioArgs(fixture(), wavPath, toRenderTimeline(probe)));
       expect(Math.abs((await beepStart_s(wavPath)) - beep_s)).toBeLessThan(FRAME_S);
     },

@@ -9,7 +9,7 @@ import { type FrameRange, toFrameRanges } from "./frame_grid.js";
 import { type LoudnessWindow, parseLoudnessWindows } from "./loudness_windows.js";
 import { type CutOptions, type CutPlan, DEFAULT_CUT_OPTIONS, planCuts, type TimeRange } from "./plan_cuts.js";
 import { toRenderTimeline } from "./probe.js";
-import { probeVideo } from "./probe_video.js";
+import { probeRecording } from "./probe_video.js";
 import { buildAudioFilterScript, buildVideoFilterScript, type RenderTimeline } from "./render_filter.js";
 import { subtractRanges } from "./time_ranges.js";
 
@@ -28,7 +28,7 @@ export interface EditPlan extends Omit<Analysis, "windows"> {
 
 const analyze = async (inputPath: string, options: CutOptions): Promise<Analysis> => {
   // The render ends where the plan does, so the plan has to know where the video itself ends.
-  const probe = await probeVideo(runCommand, inputPath);
+  const probe = await probeRecording(runCommand, inputPath);
   if (!probe.hasAudio) {
     throw new Error(`no audio track in ${inputPath}: silence detection needs one`);
   }

@@ -16,7 +16,7 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
-  // Where the first audio track starts; plans made before it was read have none.
+  // When the first audio track's first decoded sample plays; plans made before it was read have none.
   audioStart_s?: number;
   videoDuration_s: number;
 }
@@ -33,12 +33,16 @@ export const audioOffset_s = (videoStart_s: number, audioStart_s: number): numbe
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a
 // wrap, over a discontinuity), so the audio is placed by where its first sample is, not by what its timestamps say:
-// restarted at its offset from the video, then placed at zero (first_pts counts in the input's rate; zero is in any).
-// A plan made before the audio's start was read places it as it was placed then.
+// restarted at its offset from the video, in whole ticks of its own time base so no sample is lost to truncation,
+// then placed at zero (first_pts counts in the input's rate; zero is in any). A plan made before the audio's start was
+// read places it as it was placed then.
 const placeFirstSample = (sampleRate_hz: number, timeline: RenderTimeline): string[] =>
   timeline.audioStart_s === undefined
     ? [`aresample=${sampleRate_hz}:async=1:first_pts=${Math.round(timeline.videoStart_s * sampleRate_hz)}`]
-    : [`asetpts=PTS-STARTPTS+(${audioOffset_s(timeline.videoStart_s, timeline.audioStart_s).toFixed(6)})/TB`, `aresample=${sampleRate_hz}:async=1:first_pts=0`];
+    : [
+        `asetpts=PTS-STARTPTS+round((${audioOffset_s(timeline.videoStart_s, timeline.audioStart_s).toFixed(6)})/TB)`,
+        `aresample=${sampleRate_hz}:async=1:first_pts=0`,
+      ];
 
 // Puts the first audio sample on the first video frame (padding or trimming the head, since streams can
 // start at different times), pads a short audio track with silence to the video's length or trims a long

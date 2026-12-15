@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/run_command.js";
-import { probeVideo } from "../src/video/probe_video.js";
+import { probeRecording, probeVideo } from "../src/video/probe_video.js";
 
 const WITH_STREAM_DURATION = JSON.stringify({
   streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "1" }, { codec_type: "audio" }],
@@ -42,5 +42,42 @@ describe("probeVideo", () => {
   it("passes on a failed ffprobe", async () => {
     const run: CommandRunner = () => Promise.reject(new Error("ffprobe failed on talk.mkv"));
     await expect(probeVideo(run, "talk.mkv")).rejects.toThrow(/ffprobe failed on talk\.mkv/);
+  });
+});
+
+// Answers the frame probes from the queue in order: the first 64 packets, then the whole track.
+const fakeFrames = (frameReplies: string[]): { run: CommandRunner; calls: (readonly string[])[] } => {
+  const calls: (readonly string[])[] = [];
+  const run: CommandRunner = (_command, args) => {
+    calls.push(args);
+    return Promise.resolve(args.includes("frame=pts_time") ? (frameReplies.shift() ?? "") : WITH_STREAM_DURATION);
+  };
+  return { run, calls };
+};
+
+describe("probeRecording", () => {
+  it("starts the audio at its first decoded frame, read from the track's first packets", async () => {
+    const fake = fakeFrames(["N/A\n6.000000\n6.021333\n"]);
+    expect((await probeRecording(fake.run, "talk.mkv")).audioStart_s).toBe(6);
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[1]).toEqual(expect.arrayContaining(["-select_streams", "a:0", "-read_intervals", "%+#64", "talk.mkv"]));
+  });
+
+  it("reads the whole track when no frame decodes from its first packets", async () => {
+    const fake = fakeFrames(["", "1.256000\n"]);
+    expect((await probeRecording(fake.run, "talk.mp4")).audioStart_s).toBeCloseTo(1.256, 9);
+    expect(fake.calls[2]).not.toContain("-read_intervals");
+  });
+
+  it("keeps the stream's start when no frame decodes at all", async () => {
+    expect((await probeRecording(fakeFrames(["", ""]).run, "talk.mp4")).audioStart_s).toBe(0);
+  });
+
+  it("reads no frames without an audio track", async () => {
+    const fake = fakeFrames([]);
+    const silent = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", duration: "1" }], format: { duration: "1" } });
+    const run: CommandRunner = (command, args) => (args.includes("frame=pts_time") ? fake.run(command, args) : Promise.resolve(silent));
+    expect((await probeRecording(run, "silent.mp4")).audioStart_s).toBeUndefined();
+    expect(fake.calls).toHaveLength(0);
   });
 });

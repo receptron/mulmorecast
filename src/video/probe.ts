@@ -11,7 +11,7 @@ export interface ProbeResult {
   audioDuration_s: number | undefined;
   frameRate: FrameRate;
   videoStart_s: number;
-  // undefined when there is no audio track.
+  // When the first audio sample plays; undefined when there is no audio track.
   audioStart_s: number | undefined;
 }
 
@@ -85,6 +85,20 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   ...(probe.audioStart_s === undefined ? {} : { audioStart_s: probe.audioStart_s }),
   videoDuration_s: probe.videoDuration_s,
 });
+
+// The first frame time in `ffprobe -show_entries frame=pts_time -of csv=p=0`, or undefined when no frame decoded.
+export const parseFirstFrameTime_s = (text: string): number | undefined => {
+  const first = text
+    .split(/\r?\n/u)
+    .map((line) => line.split(",")[0]?.trim() ?? "")
+    .find((field) => field !== "" && Number.isFinite(Number(field)));
+  return first === undefined ? undefined : Number(first);
+};
+
+// A stream's start time is its first packet's, and ffprobe reports zero for one it did not reach while probing; the
+// first decoded frame is when the sound actually starts (after codec delay, and past packets that do not decode).
+export const withFirstAudioFrame = (probe: ProbeResult, firstFrame_s: number | undefined): ProbeResult =>
+  firstFrame_s === undefined || probe.audioStart_s === undefined ? probe : { ...probe, audioStart_s: firstFrame_s };
 
 // Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream.
 export const parsePacketCount = (text: string, inputPath: string): number => {

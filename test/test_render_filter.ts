@@ -44,14 +44,14 @@ describe("audioOffset_s", () => {
 describe("buildAlignedAudioFilters", () => {
   it("restarts the audio at its offset from the first video frame and places it there, whatever its timestamps", () => {
     expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.48, audioStart_s: 1.858667, videoDuration_s: 4.2 })).toEqual([
-      "asetpts=PTS-STARTPTS+(0.378667)/TB",
+      "asetpts=PTS-STARTPTS+round((0.378667)/TB)",
       "aresample=16000:async=1:first_pts=0",
       "apad=whole_dur=4.2",
       "asetpts=N/SR/TB",
       "atrim=duration=4.2",
     ]);
     expect(buildAlignedAudioFilters(48_000, { ...AT_ZERO, audioStart_s: 95_443.696_356 }).slice(0, 2)).toEqual([
-      "asetpts=PTS-STARTPTS+(-0.021333)/TB",
+      "asetpts=PTS-STARTPTS+round((-0.021333)/TB)",
       "aresample=48000:async=1:first_pts=0",
     ]);
   });
