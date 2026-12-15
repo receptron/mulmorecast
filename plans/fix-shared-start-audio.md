@@ -2,34 +2,40 @@
 
 ## Problem
 
-`buildAlignedAudioFilters` places the first audio sample on the first video frame with `aresample=…:async=1:first_pts=…`.
-Every caller reads the recording with `-i` (transcription, loudness analysis, the edit render, the segment render, the
-reference audio). It placed the first sample at the video's absolute start time, but:
+`buildAlignedAudioFilters` places the first audio sample on the first video frame. Every caller that reads the
+recording's audio goes through it (transcription, loudness analysis, the edit render, the segment render, the reference
+audio). It placed the first sample at the video's absolute start (`first_pts = videoStart_s × rate`), which assumes the
+audio's timestamps arrive as they are in the file. They do not: ffmpeg moves them
 
-1. `-i` moves every timestamp back by the input's start, so the audio arrived near zero. A recording whose streams share
-   a start after zero (MPEG-TS, camera files) lost that many seconds from the start of its audio.
-2. For MPEG-TS, ffmpeg recomputes that start from the streams it reads, so an audio-only read of a file whose audio
-   starts after its video loses the audio's delay too. No start ffprobe reports predicts it.
-3. `first_pts` counts in the input's sample rate, not the output's, so a nonzero value moved 48 kHz audio extracted at
-   16 kHz by a third of the intended offset, and a 44.1 kHz track was off in the render too.
+1. back by the input's start (`-i`), so a recording whose streams share a start after zero (MPEG-TS, camera files)
+   lost that much from the start of its audio (#127);
+2. by a start it recomputes from the selected streams for MPEG-TS, so an audio-only read of a TS whose audio starts
+   after its video lost the audio's delay;
+3. across a 33-bit MPEG-TS wrap and over a timestamp discontinuity, which `-copyts` (the first attempt here) passed
+   through as silence.
+
+`first_pts` also counts in the input's sample rate, not the output's, so 48 kHz audio extracted at 16 kHz moved by a
+third of the intended offset.
 
 ## Fix
 
-- The aligned reads use `-copyts` (`alignedInputArgs`), so the audio keeps its own timestamps.
-- The filter moves them so the video's first frame is at zero (`asetpts=PTS-(videoStart_s)/TB`), then places the first
-  sample there with `first_pts=0`, which does not depend on the sample rate.
-- A video that starts at zero gets main's filter string; with `-copyts` it reads the same timestamps, so the audio is
-  main's (compared byte for byte below).
-- The video in the segment render reads the file through `movie`, which keeps the original timestamps; it already
-  trimmed by the video's absolute start and is unchanged. Its seek can land late on MPEG-TS, dropping a segment's
-  first frames; that predates this change and is #131.
+Place the audio by where its first sample is, not by what its timestamps say:
+
+- ffprobe's stream starts give the audio's offset from the video (`audioOffset_s`); two starts more than half a wrap
+  apart are one 33-bit MPEG-TS wrap apart.
+- The filter restarts the audio's timestamps at that offset (`asetpts=PTS-STARTPTS+(offset)/TB`) and places the first
+  sample at zero (`first_pts=0`, the same in any sample rate). ffmpeg's own handling of the input (`-i`, wrap and
+  discontinuity correction) is left as it is.
+- `RenderTimeline.audioStart_s` is optional: a plan saved before it was read places its audio as it did then.
+- The segment render's video opens the file through `movie`, which keeps the original timestamps; it already trimmed by
+  the video's absolute start and is unchanged. Its seek can land late on MPEG-TS; that predates this change (#131).
 
 ## Verification
 
-- Real-ffmpeg tests (`test/test_render_segments_e2e.ts`): a copy of the numbered source with both streams starting
-  after zero (the video at 2 s, the AAC audio a priming frame earlier) keeps its frames and its beep through the segment
-  render and the transcription audio; the transcription audio starts at the first frame for the late-video fixture and
-  for an MPEG-TS whose audio starts after its video. The late-video render test no longer writes over its own fixture.
-- Removing `-copyts`, or the move to the first frame, turns those tests red.
-- For recordings whose video starts at zero, main's commands and this branch's give byte-identical audio: stereo PCM and
-  AAC at 44.1 and 48 kHz, 25 and 29.97 fps, late audio, extracted at 16 kHz and aligned at 48 and 60 kHz.
+- Real-ffmpeg tests (`test/test_render_segments_e2e.ts`): the beep stays on its frame through the segment render and
+  the transcription audio for a copy with both streams after zero, late video, late audio in MPEG-TS, an MPEG-TS whose
+  audio timestamps start just under the wrap, and one whose timestamps jump ahead in both streams.
+- Each part goes red when removed: the offset, the restart at the first sample, the wrap fold, and reading the audio's
+  start at all. The `-copyts` version fails the wrap and jump cases.
+- Where the video starts at zero, main's commands and this branch's give byte-identical audio (stereo PCM and AAC,
+  44.1 and 48 kHz, 25 and 29.97 fps, late audio; extracted at 16 kHz and aligned at 48 and 60 kHz).

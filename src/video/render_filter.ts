@@ -16,23 +16,35 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
+  // Where the first audio track starts; plans made before it was read have none.
+  audioStart_s?: number;
   videoDuration_s: number;
 }
 
-// The input the aligned filters read: -copyts keeps each stream's own timestamps. Without it -i moves them back by the
-// input's start, which ffmpeg recomputes from the selected streams for MPEG-TS, so the audio's offset is lost.
-export const alignedInputArgs = (inputPath: string): string[] => ["-copyts", "-i", inputPath];
+// MPEG-TS timestamps count 90 kHz ticks in 33 bits and wrap after this long.
+export const MPEG_TS_WRAP_S = 2 ** 33 / 90_000;
+
+// How long after the first video frame the audio starts. Streams that look further apart than half a wrap are one
+// wrap apart: an MPEG-TS whose audio starts a moment before zero reports a start just under the wrap.
+export const audioOffset_s = (videoStart_s: number, audioStart_s: number): number => {
+  const offset_s = audioStart_s - videoStart_s;
+  return offset_s - MPEG_TS_WRAP_S * Math.round(offset_s / MPEG_TS_WRAP_S);
+};
+
+// ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a
+// wrap, over a discontinuity), so the audio is placed by where its first sample is, not by what its timestamps say:
+// restarted at its offset from the video, then placed at zero (first_pts counts in the input's rate; zero is in any).
+// A plan made before the audio's start was read places it as it was placed then.
+const placeFirstSample = (sampleRate_hz: number, timeline: RenderTimeline): string[] =>
+  timeline.audioStart_s === undefined
+    ? [`aresample=${sampleRate_hz}:async=1:first_pts=${Math.round(timeline.videoStart_s * sampleRate_hz)}`]
+    : [`asetpts=PTS-STARTPTS+(${audioOffset_s(timeline.videoStart_s, timeline.audioStart_s).toFixed(6)})/TB`, `aresample=${sampleRate_hz}:async=1:first_pts=0`];
 
 // Puts the first audio sample on the first video frame (padding or trimming the head, since streams can
 // start at different times), pads a short audio track with silence to the video's length or trims a long
 // one, and restarts the clock at zero, so audio time t is video time t for analysis, transcription and render.
-// The audio's timestamps are moved so the first frame is at zero, then placed there: first_pts counts in the input's
-// sample rate, which zero does not depend on.
-const fromFirstFrame = (timeline: RenderTimeline): string[] => (timeline.videoStart_s === 0 ? [] : [`asetpts=PTS-(${String(timeline.videoStart_s)})/TB`]);
-
 export const buildAlignedAudioFilters = (sampleRate_hz: number, timeline: RenderTimeline): string[] => [
-  ...fromFirstFrame(timeline),
-  `aresample=${sampleRate_hz}:async=1:first_pts=0`,
+  ...placeFirstSample(sampleRate_hz, timeline),
   `apad=whole_dur=${timeline.videoDuration_s}`,
   "asetpts=N/SR/TB",
   `atrim=duration=${timeline.videoDuration_s}`,

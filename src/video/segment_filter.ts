@@ -1,14 +1,6 @@
 import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn_args.js";
 import { type FrameRate, framesDuration_s } from "./frame_grid.js";
-import {
-  alignedInputArgs,
-  buildAlignedAudioFilters,
-  buildLoudnormFilter,
-  fadeFilters,
-  JOIN_FADE_S,
-  OUTPUT_SAMPLE_RATE_HZ,
-  type RenderTimeline,
-} from "./render_filter.js";
+import { buildAlignedAudioFilters, buildLoudnormFilter, fadeFilters, JOIN_FADE_S, OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
 import { atempoFactors, countOutputFrames, type PlannedSegment } from "./segment_plan.js";
 
 const QUIET_ARGS = ["-hide_banner", "-nostats", "-loglevel", "error", "-y"];
@@ -17,7 +9,7 @@ const FLOAT_WAV_ARGS = ["-c:a", "pcm_f32le", "-rf64", "auto"];
 // Every segment's audio is cut from this file, so it is the input's audio on the video's clock, as long as the video.
 export const buildAlignAudioArgs = (inputPath: string, timeline: RenderTimeline, sampleRate_hz: number, alignedPath: string): string[] => [
   ...QUIET_ARGS,
-  ...[...alignedInputArgs(inputPath), "-map", "0:a:0", "-af", buildAlignedAudioFilters(sampleRate_hz, timeline).join(","), ...FLOAT_WAV_ARGS, alignedPath],
+  ...["-i", inputPath, "-map", "0:a:0", "-af", buildAlignedAudioFilters(sampleRate_hz, timeline).join(","), ...FLOAT_WAV_ARGS, alignedPath],
 ];
 
 const tempoFilters = (speed: number): string =>

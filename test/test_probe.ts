@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePacketCount, parseProbe, withCountedVideoDuration } from "../src/video/probe.js";
+import { parsePacketCount, parseProbe, toRenderTimeline, withCountedVideoDuration } from "../src/video/probe.js";
 
 const VIDEO = '{"codec_type":"video","r_frame_rate":"25/1","start_time":"0.000000"}';
 const AUDIO = '{"codec_type":"audio","r_frame_rate":"0/0"}';
@@ -14,7 +14,16 @@ describe("parseProbe", () => {
       audioDuration_s: 6,
       frameRate: { numerator: 25, denominator: 1 },
       videoStart_s: 0,
+      audioStart_s: 0,
     });
+  });
+
+  it("reads the audio stream's start time, and none without an audio track", () => {
+    const json = probeJson('{"codec_type":"video","r_frame_rate":"25/1","start_time":"1.48"},{"codec_type":"audio","start_time":"1.858667"}');
+    expect(parseProbe(json).audioStart_s).toBeCloseTo(1.858667, 9);
+    expect(toRenderTimeline(parseProbe(json)).audioStart_s).toBeCloseTo(1.858667, 9);
+    expect(parseProbe(probeJson(VIDEO)).audioStart_s).toBeUndefined();
+    expect(toRenderTimeline(parseProbe(probeJson(VIDEO)))).not.toHaveProperty("audioStart_s");
   });
 
   it("reads the video stream's start time", () => {
@@ -23,6 +32,7 @@ describe("parseProbe", () => {
 
   it.each(['"N/A"', "null"])("treats a missing start time (%s) as zero", (startTime) => {
     expect(parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"25/1","start_time":${startTime}}`)).videoStart_s).toBe(0);
+    expect(parseProbe(probeJson(`${VIDEO},{"codec_type":"audio","start_time":${startTime}}`)).audioStart_s).toBe(0);
   });
 
   it("rejects a video track with no frame rate", () => {

@@ -11,6 +11,8 @@ export interface ProbeResult {
   audioDuration_s: number | undefined;
   frameRate: FrameRate;
   videoStart_s: number;
+  // undefined when there is no audio track.
+  audioStart_s: number | undefined;
 }
 
 const readPositive = (value: unknown): number | undefined => {
@@ -52,8 +54,8 @@ const readFrameRate = (videoStream: Record<string, unknown>): FrameRate => {
 };
 
 // ffprobe prints "N/A" when a container has no start time; the timeline then starts at zero.
-const readStart_s = (videoStream: Record<string, unknown>): number => {
-  const start_s = Number(videoStream["start_time"]);
+const readStart_s = (stream: Record<string, unknown>): number => {
+  const start_s = Number(stream["start_time"]);
   return Number.isFinite(start_s) ? start_s : 0;
 };
 
@@ -73,12 +75,14 @@ export const parseProbe = (json: string): ProbeResult => {
     audioDuration_s: readAudioDuration_s(audioStream, parsed["format"]),
     frameRate: readFrameRate(videoStream),
     videoStart_s: readStart_s(videoStream),
+    audioStart_s: audioStream === undefined ? undefined : readStart_s(audioStream),
   };
 };
 
 export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   frameRate: probe.frameRate,
   videoStart_s: probe.videoStart_s,
+  ...(probe.audioStart_s === undefined ? {} : { audioStart_s: probe.audioStart_s }),
   videoDuration_s: probe.videoDuration_s,
 });
 

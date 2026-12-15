@@ -6,7 +6,7 @@ describe("buildExtractAudioArgs", () => {
     const timeline = { frameRate: { numerator: 25, denominator: 1 }, videoStart_s: 0.5, videoDuration_s: 10 };
     const args = buildExtractAudioArgs("in.mp4", "work/a.wav", timeline);
     expect(args.join(" ")).toContain(
-      "-copyts -i in.mp4 -map 0:a:0 -vn -af asetpts=PTS-(0.5)/TB,aresample=16000:async=1:first_pts=0,apad=whole_dur=10,asetpts=N/SR/TB,atrim=duration=10 -ac 1 -c:a pcm_s16le work/a.wav",
+      "-i in.mp4 -map 0:a:0 -vn -af aresample=16000:async=1:first_pts=8000,apad=whole_dur=10,asetpts=N/SR/TB,atrim=duration=10 -ac 1 -c:a pcm_s16le work/a.wav",
     );
   });
 });

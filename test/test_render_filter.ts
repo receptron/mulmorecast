@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  alignedInputArgs,
+  audioOffset_s,
   buildAlignedAudioFilters,
   buildAudioFilterScript,
   buildAudioJoinGraph,
   buildSelectExpression,
   buildVideoFilterScript,
+  MPEG_TS_WRAP_S,
 } from "../src/video/render_filter.js";
 
 const PAL = { numerator: 25, denominator: 1 };
@@ -22,37 +23,50 @@ describe("buildSelectExpression", () => {
   });
 });
 
+describe("audioOffset_s", () => {
+  it.each([
+    ["audio after the video", 1.48, 1.858667, 0.378667],
+    ["audio before the video", 1.48, 1.458667, -0.021333],
+    ["both at zero", 0, 0, 0],
+    ["a negative video start", -0.3, -0.121333, 0.178667],
+    ["audio a moment before a wrap's zero", 0, 95_443.696_356, -0.021_333],
+    ["video a moment before a wrap's zero", 95_443.6, 0.2, 0.317_689],
+  ])("measures %s", (_name, videoStart_s, audioStart_s, expected_s) => {
+    expect(audioOffset_s(videoStart_s, audioStart_s)).toBeCloseTo(expected_s, 5);
+  });
+
+  it("is the same on either side of a wrap", () => {
+    expect(audioOffset_s(1, 1.5 + MPEG_TS_WRAP_S)).toBeCloseTo(0.5, 6);
+    expect(audioOffset_s(1 + MPEG_TS_WRAP_S, 1.5)).toBeCloseTo(0.5, 6);
+  });
+});
+
 describe("buildAlignedAudioFilters", () => {
-  it("starts audio at the first video frame, pads or trims it to the video's length and restarts the clock", () => {
-    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.5, videoDuration_s: 4.2 })).toEqual([
-      "asetpts=PTS-(1.5)/TB",
+  it("restarts the audio at its offset from the first video frame and places it there, whatever its timestamps", () => {
+    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.48, audioStart_s: 1.858667, videoDuration_s: 4.2 })).toEqual([
+      "asetpts=PTS-STARTPTS+(0.378667)/TB",
       "aresample=16000:async=1:first_pts=0",
+      "apad=whole_dur=4.2",
+      "asetpts=N/SR/TB",
+      "atrim=duration=4.2",
+    ]);
+    expect(buildAlignedAudioFilters(48_000, { ...AT_ZERO, audioStart_s: 95_443.696_356 }).slice(0, 2)).toEqual([
+      "asetpts=PTS-STARTPTS+(-0.021333)/TB",
+      "aresample=48000:async=1:first_pts=0",
+    ]);
+  });
+
+  it("places audio from a plan made before the audio's start was read as it was placed then", () => {
+    expect(buildAlignedAudioFilters(16_000, { frameRate: PAL, videoStart_s: 1.5, videoDuration_s: 4.2 })).toEqual([
+      "aresample=16000:async=1:first_pts=24000",
       "apad=whole_dur=4.2",
       "asetpts=N/SR/TB",
       "atrim=duration=4.2",
     ]);
   });
 
-  it("moves the audio by a negative video start time too", () => {
-    expect(buildAlignedAudioFilters(48_000, { frameRate: PAL, videoStart_s: -0.5, videoDuration_s: 1 }).slice(0, 2)).toEqual([
-      "asetpts=PTS-(-0.5)/TB",
-      "aresample=48000:async=1:first_pts=0",
-    ]);
-  });
-
-  it("leaves the timestamps of a video that starts at zero as they are, with one resampler", () => {
-    expect(buildAlignedAudioFilters(16_000, AT_ZERO)).toEqual([
-      "aresample=16000:async=1:first_pts=0",
-      "apad=whole_dur=6",
-      "asetpts=N/SR/TB",
-      "atrim=duration=6",
-    ]);
-  });
-});
-
-describe("alignedInputArgs", () => {
-  it("keeps the streams' own timestamps, which the aligned filters count from", () => {
-    expect(alignedInputArgs("talk.ts")).toEqual(["-copyts", "-i", "talk.ts"]);
+  it("keeps a negative video start time as a negative first sample", () => {
+    expect(buildAlignedAudioFilters(48_000, { frameRate: PAL, videoStart_s: -0.5, videoDuration_s: 1 })[0]).toBe("aresample=48000:async=1:first_pts=-24000");
   });
 });
 
