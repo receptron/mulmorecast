@@ -14,6 +14,8 @@ export interface CaptionsInputs {
   handTelops: readonly Telop[];
   // Absent when there is none, so captions made before glossaries existed keep their hand fixes.
   glossary?: readonly string[];
+  // What the reference transcription was made from, when one was asked for.
+  reference?: string;
 }
 
 // Rules without decoration show no topics whatever the style says, so only the flag that takes effect counts.

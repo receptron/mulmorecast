@@ -21,13 +21,19 @@ export interface CaptionFilePaths {
   srtPath: string;
   videoPath: string;
   dataPath: string;
+  referencePath?: string;
 }
 
 // An SRT, its data file and a copy of the edited video with captions, telops and topic labels burned in.
 export const makeCaptionsFor = async (request: CaptionsStepRequest, tools: Toolkit): Promise<{ captions: CaptionResult; paths: CaptionFilePaths }> => {
   const outputPaths = buildOutputPaths(request.inputPath, request.outputDir);
   const style: CaptionStyle = await readStyle(request.stylePath, DEFAULT_CAPTION_OPTIONS.style, parseCaptionStyle);
-  const paths = { srtPath: outputPaths.captions, videoPath: outputPaths.captionedVideo, dataPath: outputPaths.captionsData };
+  const paths = {
+    srtPath: outputPaths.captions,
+    videoPath: outputPaths.captionedVideo,
+    dataPath: outputPaths.captionsData,
+    ...(tools.reference === undefined ? {} : { referencePath: outputPaths.reference }),
+  };
   const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
   const rules = findCaptionRules(request.rules) ?? DEFAULT_CAPTION_RULES;
   const captions = await makeCaptions(
