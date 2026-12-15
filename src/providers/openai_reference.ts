@@ -42,8 +42,9 @@ const send = async (form: FormData, settings: ReferenceSettings, apiKey: string,
     // Only the status: anything in the body, even an error code, is the service's text and may echo the request.
     throw new ReferenceRequestError(`HTTP ${String(response.status)}`);
   }
-  return response.json().catch(() => {
-    throw new ReferenceRequestError("the reply was not JSON");
+  // Only a reply that is not JSON is reported as such; a read cut off by the timeout or a cancel is reported as that.
+  return response.json().catch((error: unknown) => {
+    throw error instanceof SyntaxError ? new ReferenceRequestError("the reply was not JSON") : error;
   });
 };
 
@@ -84,8 +85,9 @@ export const createOpenAiReference = (settings: ReferenceSettings, env: NodeJS.P
   model: settings.model,
   identity: referenceIdentity(settings),
   transcribe: async (audio) => {
-    const apiKey = env[settings.apiKeyEnv];
-    if (apiKey === undefined || apiKey.trim() === "") {
+    // Trimmed once, so the key checked against the reply is the key the header carries (Node trims header values).
+    const apiKey = env[settings.apiKeyEnv]?.trim();
+    if (apiKey === undefined || apiKey === "") {
       throw new Error(`reference transcription needs an API key in the environment variable ${settings.apiKeyEnv}`);
     }
     const reply = await post(await formFor(audio.path, settings, audio.vocabulary), settings, apiKey, fetchAudio);

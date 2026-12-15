@@ -14,7 +14,7 @@ Give it one recorded talk or interview and it makes:
 | blog      | the interview as an edited transcript: dialog by speaker, in sections, with YouTube chapters                   |
 | publish   | text to paste when uploading: YouTube titles, description with chapters, tags; each short's title and hashtags |
 
-Transcription (local Whisper), cutting, face detection and rendering all run on your machine. Only the transcript, and the glossary if you write one, go to the text model (Claude Code by default); frames never leave the machine. The one exception is opt-in: with `reference` set in `mulmorecast.config.json`, `captions` sends the edited video's audio (not its frames), and the glossary's terms as hints, to OpenAI (or the `baseUrl` you set) for a second transcription.
+Transcription (local Whisper), cutting, face detection and rendering all run on your machine. Only the transcript, and the glossary if you write one, go to the text model (Claude Code by default); frames never leave the machine. The one exception is opt-in: with `reference` set in `mulmorecast.config.json`, `captions` sends the audio (not the frames) of the video it is given, normally the edited one, and the glossary's terms as hints, to OpenAI (or the `baseUrl` you set) for a second transcription.
 
 Design notes: https://github.com/isamu/lab/blob/main/ideas/video-to-multi-output.md
 

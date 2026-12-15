@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isRecord } from "../is_record.js";
 import { glossaryLine } from "../transcript/glossary.js";
 import type { ProviderOptions } from "./types.js";
@@ -97,8 +98,12 @@ export const readReferenceSettings = (options: ProviderOptions): ReferenceSettin
 // A base URL can carry a signed query, which must not be printed.
 export const shownEndpoint = (endpoint: URL): string => `${endpoint.origin}${endpoint.pathname}`;
 
+// A query can choose another backend behind a proxy; only its digest is kept, as it may be signed.
+const queryDigest = (endpoint: URL): string => (endpoint.search === "" ? "" : ` ${createHash("sha256").update(endpoint.search).digest("hex")}`);
+
 // Everything besides the audio and the glossary that changes what comes back, so a change sends the audio again.
-export const referenceIdentity = (settings: ReferenceSettings): string => `${settings.model} ${settings.language} ${shownEndpoint(settings.endpoint)}`;
+export const referenceIdentity = (settings: ReferenceSettings): string =>
+  `${settings.model} ${settings.language} ${shownEndpoint(settings.endpoint)}${queryDigest(settings.endpoint)}`;
 
 // The API refuses a whole request whose keyword holds one of these.
 const UNSENDABLE_KEYWORD = /[<>\r\n]/u;

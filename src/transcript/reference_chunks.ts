@@ -23,9 +23,12 @@ const spokenRanges = (transcript: Transcript): TimeRange[] =>
         : [...joined, range];
     }, []);
 
+// Below this a remainder is a rounding error in the times, not audio.
+const TIME_TOLERANCE_S = 1e-6;
+
 // A span longer than chunk_s is cut into pieces of chunk_s, back to back.
 const splitLong = (range: TimeRange, chunk_s: number): TimeRange[] => {
-  const count = Math.ceil((range.end_s - range.start_s) / chunk_s);
+  const count = Math.ceil((range.end_s - range.start_s - TIME_TOLERANCE_S) / chunk_s);
   return Array.from({ length: Math.max(1, count) }, (_unused, index) => ({
     start_s: range.start_s + index * chunk_s,
     end_s: Math.min(range.end_s, range.start_s + (index + 1) * chunk_s),

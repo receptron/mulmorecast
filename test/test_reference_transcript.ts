@@ -11,7 +11,7 @@ import type { Cue } from "../src/captions/cues.js";
 import { parseConfig } from "../src/providers/config.js";
 import { createOpenAiReference, type Fetch } from "../src/providers/openai_reference.js";
 import { CONFIG_FILE_NAME, loadToolkit } from "../src/providers/load_toolkit.js";
-import { readReferenceSettings, transcriptionFields } from "../src/providers/reference_request.js";
+import { readReferenceSettings, referenceIdentity, transcriptionFields } from "../src/providers/reference_request.js";
 import type { ReferenceTranscriber, Toolkit } from "../src/providers/types.js";
 import { makeCaptionsFor } from "../src/steps/captions_step.js";
 import { referenceFor, referenceMadeFrom } from "../src/transcript/reference.js";
@@ -59,6 +59,11 @@ describe("planReferenceChunks", () => {
       [120.2, 240.2],
       [240.2, 320.5],
     ]);
+  });
+
+  it("does not plan a piece for a rounding error in a segment just over a chunk", () => {
+    expect(planReferenceChunks(transcriptOf(segment(8.02, 128.02, "x")), 120)).toEqual([{ start_s: 7.52, end_s: 128.52 }]);
+    expect(planReferenceChunks(transcriptOf(segment(8, 128.1, "x")), 120)).toHaveLength(2);
   });
 
   it("orders the segments and joins overlapping ones before cutting", () => {
@@ -140,6 +145,14 @@ describe("reference request", () => {
     expect(() => readReferenceSettings({ baseUrl: "http://proxy.example/v1" })).toThrow("https");
     expect(() => readReferenceSettings({ baseUrl: "ftp://proxy.example/v1" })).toThrow("https");
     expect(() => readReferenceSettings({ baseUrl: "https://user:pass@proxy.example/v1" })).toThrow("password");
+  });
+
+  it("tells transcribers behind one proxy apart by the address's query, without keeping the query itself", () => {
+    const one = referenceIdentity(readReferenceSettings({ baseUrl: "https://proxy.example/v1?deployment=one" }));
+    const two = referenceIdentity(readReferenceSettings({ baseUrl: "https://proxy.example/v1?deployment=two" }));
+    expect(one).not.toBe(two);
+    expect(one).not.toContain("deployment");
+    expect(referenceIdentity(readReferenceSettings({}))).toBe("gpt-transcribe ja https://api.openai.com/v1/audio/transcriptions");
   });
 
   it("refuses the diarizing model, which takes no prompt", () => {
@@ -256,6 +269,30 @@ describe("createOpenAiReference", () => {
     const echoed = await failureOf(fakeFetch(() => Response.json({ text: `heard ${KEY}` }), []));
     expect(String(echoed)).toContain("contained the API key");
     expect(String(echoed)).not.toContain(KEY);
+  });
+
+  it("checks the reply against the key the header carried, even with spaces around it in the environment", async () => {
+    const echoing = createOpenAiReference(readReferenceSettings({}), { OPENAI_API_KEY: " sk-fake " }, (_input, init) =>
+      Promise.resolve(Response.json({ text: new Headers(init.headers).get("Authorization") ?? "" })),
+    );
+    await expect(echoing.transcribe({ path: audioPath, vocabulary: [] })).rejects.toThrow("contained the API key");
+  });
+
+  it("reports a reply cut off by the timeout as a timeout, not as malformed", async () => {
+    const stalled: Fetch = (_input, init) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start: (controller) => {
+              init.signal?.addEventListener("abort", () => {
+                controller.error(new Error("aborted"));
+              });
+            },
+          }),
+        ),
+      );
+    const reference = createOpenAiReference(readReferenceSettings({ timeout_ms: 15 }), { OPENAI_API_KEY: "k" }, stalled);
+    await expect(reference.transcribe({ path: audioPath, vocabulary: [] })).rejects.toThrow("no answer within 15 ms");
   });
 
   it("does not follow a redirect", async () => {
@@ -492,6 +529,28 @@ describe("the captions step with a reference from the config", () => {
     expect(posted).toHaveLength(sent);
     expect(captionPrompts(prompts)).toHaveLength(0);
     expect(existsSync(path.join(dir, "talk.edited.reference.json"))).toBe(false);
+  });
+
+  it("words hand-fixed captions again when the reference would be heard differently", async () => {
+    const { dir, posted } = setUp("transition", { reference: { provider: "openai" } });
+    await runCaptions(dir, []);
+    const dataPath = path.join(dir, "talk.edited.captions.json");
+    const first: unknown = JSON.parse(readFileSync(dataPath, "utf8"));
+    writeFileSync(dataPath, JSON.stringify({ ...(typeof first === "object" ? first : {}), handFixed: true }));
+    writeFileSync(path.join(dir, CONFIG_FILE_NAME), JSON.stringify({ reference: { provider: "openai", options: { language: "en" } } }));
+    const sent = posted.length;
+    const prompts: string[] = [];
+    await runCaptions(dir, prompts);
+    expect(posted.length).toBeGreaterThan(sent);
+    expect(captionPrompts(prompts).length).toBeGreaterThan(0);
+    const second: unknown = JSON.parse(readFileSync(dataPath, "utf8"));
+    const madeFromOf = (data: unknown): unknown =>
+      typeof data === "object" && data !== null
+        ? Object.entries(data)
+            .find(([key]) => key === "madeFrom")
+            ?.at(1)
+        : undefined;
+    expect(madeFromOf(second)).not.toBe(madeFromOf(first));
   });
 
   it("sends nothing and keeps no reference when the config has none", async () => {
