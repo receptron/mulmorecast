@@ -58,7 +58,7 @@ const GLOSSARY_RULE = "- 「用語集」は話に出てくる名前や用語の�
 const glossarySection = (glossary: readonly string[]): string[] => (glossary.length === 0 ? [] : ["", "用語集:", glossaryLine(glossary)]);
 
 const REFERENCE_RULE =
-  "- 「別の音声認識の書き起こし」は、同じ音声を別の、より正確なことが多いモデルで書き起こしたものです。聞き間違いや名前の表記が食い違うときは、こちらを優先してください。字幕の時刻と区切りは変えないでください。";
+  "- 「別の音声認識の書き起こし」は、同じ音声を別の、より正確なことが多いモデルで書き起こしたものです。聞き間違いや名前の表記が食い違うときは、こちらを優先してください。ただし、用語集にある名前や用語は用語集の表記にしてください。字幕の時刻と区切りは変えないでください。";
 
 const referenceSection = (reference: Transcript | undefined): string[] =>
   reference === undefined ? [] : ["", "別の音声認識の書き起こし:", formatTranscriptLines(reference)];

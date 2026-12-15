@@ -31,12 +31,40 @@ const readText = (options: ProviderOptions, key: string): string | undefined => 
   return value;
 };
 
+// Node's timers take at most this many milliseconds; a longer wait would fire at once.
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 const readTimeout = (options: ProviderOptions): number => {
-  const value = new Map(Object.entries(options)).get("timeout_ms") ?? DEFAULTS.timeout_ms;
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new Error('reference: option "timeout_ms" must be a positive number');
+  const entries = new Map(Object.entries(options));
+  const value = entries.has("timeout_ms") ? entries.get("timeout_ms") : DEFAULTS.timeout_ms;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_TIMEOUT_MS) {
+    throw new Error(`reference: option "timeout_ms" must be a whole number of milliseconds from 1 to ${String(MAX_TIMEOUT_MS)}`);
   }
   return value;
+};
+
+// The diarizing model refuses a prompt and needs a chunking setting, which this request does not send.
+const UNSUPPORTED_MODEL = "diarize";
+
+const readModel = (options: ProviderOptions): string => {
+  const model = readText(options, "model") ?? DEFAULTS.model;
+  if (model.includes(UNSUPPORTED_MODEL)) {
+    throw new Error(`reference: model "${model}" is not supported; use gpt-transcribe, gpt-4o-transcribe or whisper-1`);
+  }
+  return model;
+};
+
+const LOCAL_HOSTS: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
+
+// The audio and the key go only where the URL says: over HTTPS, or plain HTTP to this machine.
+const requireSafeDestination = (endpoint: URL): void => {
+  if (endpoint.username !== "" || endpoint.password !== "") {
+    throw new Error('reference: option "baseUrl" must not carry a user name or password; the key is read from apiKeyEnv');
+  }
+  const local = endpoint.protocol === "http:" && LOCAL_HOSTS.includes(endpoint.hostname);
+  if (endpoint.protocol !== "https:" && !local) {
+    throw new Error('reference: option "baseUrl" must be an https URL (plain http only to localhost)');
+  }
 };
 
 const trimTrailingSlashes = (text: string): string => (text.endsWith("/") ? trimTrailingSlashes(text.slice(0, -1)) : text);
@@ -46,6 +74,7 @@ const transcriptionsEndpoint = (baseUrl: string): URL => {
   if (endpoint === undefined) {
     throw new Error('reference: option "baseUrl" must be a URL');
   }
+  requireSafeDestination(endpoint);
   endpoint.pathname = `${trimTrailingSlashes(endpoint.pathname)}/audio/transcriptions`;
   endpoint.hash = "";
   return endpoint;
@@ -57,7 +86,7 @@ export const readReferenceSettings = (options: ProviderOptions): ReferenceSettin
     throw new Error(`reference: unknown option "${unknownKey}" (known: ${KNOWN_KEYS.join(", ")})`);
   }
   return {
-    model: readText(options, "model") ?? DEFAULTS.model,
+    model: readModel(options),
     language: readText(options, "language") ?? DEFAULTS.language,
     endpoint: transcriptionsEndpoint(readText(options, "baseUrl") ?? DEFAULTS.baseUrl),
     apiKeyEnv: readText(options, "apiKeyEnv") ?? DEFAULTS.apiKeyEnv,
@@ -65,8 +94,11 @@ export const readReferenceSettings = (options: ProviderOptions): ReferenceSettin
   };
 };
 
-// A base URL can carry a user:password or a signed query, which must not be printed.
+// A base URL can carry a signed query, which must not be printed.
 export const shownEndpoint = (endpoint: URL): string => `${endpoint.origin}${endpoint.pathname}`;
+
+// Everything besides the audio and the glossary that changes what comes back, so a change sends the audio again.
+export const referenceIdentity = (settings: ReferenceSettings): string => `${settings.model} ${settings.language} ${shownEndpoint(settings.endpoint)}`;
 
 // The API refuses a whole request whose keyword holds one of these.
 const UNSENDABLE_KEYWORD = /[<>\r\n]/u;

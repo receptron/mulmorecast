@@ -32,7 +32,7 @@ export const makeCaptionsFor = async (request: CaptionsStepRequest, tools: Toolk
     srtPath: outputPaths.captions,
     videoPath: outputPaths.captionedVideo,
     dataPath: outputPaths.captionsData,
-    referencePath: outputPaths.reference,
+    ...(tools.reference === undefined ? {} : { referencePath: outputPaths.reference }),
   };
   const handTelops: readonly Telop[] = (await readIfPresent(outputPaths.telops, parseTelopsFile)) ?? [];
   const rules = findCaptionRules(request.rules) ?? DEFAULT_CAPTION_RULES;

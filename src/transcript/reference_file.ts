@@ -1,5 +1,6 @@
 import { hashSource } from "../hand_fixes.js";
 import { isRecord } from "../is_record.js";
+import type { TimeRange } from "../video/plan_cuts.js";
 import type { Transcript } from "./transcript.js";
 
 export interface ReferenceChunk {
@@ -15,9 +16,14 @@ export interface ReferenceFile {
   chunks: ReferenceChunk[];
 }
 
-// The same transcript, model and glossary would send the same audio with the same hints.
-export const referenceSource = (transcript: Transcript, model: string, vocabulary: readonly string[]): string =>
-  hashSource({ segments: transcript.segments.map((segment) => [segment.start_s, segment.end_s]), model, vocabulary });
+// The same pieces of the same recording, sent with the same hints to the same transcriber, would come back the same.
+export const referenceSource = (inputs: { ranges: readonly TimeRange[]; videoBytes: number | null; identity: string; vocabulary: readonly string[] }): string =>
+  hashSource({
+    ranges: inputs.ranges.map((range) => [range.start_s, range.end_s]),
+    videoBytes: inputs.videoBytes,
+    identity: inputs.identity,
+    vocabulary: inputs.vocabulary,
+  });
 
 const isChunk = (value: unknown): value is ReferenceChunk =>
   isRecord(value) &&
@@ -40,6 +46,10 @@ export const parseReferenceFile = (jsonText: string): ReferenceFile => {
 };
 
 export const serializeReferenceFile = (file: ReferenceFile): string => `${JSON.stringify(file, null, 2)}\n`;
+
+// A reference with nothing said in it is left out of the prompt, rule and all.
+export const withSpeech = (reference: Transcript | undefined): Transcript | undefined =>
+  reference?.segments.some((segment) => segment.text.trim() !== "") === true ? reference : undefined;
 
 // One segment a piece, without words: the reference is read as text beside the captions, never timed by it.
 export const referenceTranscript = (file: ReferenceFile, language: string): Transcript => ({

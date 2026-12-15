@@ -5,8 +5,8 @@ import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
 import { hasSpeech, readCorrectedTranscript, readGlossaryFor } from "../transcript/read_transcript.js";
-import { referenceFor } from "../transcript/reference.js";
-import { referenceSource, referenceTranscript } from "../transcript/reference_file.js";
+import { referenceFor, referenceMadeFrom } from "../transcript/reference.js";
+import { referenceTranscript, withSpeech } from "../transcript/reference_file.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
 import { decideHandFixes } from "../hand_fixes.js";
@@ -85,7 +85,7 @@ const editBatch = async (batch: readonly Cue[], sources: CaptionSources, rules: 
         transcriptForBatch(sources.transcript, batch),
         rules,
         sources.glossary,
-        sources.reference === undefined ? undefined : transcriptForBatch(sources.reference, batch),
+        sources.reference === undefined ? undefined : withSpeech(transcriptForBatch(sources.reference, batch)),
       ),
     ),
     batch,
@@ -234,7 +234,7 @@ const reuseCaptions = (saved: CaptionsData): CaptionResult => ({ cues: saved.cue
 const optionalReference = (reference: Transcript | undefined): { reference?: Transcript } => (reference === undefined ? {} : { reference });
 
 // Hand-fixed words are burned again while everything they were made from is unchanged.
-const referenceJobFor = (inputPath: string, transcript: Transcript, paths: CaptionPaths, glossary: readonly string[], tools: Toolkit) => {
+const referenceJobFor = async (inputPath: string, transcript: Transcript, paths: CaptionPaths, glossary: readonly string[], tools: Toolkit) => {
   const { reference } = tools;
   if (reference === undefined) {
     return undefined;
@@ -243,10 +243,10 @@ const referenceJobFor = (inputPath: string, transcript: Transcript, paths: Capti
     throw new Error("a reference transcriber was given without a path to keep its transcription in");
   }
   const job = { videoPath: inputPath, transcript, referencePath: paths.referencePath, vocabulary: glossary };
-  return { job, tools: { run: tools.run, reference }, madeFrom: referenceSource(transcript, reference.model, glossary) };
+  return { job, tools: { run: tools.run, reference }, madeFrom: await referenceMadeFrom(job, reference) };
 };
 
-type ReferenceJobPlan = ReturnType<typeof referenceJobFor>;
+type ReferenceJobPlan = Awaited<ReturnType<typeof referenceJobFor>>;
 
 const hearReference = async (plan: ReferenceJobPlan, language: string): Promise<Transcript | undefined> =>
   plan === undefined ? undefined : referenceTranscript(await referenceFor(plan.job, plan.tools), language);
@@ -254,7 +254,7 @@ const hearReference = async (plan: ReferenceJobPlan, language: string): Promise<
 const captionsFor = async (inputPath: string, transcript: Transcript, transcriptPath: string, paths: CaptionPaths, options: CaptionOptions, tools: Toolkit) => {
   const { rules, cuesPerBatch, handTelops } = options;
   const glossary = await readGlossaryFor(transcriptPath);
-  const reference = referenceJobFor(inputPath, transcript, paths, glossary, tools);
+  const reference = await referenceJobFor(inputPath, transcript, paths, glossary, tools);
   const inputs = {
     rules: rules.name,
     showTopics: options.style.showTopics,
@@ -269,7 +269,7 @@ const captionsFor = async (inputPath: string, transcript: Transcript, transcript
   if (decision.setsAsideHandFixes) {
     const keptPath = await setAside(paths.dataPath);
     options.warn(
-      `the hand fixes in ${paths.dataPath} were made from another transcript, caption rules or hand telops, or --regenerate was given: kept in ${keptPath}, captions worded again`,
+      `the hand fixes in ${paths.dataPath} were made from other caption inputs (transcript, caption rules, hand telops, topic labels, glossary or reference), or --regenerate was given: kept in ${keptPath}, captions worded again`,
     );
   }
   if (saved !== undefined && decision.plan === "reuse") {

@@ -38,7 +38,7 @@
 
 ## 形式
 
-**別の書き起こし**（`*.reference.json`）: `{ "madeFrom", "model", "chunks": [{ "start_s", "end_s", "text" }] }`。音声の区切りごとに OpenAI が聞き取った文です。`madeFrom` は文字起こしの区切りの時刻、モデル、用語集から計算した値で、これが合う間は `captions` は音声を送らずにこのファイルを使います。
+**別の書き起こし**（`*.reference.json`）: `{ "madeFrom", "model", "chunks": [{ "start_s", "end_s", "text" }] }`。音声の区切りごとに OpenAI が聞き取った文です。音声そのものは残しません。`madeFrom` は送る区切り、編集後の動画の大きさ（バイト数）、用語集、モデル・言語・送り先から計算した値で、これが合う間は `captions` は音声を送らずにこのファイルを使います。
 
 **文字起こし**（`*.transcript.json`）: 区切りと単語、時刻は秒。
 

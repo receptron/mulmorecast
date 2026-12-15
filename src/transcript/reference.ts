@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { currentAbortSignal } from "../command_signal.js";
 import type { CommandRunner } from "../run_command.js";
 import type { ReferenceTranscriber } from "../providers/types.js";
 import { readIfPresent } from "../side_files.js";
 import type { TimeRange } from "../video/plan_cuts.js";
+import { buildReferenceAudioArgs } from "./reference_audio_args.js";
 import { planReferenceChunks } from "./reference_chunks.js";
 import { parseReferenceFile, type ReferenceChunk, type ReferenceFile, referenceSource, serializeReferenceFile } from "./reference_file.js";
 import type { Transcript } from "./transcript.js";
@@ -16,34 +18,47 @@ export interface ReferenceJob {
   vocabulary: readonly string[];
 }
 
-// Only the sound leaves the machine, mono at speech quality and losslessly packed, well under the API's file limit.
-export const buildReferenceAudioArgs = (videoPath: string, range: TimeRange, outputPath: string): string[] => [
-  ...["-hide_banner", "-nostats", "-loglevel", "error", "-y"],
-  ...["-ss", range.start_s.toFixed(3), "-to", range.end_s.toFixed(3), "-i", videoPath],
-  ...["-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "flac"],
-  outputPath,
-];
+interface ReferenceTools {
+  run: CommandRunner;
+  reference: ReferenceTranscriber;
+}
 
-const hearChunk = async (
-  job: ReferenceJob,
-  range: TimeRange,
-  index: number,
-  tools: { run: CommandRunner; reference: ReferenceTranscriber },
-  workDir: string,
-) => {
+// The API takes files up to 25 MB; a piece is about two minutes, far below it, unless the planning above went wrong.
+const MAX_UPLOAD_BYTES = 25_000_000;
+
+const sizeOf = async (filePath: string): Promise<number | null> => {
+  try {
+    return (await stat(filePath)).size;
+  } catch {
+    return null;
+  }
+};
+
+// What the saved reference and the hand-fix check are made from: the pieces that would be sent, the recording's
+// size (a replaced recording with the same timings), the glossary, and the model, language and address.
+export const referenceMadeFrom = async (job: ReferenceJob, reference: ReferenceTranscriber): Promise<string> =>
+  referenceSource({
+    ranges: planReferenceChunks(job.transcript),
+    videoBytes: await sizeOf(job.videoPath),
+    identity: reference.identity,
+    vocabulary: job.vocabulary,
+  });
+
+const hearChunk = async (job: ReferenceJob, range: TimeRange, index: number, tools: ReferenceTools, workDir: string) => {
   const audioPath = path.join(workDir, `chunk-${String(index)}.flac`);
   await tools.run("ffmpeg", buildReferenceAudioArgs(job.videoPath, range, audioPath));
+  const bytes = (await stat(audioPath)).size;
+  if (bytes > MAX_UPLOAD_BYTES) {
+    throw new Error(`the reference audio for ${range.start_s.toFixed(1)}-${range.end_s.toFixed(1)} s is ${String(bytes)} bytes, over the API's limit`);
+  }
+  currentAbortSignal()?.throwIfAborted();
   const text = await tools.reference.transcribe({ path: audioPath, vocabulary: job.vocabulary });
   await rm(audioPath, { force: true });
   return { ...range, text };
 };
 
 // One piece at a time: a long talk is many requests, and the service limits how many run at once.
-const hearAll = async (
-  job: ReferenceJob,
-  ranges: readonly TimeRange[],
-  tools: { run: CommandRunner; reference: ReferenceTranscriber },
-): Promise<ReferenceChunk[]> => {
+const hearAll = async (job: ReferenceJob, ranges: readonly TimeRange[], tools: ReferenceTools): Promise<ReferenceChunk[]> => {
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-reference-"));
   try {
     return await ranges.reduce<Promise<ReferenceChunk[]>>(
@@ -55,9 +70,9 @@ const hearAll = async (
   }
 };
 
-// The reference heard for this transcript, model and glossary, sent for only once and kept in <name>.reference.json.
-export const referenceFor = async (job: ReferenceJob, tools: { run: CommandRunner; reference: ReferenceTranscriber }): Promise<ReferenceFile> => {
-  const madeFrom = referenceSource(job.transcript, tools.reference.model, job.vocabulary);
+// The reference heard for this transcript, recording, glossary and transcriber, sent for only once and kept in <name>.reference.json.
+export const referenceFor = async (job: ReferenceJob, tools: ReferenceTools): Promise<ReferenceFile> => {
+  const madeFrom = await referenceMadeFrom(job, tools.reference);
   const saved = await readIfPresent(job.referencePath, parseReferenceFile);
   if (saved?.madeFrom === madeFrom) {
     return saved;

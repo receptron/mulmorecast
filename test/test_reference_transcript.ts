@@ -1,19 +1,23 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { runWithAbortSignal } from "../src/command_signal.js";
 import { buildCaptionPrompt } from "../src/captions/caption_prompt.js";
 import { captionsSource } from "../src/captions/caption_fixes.js";
 import { CAPTION_RULES } from "../src/captions/caption_rules.js";
-import { makeCaptions, DEFAULT_CAPTION_OPTIONS } from "../src/captions/make_captions.js";
+import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
 import type { Cue } from "../src/captions/cues.js";
 import { parseConfig } from "../src/providers/config.js";
 import { createOpenAiReference, type Fetch } from "../src/providers/openai_reference.js";
+import { CONFIG_FILE_NAME, loadToolkit } from "../src/providers/load_toolkit.js";
 import { readReferenceSettings, transcriptionFields } from "../src/providers/reference_request.js";
 import type { ReferenceTranscriber, Toolkit } from "../src/providers/types.js";
-import { buildReferenceAudioArgs, referenceFor } from "../src/transcript/reference.js";
+import { makeCaptionsFor } from "../src/steps/captions_step.js";
+import { referenceFor, referenceMadeFrom } from "../src/transcript/reference.js";
+import { buildReferenceAudioArgs } from "../src/transcript/reference_audio_args.js";
 import { planReferenceChunks } from "../src/transcript/reference_chunks.js";
-import { parseReferenceFile, referenceSource } from "../src/transcript/reference_file.js";
+import { parseReferenceFile, withSpeech } from "../src/transcript/reference_file.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
 const segment = (start_s: number, end_s: number, text: string) => ({
@@ -31,20 +35,66 @@ afterAll(() => {
 });
 
 describe("planReferenceChunks", () => {
-  it("gathers segments up to the chunk length and meets halfway through the silences", () => {
-    const transcript = transcriptOf(segment(1, 50, "a"), segment(52, 110, "b"), segment(130, 200, "c"), segment(204, 230, "d"));
+  it("gathers segments up to the chunk length and meets halfway through a short silence", () => {
+    const transcript = transcriptOf(segment(1, 50, "a"), segment(52, 110, "b"), segment(111, 200, "c"), segment(204, 230, "d"));
     expect(planReferenceChunks(transcript, 120)).toEqual([
-      { start_s: 0.5, end_s: 120 },
-      { start_s: 120, end_s: 230.5 },
+      { start_s: 0.5, end_s: 110.5 },
+      { start_s: 110.5, end_s: 230.5 },
     ]);
   });
 
-  it("keeps a segment longer than a chunk whole, and skips silent segments", () => {
-    const transcript = transcriptOf(segment(0.2, 300, "long"), segment(301, 302, " "), segment(310, 320, "after"));
+  it("reaches only a little into a long silence, so a piece stays near the chunk length", () => {
+    const transcript = transcriptOf(segment(0, 5, "a"), segment(3600, 3610, "b"));
     expect(planReferenceChunks(transcript, 120)).toEqual([
-      { start_s: 0, end_s: 305 },
-      { start_s: 305, end_s: 320.5 },
+      { start_s: 0, end_s: 7 },
+      { start_s: 3598, end_s: 3610.5 },
     ]);
+  });
+
+  it("cuts a segment longer than a chunk into back-to-back pieces, and skips silent segments", () => {
+    const transcript = transcriptOf(segment(0.2, 300, "long"), segment(301, 302, " "), segment(310, 320, "after"));
+    const chunks = planReferenceChunks(transcript, 120);
+    expect(chunks.map((chunk) => [chunk.start_s, chunk.end_s].map((time) => Math.round(time * 10) / 10))).toEqual([
+      [0, 120.2],
+      [120.2, 240.2],
+      [240.2, 320.5],
+    ]);
+  });
+
+  it("orders the segments and joins overlapping ones before cutting", () => {
+    expect(planReferenceChunks(transcriptOf(segment(200, 210, "b"), segment(0, 5, "a")), 120)).toEqual([
+      { start_s: 0, end_s: 7 },
+      { start_s: 198, end_s: 210.5 },
+    ]);
+    expect(planReferenceChunks(transcriptOf(segment(0, 10, "a"), segment(30, 70, "b"), segment(65, 100, "c")), 80)).toEqual([
+      { start_s: 0, end_s: 12 },
+      { start_s: 28, end_s: 100.5 },
+    ]);
+  });
+
+  it("never plans a piece much longer than a chunk, and covers every spoken moment", () => {
+    const random = (seed: number) => {
+      const state = { value: seed };
+      return () => {
+        state.value = (Math.imul(state.value, 1_103_515_245) + 12_345) & 0x7f_ff_ff_ff;
+        return state.value / 2_147_483_648;
+      };
+    };
+    const overlap = (chunk: { start_s: number; end_s: number }, spoken: { start_s: number; end_s: number }): number =>
+      Math.max(0, Math.min(chunk.end_s, spoken.end_s) - Math.max(chunk.start_s, spoken.start_s));
+    const checkTalk = (draw: () => number): void => {
+      const segments = Array.from({ length: 30 }, () => {
+        const start_s = draw() * 4000;
+        return segment(start_s, start_s + draw() * 400, "x");
+      });
+      const chunks = planReferenceChunks(transcriptOf(...segments), 120);
+      expect(Math.max(...chunks.map((chunk) => chunk.end_s - chunk.start_s))).toBeLessThanOrEqual(124);
+      segments.forEach((spoken) => {
+        const heard = chunks.reduce((total, chunk) => total + overlap(chunk, spoken), 0);
+        expect(heard).toBeCloseTo(spoken.end_s - spoken.start_s, 6);
+      });
+    };
+    Array.from({ length: 200 }, (_unused, seed) => random(seed + 1)).forEach(checkTalk);
   });
 
   it("covers every spoken second exactly once", () => {
@@ -74,6 +124,26 @@ describe("reference request", () => {
     expect(() => readReferenceSettings({ timeout_ms: -1 })).toThrow("timeout_ms");
     expect(() => readReferenceSettings({ baseUrl: "not a url" })).toThrow("baseUrl");
     expect(() => readReferenceSettings({ model: "" })).toThrow("model");
+  });
+
+  it("takes a timeout only as whole milliseconds a timer can wait", () => {
+    expect(readReferenceSettings({ timeout_ms: 2_147_483_647 }).timeout_ms).toBe(2_147_483_647);
+    [null, 1.5, 0, 2_147_483_648, "100"].forEach((timeout_ms) => {
+      expect(() => readReferenceSettings({ timeout_ms })).toThrow("timeout_ms");
+    });
+  });
+
+  it("sends only over https, or plain http to this machine, and never with a password in the address", () => {
+    expect(readReferenceSettings({ baseUrl: "http://127.0.0.1:8080/v1" }).endpoint.href).toBe("http://127.0.0.1:8080/v1/audio/transcriptions");
+    expect(readReferenceSettings({ baseUrl: "http://[::1]/v1" }).endpoint.protocol).toBe("http:");
+    expect(readReferenceSettings({ baseUrl: "https://proxy.example/v1" }).endpoint.protocol).toBe("https:");
+    expect(() => readReferenceSettings({ baseUrl: "http://proxy.example/v1" })).toThrow("https");
+    expect(() => readReferenceSettings({ baseUrl: "ftp://proxy.example/v1" })).toThrow("https");
+    expect(() => readReferenceSettings({ baseUrl: "https://user:pass@proxy.example/v1" })).toThrow("password");
+  });
+
+  it("refuses the diarizing model, which takes no prompt", () => {
+    expect(() => readReferenceSettings({ model: "gpt-4o-transcribe-diarize" })).toThrow("not supported");
   });
 
   it("sends gpt-transcribe keywords and languages, leaving out keywords the API refuses", () => {
@@ -145,22 +215,80 @@ describe("createOpenAiReference", () => {
     expect(seen).toHaveLength(0);
   });
 
-  it("reports an HTTP error and a malformed reply with the endpoint but not the key", async () => {
-    const failing = createOpenAiReference(
-      readReferenceSettings({}),
-      { OPENAI_API_KEY: "sk-secret" },
-      fakeFetch(() => new Response("quota", { status: 429 }), []),
-    );
-    const error = await failing.transcribe({ path: audioPath, vocabulary: [] }).catch((caught: unknown) => caught);
-    expect(String(error)).toContain("HTTP 429 quota");
+  const KEY = "sk-FAKE-sentinel";
+  const failureOf = async (fetchAudio: Fetch): Promise<unknown> =>
+    createOpenAiReference(readReferenceSettings({}), { OPENAI_API_KEY: KEY }, fetchAudio)
+      .transcribe({ path: audioPath, vocabulary: [] })
+      .catch((caught: unknown) => caught);
+
+  // The key and anything the service wrote back stay out of the message and its cause, which are printed and shown on the review page.
+  const expectNothingSecret = (error: unknown): void => {
+    expect(error).toBeInstanceOf(Error);
     expect(String(error)).toContain("api.openai.com/v1/audio/transcriptions");
-    expect(String(error)).not.toContain("sk-secret");
-    const malformed = createOpenAiReference(
+    expect(String(error)).not.toContain(KEY);
+    expect(String(error)).not.toContain("Rejected");
+    expect(error instanceof Error ? error.cause : undefined).toBeUndefined();
+  };
+
+  it("reports an HTTP error by its status only", async () => {
+    const coded = await failureOf(fakeFetch(() => Response.json({ error: { code: "insufficient_quota", message: `Rejected ${KEY}` } }, { status: 429 }), []));
+    expectNothingSecret(coded);
+    expect(String(coded)).toContain("HTTP 429");
+    expect(String(coded)).not.toContain("insufficient_quota");
+    const keyAsCode = await failureOf(fakeFetch(() => Response.json({ error: { code: KEY } }, { status: 400 }), []));
+    expectNothingSecret(keyAsCode);
+    const plain = await failureOf(fakeFetch(() => new Response(`Rejected ${KEY}`, { status: 401 }), []));
+    expectNothingSecret(plain);
+    expect(String(plain)).toContain("HTTP 401");
+  });
+
+  it("does not repeat a reply that is not JSON, or a network error's message", async () => {
+    const notJson = await failureOf(fakeFetch(() => new Response(`Rejected ${KEY}`), []));
+    expectNothingSecret(notJson);
+    expect(String(notJson)).toContain("not JSON");
+    const thrown = await failureOf(() => Promise.reject(new Error(`Rejected ${KEY}`)));
+    expectNothingSecret(thrown);
+    expect(String(thrown)).toContain("could not be completed");
+  });
+
+  it("refuses a reply that is malformed, or that holds the key", async () => {
+    await expect(failureOf(fakeFetch(() => Response.json({ txt: "" }), []))).resolves.toHaveProperty("message", 'expected a JSON reply with "text"');
+    const echoed = await failureOf(fakeFetch(() => Response.json({ text: `heard ${KEY}` }), []));
+    expect(String(echoed)).toContain("contained the API key");
+    expect(String(echoed)).not.toContain(KEY);
+  });
+
+  it("does not follow a redirect", async () => {
+    const inits: RequestInit[] = [];
+    const reference = createOpenAiReference(readReferenceSettings({}), { OPENAI_API_KEY: "k" }, (_input, init) => {
+      inits.push(init);
+      return Promise.resolve(Response.json({ text: "" }));
+    });
+    await reference.transcribe({ path: audioPath, vocabulary: [] });
+    expect(inits.at(0)?.redirect).toBe("error");
+  });
+
+  it("sends nothing once the render is cancelled, and stops waiting when it is cancelled", async () => {
+    const seen: { url?: string }[] = [];
+    const reference = createOpenAiReference(
       readReferenceSettings({}),
       { OPENAI_API_KEY: "k" },
-      fakeFetch(() => Response.json({ txt: "" }), []),
+      fakeFetch(() => Response.json({ text: "" }), seen),
     );
-    await expect(malformed.transcribe({ path: audioPath, vocabulary: [] })).rejects.toThrow('"text"');
+    const cancelled = new AbortController();
+    cancelled.abort();
+    await expect(runWithAbortSignal(cancelled.signal, () => reference.transcribe({ path: audioPath, vocabulary: [] }))).rejects.toThrow("cancelled");
+    expect(seen).toHaveLength(0);
+    const render = new AbortController();
+    const hanging: Fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => {
+          reject(new Error("aborted"));
+        });
+        render.abort();
+      });
+    const slow = createOpenAiReference(readReferenceSettings({}), { OPENAI_API_KEY: "k" }, hanging);
+    await expect(runWithAbortSignal(render.signal, () => slow.transcribe({ path: audioPath, vocabulary: [] }))).rejects.toThrow("cancelled");
   });
 
   it("gives up after the timeout", async () => {
@@ -178,11 +306,12 @@ describe("createOpenAiReference", () => {
 describe("referenceFor", () => {
   const transcript = transcriptOf(segment(0, 10, "一つ目"), segment(200, 210, "二つ目"));
 
-  const fakeTools = (heard: string[]) => {
+  const fakeTools = (heard: string[], identity = "fake-model ja here", audioBytes = 4) => {
     const commands: string[][] = [];
     const reference: ReferenceTranscriber = {
       name: "fake",
       model: "fake-model",
+      identity,
       transcribe: (audio) => {
         heard.push(path.basename(audio.path));
         return Promise.resolve(`text ${String(heard.length)}`);
@@ -193,6 +322,9 @@ describe("referenceFor", () => {
       tools: {
         run: (_command: string, args: readonly string[]) => {
           commands.push([...args]);
+          const output = args.at(-1) ?? "";
+          writeFileSync(output, "");
+          truncateSync(output, audioBytes);
           return Promise.resolve("");
         },
         reference,
@@ -207,7 +339,7 @@ describe("referenceFor", () => {
     const file = await referenceFor({ videoPath: "talk.mp4", transcript, referencePath, vocabulary: ["中島"] }, tools);
     expect(file.chunks.map((chunk) => chunk.text)).toEqual(["text 1", "text 2"]);
     expect(commands).toHaveLength(2);
-    expect(commands.at(0)).toEqual(expect.arrayContaining(["-vn", "-ac", "1", "flac"]));
+    expect(commands.at(0)?.slice(0, -1)).toEqual(buildReferenceAudioArgs("talk.mp4", { start_s: 0, end_s: 12 }, "").slice(0, -1));
     expect(parseReferenceFile(readFileSync(referencePath, "utf8"))).toEqual(file);
     const again = await referenceFor({ videoPath: "talk.mp4", transcript, referencePath, vocabulary: ["中島"] }, tools);
     expect(again).toEqual(file);
@@ -216,18 +348,41 @@ describe("referenceFor", () => {
     expect(heard).toHaveLength(4);
   });
 
-  it("cuts the audio between the given times", () => {
-    expect(buildReferenceAudioArgs("in.mp4", { start_s: 1.5, end_s: 2 }, "out.flac")).toEqual(
-      expect.arrayContaining(["-ss", "1.500", "-to", "2.000", "-i", "in.mp4", "out.flac"]),
-    );
+  it("cuts only the sound between the given times, without the recording's tags or chapters", () => {
+    expect(buildReferenceAudioArgs("in.mp4", { start_s: 1.5, end_s: 2 }, "out.flac")).toEqual([
+      ...["-hide_banner", "-nostats", "-loglevel", "error", "-y"],
+      ...["-ss", "1.500", "-to", "2.000", "-i", "in.mp4"],
+      ...["-vn", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-ac", "1", "-ar", "16000", "-c:a", "flac"],
+      "out.flac",
+    ]);
   });
 
-  it("changes what it was made from with the model, the glossary and the timings", () => {
-    const base = referenceSource(transcript, "m", []);
-    expect(referenceSource(transcript, "m", [])).toBe(base);
-    expect(referenceSource(transcript, "n", [])).not.toBe(base);
-    expect(referenceSource(transcript, "m", ["x"])).not.toBe(base);
-    expect(referenceSource(transcriptOf(segment(0, 11, "一つ目")), "m", [])).not.toBe(base);
+  it("is made again when anything that changes the answer changes, and only then", async () => {
+    const videoPath = path.join(workDir, "fingerprint.mp4");
+    writeFileSync(videoPath, "1234");
+    const job = { videoPath, transcript, referencePath: "unused", vocabulary: [] };
+    const { tools } = fakeTools([]);
+    const base = await referenceMadeFrom(job, tools.reference);
+    expect(await referenceMadeFrom({ ...job, transcript: transcriptOf(segment(0, 10, "別の言葉"), segment(200, 210, "二つ目")) }, tools.reference)).toBe(base);
+    const changed = [
+      await referenceMadeFrom(job, fakeTools([], "fake-model en here").tools.reference),
+      await referenceMadeFrom({ ...job, vocabulary: ["x"] }, tools.reference),
+      await referenceMadeFrom({ ...job, transcript: transcriptOf(segment(200, 210, "二つ目")) }, tools.reference),
+    ];
+    writeFileSync(videoPath, "12345");
+    changed.push(await referenceMadeFrom(job, tools.reference));
+    changed.forEach((madeFrom) => {
+      expect(madeFrom).not.toBe(base);
+    });
+  });
+
+  it("refuses to send a piece over the API's size limit", async () => {
+    const heard: string[] = [];
+    const { tools } = fakeTools(heard, "fake-model ja here", 25_000_001);
+    const referencePath = path.join(workDir, "large.reference.json");
+    await expect(referenceFor({ videoPath: "talk.mp4", transcript, referencePath, vocabulary: [] }, tools)).rejects.toThrow("over the API's limit");
+    expect(heard).toHaveLength(0);
+    expect(existsSync(referencePath)).toBe(false);
   });
 });
 
@@ -250,45 +405,111 @@ describe("the reference in the caption prompt", () => {
   });
 });
 
-describe("makeCaptions with a reference transcriber", () => {
-  it("sends the reference to the text model, and does not ask again for the same captions", async () => {
-    const transcriptPath = path.join(workDir, "talk.edited.transcript.json");
-    writeFileSync(transcriptPath, JSON.stringify(transcriptOf(segment(0, 2, "こんにちわ"))));
-    const prompts: string[] = [];
-    const heard: string[] = [];
-    const tools: Toolkit = {
-      run: () => Promise.resolve(""),
-      text: {
-        name: "fake",
-        ask: (prompt) => {
-          prompts.push(prompt);
-          const reply = prompt.includes("字幕:") ? { captions: [{ id: 1, text: "こんにちは" }], telops: [] } : { topics: [] };
-          return Promise.resolve(JSON.stringify(reply));
-        },
-      },
-      transcriber: { name: "none", transcribe: () => Promise.reject(new Error("not used")) },
-      reference: {
-        name: "fake",
-        model: "fake-model",
-        transcribe: () => {
-          heard.push("x");
-          return Promise.resolve("こんにちは");
-        },
-      },
-    };
+describe("the captions step with a reference from the config", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const fakeText = (prompts: string[]): Toolkit["text"] => ({
+    name: "fake",
+    ask: (prompt) => {
+      prompts.push(prompt);
+      const reply = prompt.includes("字幕:") ? { captions: [{ id: 1, text: "字幕" }], telops: [] } : { topics: [] };
+      return Promise.resolve(JSON.stringify(reply));
+    },
+  });
+
+  // Only the audio cut for the reference is written; the burn's output is not needed here.
+  const fakeRun = (_command: string, args: readonly string[]): Promise<string> => {
+    const output = args.at(-1) ?? "";
+    if (output.endsWith(".flac")) {
+      writeFileSync(output, "fLaC");
+    }
+    return Promise.resolve("");
+  };
+
+  const setUp = (name: string, config: unknown) => {
+    const dir = mkdtempSync(path.join(workDir, `${name}-`));
+    writeFileSync(path.join(dir, CONFIG_FILE_NAME), JSON.stringify(config));
+    writeFileSync(path.join(dir, "talk.edited.mp4"), "video");
+    writeFileSync(path.join(dir, "talk.edited.transcript.json"), JSON.stringify(transcriptOf(segment(0, 2, "こんにちわ"), segment(200, 202, "さようなら"))));
+    const answers = ["一つ目の参考", ""];
+    const posted: string[] = [];
+    vi.stubEnv("OPENAI_API_KEY", "sk-test");
+    vi.stubGlobal("fetch", (input: URL) => {
+      posted.push(input.href);
+      return Promise.resolve(Response.json({ text: answers.at(posted.length - 1) ?? "" }));
+    });
+    return { dir, posted };
+  };
+
+  const captionPrompts = (prompts: readonly string[]): string[] => prompts.filter((prompt) => prompt.includes("字幕:"));
+
+  const toolsFor = async (dir: string, prompts: string[]): Promise<Toolkit> => ({
+    ...(await loadToolkit({ cwd: dir, run: fakeRun })),
+    text: fakeText(prompts),
+  });
+
+  // One caption a batch, so each batch's prompt shows which part of the reference it was given.
+  const runCaptions = async (dir: string, prompts: string[]): Promise<void> => {
     const paths = {
-      srtPath: path.join(workDir, "talk.srt"),
-      videoPath: path.join(workDir, "talk.captioned.mp4"),
-      dataPath: path.join(workDir, "talk.captions.json"),
-      referencePath: path.join(workDir, "talk.edited.reference.json"),
+      srtPath: path.join(dir, "talk.edited.srt"),
+      videoPath: path.join(dir, "talk.edited.captioned.mp4"),
+      dataPath: path.join(dir, "talk.edited.captions.json"),
+      referencePath: path.join(dir, "talk.edited.reference.json"),
     };
-    const options = { ...DEFAULT_CAPTION_OPTIONS, warn: () => undefined };
-    await makeCaptions("talk.edited.mp4", transcriptPath, paths, options, tools);
-    expect(prompts.find((prompt) => prompt.includes("字幕:"))).toContain("別の音声認識の書き起こし:\n[0:00] こんにちは");
-    expect(heard).toHaveLength(1);
-    const asked = prompts.length;
-    await makeCaptions("talk.edited.mp4", transcriptPath, paths, options, tools);
-    expect(heard).toHaveLength(1);
-    expect(prompts.length).toBeGreaterThan(asked);
+    const options = { ...DEFAULT_CAPTION_OPTIONS, cuesPerBatch: 1, warn: () => undefined };
+    await makeCaptions(path.join(dir, "talk.edited.mp4"), path.join(dir, "talk.edited.transcript.json"), paths, options, await toolsFor(dir, prompts));
+  };
+
+  const stepPaths = async (dir: string) =>
+    (await makeCaptionsFor({ inputPath: path.join(dir, "talk.edited.mp4"), outputDir: dir }, await toolsFor(dir, []))).paths;
+
+  it("hears each piece once, gives each batch only its own piece, and leaves out an empty one", async () => {
+    const { dir, posted } = setUp("on", { reference: { provider: "openai" } });
+    const prompts: string[] = [];
+    await runCaptions(dir, prompts);
+    expect(posted).toEqual(["https://api.openai.com/v1/audio/transcriptions", "https://api.openai.com/v1/audio/transcriptions"]);
+    const [first, second] = captionPrompts(prompts);
+    expect(first).toContain("別の音声認識の書き起こし:\n[0:00] 一つ目の参考");
+    expect(second).not.toContain("別の音声認識");
+    expect(second).not.toContain("一つ目の参考");
+    expect(existsSync(path.join(dir, "talk.edited.reference.json"))).toBe(true);
+    expect((await stepPaths(dir)).referencePath).toBe(path.join(dir, "talk.edited.reference.json"));
+  });
+
+  it("reuses hand-fixed words without hearing the audio again, even with no saved reference", async () => {
+    const { dir, posted } = setUp("handfixed", { reference: { provider: "openai" } });
+    await runCaptions(dir, []);
+    const dataPath = path.join(dir, "talk.edited.captions.json");
+    const data: unknown = JSON.parse(readFileSync(dataPath, "utf8"));
+    writeFileSync(dataPath, JSON.stringify({ ...(typeof data === "object" ? data : {}), handFixed: true }));
+    rmSync(path.join(dir, "talk.edited.reference.json"));
+    const sent = posted.length;
+    const prompts: string[] = [];
+    await runCaptions(dir, prompts);
+    expect(posted).toHaveLength(sent);
+    expect(captionPrompts(prompts)).toHaveLength(0);
+    expect(existsSync(path.join(dir, "talk.edited.reference.json"))).toBe(false);
+  });
+
+  it("sends nothing and keeps no reference when the config has none", async () => {
+    const { dir, posted } = setUp("off", {});
+    const prompts: string[] = [];
+    await runCaptions(dir, prompts);
+    expect(await stepPaths(dir)).not.toHaveProperty("referencePath");
+    expect(posted).toHaveLength(0);
+    expect(captionPrompts(prompts).some((prompt) => prompt.includes("別の音声認識"))).toBe(false);
+    expect(existsSync(path.join(dir, "talk.edited.reference.json"))).toBe(false);
+  });
+});
+
+describe("withSpeech", () => {
+  it("drops a reference with nothing said in it", () => {
+    expect(withSpeech(undefined)).toBeUndefined();
+    expect(withSpeech(transcriptOf(segment(0, 1, " "), segment(1, 2, "")))).toBeUndefined();
+    const spoken = transcriptOf(segment(0, 1, " "), segment(1, 2, "はい"));
+    expect(withSpeech(spoken)).toBe(spoken);
   });
 });

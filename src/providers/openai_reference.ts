@@ -1,16 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { parseTranscriptionReply, type ReferenceSettings, shownEndpoint, transcriptionFields } from "./reference_request.js";
+import { currentAbortSignal } from "../command_signal.js";
+import { parseTranscriptionReply, referenceIdentity, type ReferenceSettings, shownEndpoint, transcriptionFields } from "./reference_request.js";
 import type { ReferenceTranscriber } from "./types.js";
 
 export type Fetch = (input: URL, init: RequestInit) => Promise<Response>;
-
-const ERROR_BODY_CHARS = 300;
-
-const failure = async (response: Response, settings: ReferenceSettings): Promise<Error> => {
-  const body = (await response.text().catch(() => "")).slice(0, ERROR_BODY_CHARS);
-  return new Error(`reference transcription at ${shownEndpoint(settings.endpoint)} failed: HTTP ${String(response.status)} ${body}`);
-};
 
 const formFor = async (audioPath: string, settings: ReferenceSettings, vocabulary: readonly string[]): Promise<FormData> => {
   const form = new FormData();
@@ -21,40 +15,80 @@ const formFor = async (audioPath: string, settings: ReferenceSettings, vocabular
   return form;
 };
 
+class ReferenceRequestError extends Error {}
+
+// What went wrong, in words that cannot carry the key or the reply: the reply may echo what was sent.
+const reasonFor = (error: unknown, timeout: AbortSignal, settings: ReferenceSettings): string => {
+  if (error instanceof ReferenceRequestError) {
+    return error.message;
+  }
+  if (timeout.aborted) {
+    return `no answer within ${String(settings.timeout_ms)} ms`;
+  }
+  return currentAbortSignal()?.aborted === true ? "cancelled" : "the request could not be completed (network error or a redirect)";
+};
+
+const send = async (form: FormData, settings: ReferenceSettings, apiKey: string, fetchAudio: Fetch, timeout: AbortSignal): Promise<unknown> => {
+  const cancel = currentAbortSignal();
+  cancel?.throwIfAborted();
+  const response = await fetchAudio(settings.endpoint, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: form,
+    redirect: "error",
+    signal: cancel === undefined ? timeout : AbortSignal.any([timeout, cancel]),
+  });
+  if (!response.ok) {
+    // Only the status: anything in the body, even an error code, is the service's text and may echo the request.
+    throw new ReferenceRequestError(`HTTP ${String(response.status)}`);
+  }
+  return response.json().catch(() => {
+    throw new ReferenceRequestError("the reply was not JSON");
+  });
+};
+
+type Outcome = { sent: true; reply: unknown } | { sent: false; error: unknown };
+
+const attempt = async (form: FormData, settings: ReferenceSettings, apiKey: string, fetchAudio: Fetch, timeout: AbortSignal): Promise<Outcome> => {
+  try {
+    return { sent: true, reply: await send(form, settings, apiKey, fetchAudio, timeout) };
+  } catch (error) {
+    return { sent: false, error };
+  }
+};
+
+// The failure is described, not passed on as a cause: the caught error can carry the reply or the request.
 const post = async (form: FormData, settings: ReferenceSettings, apiKey: string, fetchAudio: Fetch): Promise<unknown> => {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
   }, settings.timeout_ms);
-  try {
-    const response = await fetchAudio(settings.endpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: form,
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw await failure(response, settings);
-    }
-    return await response.json();
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    const reason = controller.signal.aborted ? `no answer within ${String(settings.timeout_ms)} ms` : detail;
-    throw new Error(`reference transcription at ${shownEndpoint(settings.endpoint)}: ${reason}`, { cause: error });
-  } finally {
-    clearTimeout(timer);
+  const outcome = await attempt(form, settings, apiKey, fetchAudio, controller.signal);
+  clearTimeout(timer);
+  if (!outcome.sent) {
+    throw new Error(`reference transcription at ${shownEndpoint(settings.endpoint)}: ${reasonFor(outcome.error, controller.signal, settings)}`);
   }
+  return outcome.reply;
+};
+
+const textWithoutKey = (text: string, apiKey: string): string => {
+  if (text.includes(apiKey)) {
+    throw new Error("reference transcription: the reply contained the API key, so it was not kept");
+  }
+  return text;
 };
 
 // The key is read when audio is sent, not when the config is read, so commands that send none do not need it.
 export const createOpenAiReference = (settings: ReferenceSettings, env: NodeJS.ProcessEnv, fetchAudio: Fetch = fetch): ReferenceTranscriber => ({
   name: `openai ${settings.model}`,
   model: settings.model,
+  identity: referenceIdentity(settings),
   transcribe: async (audio) => {
     const apiKey = env[settings.apiKeyEnv];
     if (apiKey === undefined || apiKey.trim() === "") {
       throw new Error(`reference transcription needs an API key in the environment variable ${settings.apiKeyEnv}`);
     }
-    return parseTranscriptionReply(await post(await formFor(audio.path, settings, audio.vocabulary), settings, apiKey, fetchAudio));
+    const reply = await post(await formFor(audio.path, settings, audio.vocabulary), settings, apiKey, fetchAudio);
+    return textWithoutKey(parseTranscriptionReply(reply), apiKey);
   },
 });

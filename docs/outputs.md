@@ -38,7 +38,7 @@ Every command reads `<name>.transcript.json` of the video it is given: for the e
 
 ## Formats
 
-**Reference transcription** (`*.reference.json`): `{ "madeFrom", "model", "chunks": [{ "start_s", "end_s", "text" }] }`, what OpenAI heard in each piece of the audio. `madeFrom` is a hash of the transcript's segment times, the model and the glossary; while it matches, `captions` uses the file without sending audio.
+**Reference transcription** (`*.reference.json`): `{ "madeFrom", "model", "chunks": [{ "start_s", "end_s", "text" }] }`, what OpenAI heard in each piece of the audio; the audio itself is not kept. `madeFrom` is a hash of the pieces that would be sent, the edited video's size in bytes, the glossary, and the model, language and address; while it matches, `captions` uses the file without sending audio.
 
 **Transcript** (`*.transcript.json`): segments and words with times in seconds.
 
