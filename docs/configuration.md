@@ -36,6 +36,23 @@ Read by `video` from `<output-dir>/<name>.edits.json`, where `<name>` is the rec
 
 After editing cuts or telops, run `video` and then `captions` again; after editing only corrections, run `captions` first and then any other output again (`shorts` takes its caption text from the `<name>.captions.json` that `captions` writes).
 
+## Glossary: `<name>.glossary.txt`
+
+Names and terms said in the video (speakers, products, events), spelled as they should be written: one a line. Blank lines and lines starting with `#` are skipped, and a term listed twice counts once.
+
+```text
+# speakers
+中島聡
+# terms
+Singularity Society
+Life is Beautiful
+```
+
+- **`transcribe`** and **`check --fill`** add the terms after Whisper's prompt (`initialPrompt`, or the default filler prompt), joined with `、`, so Whisper spells them as listed. Whisper reads only the end of a long prompt, so terms are added in order while the list stays within 120 characters; the rest are left out of the Whisper prompt only. A transcriber added by a plugin receives the list as `vocabulary` and may use it or not.
+- **`captions`** lists all the terms in the prompt and asks the text model to write misheard names and spellings as the glossary does. A changed glossary counts as a changed input, so captions with hand-fixed wording are worded again (the fixes are kept aside); with no glossary the prompt and the hand-fix check are as before.
+- The file is looked for as the edits file is: `<name>.glossary.txt` beside `<name>.transcript.json`, then, for `<name>.edited.transcript.json`, the recording's `<name>.glossary.txt`. So one file next to the recording's outputs serves every command.
+- Changing the glossary does not change an existing transcript: run `transcribe` again for Whisper to use it, or only `captions` for the wording.
+
 ## Caption style: `captions --style`
 
 ```bash
@@ -276,7 +293,7 @@ Other keys, at the top level or inside `text` / `transcriber`, are errors.
 | `modelDir`      | `~/mulmoclaude/models`                     | where model names are looked up                                                                                              |
 | `dtw`           | from the model name                        | whisper.cpp's `--dtw` preset (`large.v3.turbo`, `small`, ...); needed only for a model file whose name is not a standard one |
 | `language`      | `ja`                                       | spoken language                                                                                                              |
-| `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off                                                            |
+| `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off (glossary terms are still added)                           |
 
 Word times come from whisper.cpp's DTW alignment (`--dtw`, which needs `-nfa`); without it they are too coarse to cut fillers by. A missing model stops the command with the `curl` line that downloads it.
 
@@ -284,17 +301,17 @@ Word times come from whisper.cpp's DTW alignment (`--dtw`, which needs `-nfa`); 
 
 Choose it with `"transcriber": { "provider": "whisper-cli" }`. It needs the `whisper` command of [openai-whisper](https://github.com/openai/whisper) on `PATH` (`pipx install openai-whisper`; on Windows pip/pipx, which provides `whisper.exe`).
 
-| Option          | Default                                    | Meaning                                                           |
-| --------------- | ------------------------------------------ | ----------------------------------------------------------------- |
-| `model`         | `turbo`                                    | Whisper model (downloaded on first use)                           |
-| `language`      | `ja`                                       | spoken language                                                   |
-| `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off |
+| Option          | Default                                    | Meaning                                                                                            |
+| --------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `model`         | `turbo`                                    | Whisper model (downloaded on first use)                                                            |
+| `language`      | `ja`                                       | spoken language                                                                                    |
+| `initialPrompt` | a line of fillers for `ja`, none otherwise | text Whisper reads first and imitates; `""` turns the default off (glossary terms are still added) |
 
 An unknown option is an error. `--model`, `--language` and `--initial-prompt` on the command line win over the file.
 
 ### Writing a plugin
 
-A plugin is a module that exports `providers`, a list of `{ kind: "text" | "transcriber", name, create(options, context) }`. `create` returns `{ name, ask(prompt) }` for text or `{ name, transcribe({ wavPath, source }) }` for a transcriber; the transcript's times must be the WAV's times (types in `src/providers/types.ts`). A provider name used twice is an error, and an unknown name lists the known ones. Plugins are code you run: load only modules you trust.
+A plugin is a module that exports `providers`, a list of `{ kind: "text" | "transcriber", name, create(options, context) }`. `create` returns `{ name, ask(prompt) }` for text or `{ name, transcribe({ wavPath, source, vocabulary }) }` for a transcriber (`vocabulary`, the glossary, may be ignored); the transcript's times must be the WAV's times (types in `src/providers/types.ts`). A provider name used twice is an error, and an unknown name lists the known ones. Plugins are code you run: load only modules you trust.
 
 `examples/plugins/openai_compatible.ts` is a text provider for any OpenAI-compatible chat API (`model` is required; `baseUrl`, `apiKeyEnv` (default `OPENAI_API_KEY`) and `timeout_ms` are optional). Node 24 and later load a `.ts` plugin directly.
 

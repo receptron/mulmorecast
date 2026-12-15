@@ -12,6 +12,8 @@ export interface AudioToTranscribe {
   wavPath: string;
   // What the audio is, for error messages: the WAV itself is a temporary file.
   source: string;
+  // Names and terms said in the audio, spelled as they should be written; a transcriber may use them as a hint.
+  vocabulary?: readonly string[];
 }
 
 export interface Transcriber {

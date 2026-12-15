@@ -1,6 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { buildClaudeArgs } from "../llm/claude_args.js";
+import { withVocabulary } from "../transcript/glossary.js";
 import { parseWhisperJson, type Transcript } from "../transcript/transcript.js";
 import { buildWhisperArgs, type WhisperOptions } from "../transcript/whisper_args.js";
 import { buildWhisperCppArgs, modelDownloadUrl, parseWhisperCppJson, type WhisperCppOptions } from "../transcript/whisper_cpp.js";
@@ -21,7 +22,7 @@ const claudeCode = (run: CommandRunner): TextModel => ({
 // The whisper CLI writes <name>.json next to where it is told; the WAV's own directory is scratch space.
 const transcribeWithWhisper = async (audio: AudioToTranscribe, options: WhisperOptions, run: CommandRunner): Promise<Transcript> => {
   const outputDir = path.dirname(audio.wavPath);
-  await run("whisper", buildWhisperArgs(audio.wavPath, outputDir, options));
+  await run("whisper", buildWhisperArgs(audio.wavPath, outputDir, withVocabulary(options, audio.vocabulary ?? [])));
   return readTranscriptFile(path.join(outputDir, `${path.parse(audio.wavPath).name}.json`), parseWhisperJson, audio, "whisper");
 };
 
@@ -49,7 +50,7 @@ const requireModel = async (options: WhisperCppOptions): Promise<void> => {
 const transcribeWithWhisperCpp = async (audio: AudioToTranscribe, options: WhisperCppOptions, run: CommandRunner): Promise<Transcript> => {
   await requireModel(options);
   const outputBase = path.join(path.dirname(audio.wavPath), path.parse(audio.wavPath).name);
-  await run("whisper-cli", buildWhisperCppArgs(audio.wavPath, outputBase, options));
+  await run("whisper-cli", buildWhisperCppArgs(audio.wavPath, outputBase, withVocabulary(options, audio.vocabulary ?? [])));
   return readTranscriptFile(`${outputBase}.json`, parseWhisperCppJson, audio, "whisper.cpp");
 };
 

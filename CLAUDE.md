@@ -20,7 +20,7 @@ When a user asks how to use mulmorecast, or asks to turn a video into outputs, w
 Rules while guiding a user:
 
 - Ask what they want (which video, which outputs, where the files should go) before running anything, and say what each command will do and roughly how long it takes before starting it.
-- The user's video stays on their machine. Never upload it, attach it, or send frames anywhere; only the transcript goes to the text model (Claude Code by default). Do not open or describe the video's frames unless the user asks.
+- The user's video stays on their machine. Never upload it, attach it, or send frames anywhere; only the transcript, and the user's glossary if there is one, goes to the text model (Claude Code by default). Do not open or describe the video's frames unless the user asks.
 - Run one command at a time and read its output before the next; explain the files it printed.
 - What the tool can do, by category: [SPEC.ja.md](SPEC.ja.md). Every option and default: [docs/configuration.md](docs/configuration.md). Every file: [docs/outputs.md](docs/outputs.md).
 

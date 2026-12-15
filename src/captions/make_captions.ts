@@ -4,7 +4,7 @@ import path from "node:path";
 import { builtinToolkit } from "../providers/load_toolkit.js";
 import type { TextModel, Toolkit } from "../providers/types.js";
 import type { CommandRunner } from "../run_command.js";
-import { hasSpeech, readCorrectedTranscript } from "../transcript/read_transcript.js";
+import { hasSpeech, readCorrectedTranscript, readGlossaryFor } from "../transcript/read_transcript.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { buildBurnArgs } from "./burn_args.js";
 import { decideHandFixes } from "../hand_fixes.js";
@@ -67,13 +67,18 @@ const readSpeechTranscript = async (transcriptPath: string): Promise<Transcript>
   return transcript;
 };
 
-const editBatch = async (batch: readonly Cue[], transcript: Transcript, rules: CaptionRules, text: TextModel): Promise<CaptionEdit> =>
-  parseCaptionReply(await text.ask(buildCaptionPrompt(batch, transcriptForBatch(transcript, batch), rules)), batch, rules);
+interface CaptionSources {
+  transcript: Transcript;
+  glossary: readonly string[];
+}
 
-const editCaptions = async (cues: readonly Cue[], transcript: Transcript, options: CaptionOptions, text: TextModel): Promise<CaptionEdit> => {
+const editBatch = async (batch: readonly Cue[], sources: CaptionSources, rules: CaptionRules, text: TextModel): Promise<CaptionEdit> =>
+  parseCaptionReply(await text.ask(buildCaptionPrompt(batch, transcriptForBatch(sources.transcript, batch), rules, sources.glossary)), batch, rules);
+
+const editCaptions = async (cues: readonly Cue[], sources: CaptionSources, options: CaptionOptions, text: TextModel): Promise<CaptionEdit> => {
   const edits: CaptionEdit[] = [];
   for (const batch of splitIntoBatches(cues, options.cuesPerBatch)) {
-    edits.push(await editBatch(batch, transcript, options.rules, text));
+    edits.push(await editBatch(batch, sources, options.rules, text));
   }
   return {
     cues: edits.flatMap((edit) => edit.cues),
@@ -201,9 +206,9 @@ export interface CaptionResult extends CaptionEdit {
   reused: boolean;
 }
 
-const wordCaptions = async (transcript: Transcript, cues: readonly Cue[], options: CaptionOptions, text: TextModel): Promise<CaptionResult> => {
-  const generated = await editCaptions(cues, transcript, options, text);
-  const topics = await askTopics(transcript, options, text);
+const wordCaptions = async (sources: CaptionSources, cues: readonly Cue[], options: CaptionOptions, text: TextModel): Promise<CaptionResult> => {
+  const generated = await editCaptions(cues, sources, options, text);
+  const topics = await askTopics(sources.transcript, options, text);
   return { ...generated, topics, reused: false };
 };
 
@@ -212,7 +217,9 @@ const reuseCaptions = (saved: CaptionsData): CaptionResult => ({ cues: saved.cue
 // Hand-fixed words are burned again while everything they were made from is unchanged.
 const captionsFor = async (transcript: Transcript, transcriptPath: string, paths: CaptionPaths, options: CaptionOptions, text: TextModel) => {
   const { rules, cuesPerBatch, handTelops } = options;
-  const source = captionsSource(transcript, { rules: rules.name, showTopics: options.style.showTopics, cuesPerBatch, handTelops });
+  const glossary = await readGlossaryFor(transcriptPath);
+  const inputs = { rules: rules.name, showTopics: options.style.showTopics, cuesPerBatch, handTelops, ...(glossary.length === 0 ? {} : { glossary }) };
+  const source = captionsSource(transcript, inputs);
   const saved = await readIfPresent(paths.dataPath, parseCaptionsData);
   const decision = decideHandFixes(saved, source, options.regenerate);
   if (decision.setsAsideHandFixes) {
@@ -228,7 +235,7 @@ const captionsFor = async (transcript: Transcript, transcriptPath: string, paths
   if (cues.length === 0) {
     throw new Error(`${transcriptPath} has no word timings to place captions by: transcribe the video again with this version`);
   }
-  return { result: await wordCaptions(transcript, cues, options, text), source, handFixed: false };
+  return { result: await wordCaptions({ transcript, glossary }, cues, options, text), source, handFixed: false };
 };
 
 export const makeCaptions = async (
