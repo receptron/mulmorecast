@@ -10,8 +10,9 @@ export const parseGlossary = (text: string): string[] => [
 
 const TERM_SEPARATOR = "、";
 
-// Whisper keeps only the end of a long prompt (224 tokens), which would cut off the filler style before it;
-// terms past this many characters are left out of the Whisper prompt (the text model still gets them all).
+// Whisper keeps only the end of a long prompt (224 tokens), which could cut off the filler style before it; to
+// make that less likely, terms past this many characters (not tokens) are left out of the Whisper prompt (the text
+// model still gets them all).
 export const WHISPER_GLOSSARY_CHARS = 120;
 
 export const termsWithin = (terms: readonly string[], maxChars: number): string[] =>
@@ -20,8 +21,8 @@ export const termsWithin = (terms: readonly string[], maxChars: number): string[
     return length <= maxChars ? [...kept, term] : kept;
   }, []);
 
-// A prompt ending in a letter or digit would run into the first term and change its spelling.
-const jointAfter = (prompt: string): string => (/[\p{L}\p{N}]$/u.test(prompt) ? " " : "");
+// A prompt ending in a letter or digit (with any combining marks) would run into the first term and change its spelling.
+const jointAfter = (prompt: string): string => (/[\p{L}\p{N}]\p{M}*$/u.test(prompt) ? " " : "");
 
 // The terms follow the style prompt, so Whisper sees how the names are spelled and still keeps the fillers. An
 // empty prompt (the filler style turned off) still gets the terms.
