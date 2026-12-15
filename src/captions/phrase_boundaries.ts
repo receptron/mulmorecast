@@ -2,9 +2,12 @@ import { joinWords } from "../transcript/join_words.js";
 import type { TimedWord } from "../video/filler_words.js";
 import { type Boundary, boundaryAt } from "./line_breaks.js";
 
+// "space": between two Latin words, where a line is never broken (Claude Code) but a caption may have to end.
+export type PhraseBoundary = Boundary | "space";
+
 export interface PhraseWord extends TimedWord {
   // How the text may be split after this word.
-  breakAfter: Boundary;
+  breakAfter: PhraseBoundary;
   // Whether the speaker paused after this word, even where that pause does not count as a break.
   pauseHeard: boolean;
 }
@@ -20,22 +23,30 @@ const textOf = (words: readonly TimedWord[]): string => joinWords(words.map((wor
 // else (kanji, katakana, Latin, a digit). This also keeps some real word gaps (… / そして) from being cut at.
 const startsWithHiragana = (text: string): boolean => /^\p{Script=Hiragana}/u.test(text);
 
-const lexicalBoundaryAfter = (words: readonly TimedWord[], index: number): Boundary => {
+// Beside a digit (Windows 95, 3.5) the words stay one.
+const LATIN_LETTER = /\p{Script=Latin}/u;
+
+const betweenLatinWords = (word: TimedWord, next: TimedWord): boolean => LATIN_LETTER.test(word.text.at(-1) ?? "") && LATIN_LETTER.test(next.text.at(0) ?? "");
+
+const lexicalBoundaryAfter = (words: readonly TimedWord[], index: number): PhraseBoundary => {
   const next = words.at(index + 1);
   if (next === undefined) {
     return "phrase";
   }
   const left = textOf(words.slice(Math.max(0, index - CONTEXT_WORDS + 1), index + 1));
   const lexical = boundaryAt(joinWords([left, textOf(words.slice(index + 1, index + 1 + CONTEXT_WORDS))]), Array.from(left).length);
+  if (lexical === "none" && betweenLatinWords(words.at(index) ?? next, next)) {
+    return "space";
+  }
   return lexical === "word" && startsWithHiragana(next.text.trim()) ? "particle" : lexical;
 };
 
-// A pause counts only where the text also falls between words or phrases: there it is as good as a phrase break,
+// A pause counts only where the text also falls between words (Latin ones too) or phrases: there it is a phrase break,
 // and elsewhere (中 / 島, 皆さん / だけ) it is no pause at all, so it neither ends a caption nor puts a space in it.
 const withBoundary = (words: readonly TimedWord[], index: number, word: TimedWord): PhraseWord => {
   const lexical = lexicalBoundaryAfter(words, index);
-  const pauseCounts = word.pauseAfter && (lexical === "word" || lexical === "phrase");
-  return { ...word, pauseAfter: pauseCounts, pauseHeard: word.pauseAfter, breakAfter: lexical === "word" && pauseCounts ? "phrase" : lexical };
+  const pauseCounts = word.pauseAfter && lexical !== "particle" && lexical !== "none";
+  return { ...word, pauseAfter: pauseCounts, pauseHeard: word.pauseAfter, breakAfter: pauseCounts ? "phrase" : lexical };
 };
 
 export const withBoundaries = (words: readonly TimedWord[]): PhraseWord[] => words.map((word, index) => withBoundary(words, index, word));

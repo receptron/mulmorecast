@@ -22,6 +22,7 @@ import { hashSource } from "../src/hand_fixes.js";
 import { planReferenceChunks } from "../src/transcript/reference_chunks.js";
 import { parseReferenceFile, referenceSource, withSpeech } from "../src/transcript/reference_file.js";
 import type { Transcript } from "../src/transcript/transcript.js";
+import { seededRandom } from "./seeded_random.js";
 
 const segment = (start_s: number, end_s: number, text: string) => ({
   start_s,
@@ -81,13 +82,6 @@ describe("planReferenceChunks", () => {
   });
 
   it("never plans a piece much longer than a chunk, and covers every spoken moment", () => {
-    const random = (seed: number) => {
-      const state = { value: seed };
-      return () => {
-        state.value = (Math.imul(state.value, 1_103_515_245) + 12_345) & 0x7f_ff_ff_ff;
-        return state.value / 2_147_483_648;
-      };
-    };
     const overlap = (chunk: { start_s: number; end_s: number }, spoken: { start_s: number; end_s: number }): number =>
       Math.max(0, Math.min(chunk.end_s, spoken.end_s) - Math.max(chunk.start_s, spoken.start_s));
     const checkTalk = (draw: () => number): void => {
@@ -102,7 +96,7 @@ describe("planReferenceChunks", () => {
         expect(heard).toBeCloseTo(spoken.end_s - spoken.start_s, 6);
       });
     };
-    Array.from({ length: 200 }, (_unused, seed) => random(seed + 1)).forEach(checkTalk);
+    Array.from({ length: 200 }, (_unused, seed) => seededRandom(seed + 1)).forEach(checkTalk);
   });
 
   it("covers every spoken second exactly once", () => {

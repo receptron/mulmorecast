@@ -11,6 +11,7 @@ import { CAPTION_RULES, captionTextStyle, cueOptionsFor, findCaptionRules } from
 import { buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
 import { MIN_READABLE_S } from "../src/captions/cue_text.js";
 import { boundaryAt } from "../src/captions/line_breaks.js";
+import { withBoundaries } from "../src/captions/phrase_boundaries.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildAss } from "../src/captions/subtitle_files.js";
 import { readCorrectedTranscript } from "../src/transcript/read_transcript.js";
@@ -296,6 +297,44 @@ describe("joining a caption the next would leave unread", () => {
       ],
     );
     expect(phraseCues(transcript)).toEqual(["お昼には", "からあげをよく食べていますよね"]);
+  });
+
+  it("keeps a particle with its word when a short caption can end at the pause before it", () => {
+    const transcript = wordsAt(
+      ["お昼には", "からあげ定食", "をよく食べていますよね"],
+      [],
+      [
+        [0, 0.7],
+        [1, 2],
+        [2, 3],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["お昼には", "からあげ定食をよく食べていますよね"]);
+  });
+
+  it("cuts an English sentence between its words rather than run it over the line", () => {
+    const texts = ["We", "should", "meet", "tomorrow", "morning", "before", "breakfast"];
+    const transcript: Transcript = { ...wordsAt(texts, texts.map((_text, index) => index * 1.5).concat(texts.length * 1.5)), language: "en" };
+    expect(phraseCues(transcript)).toEqual(["We should meet", "tomorrow morning", "before breakfast"]);
+  });
+
+  it("keeps a Latin name with its number, and lets a caption end between two Latin words", () => {
+    const boundaries = withBoundaries(
+      spoken(["Windows", "95", "と", "Claude", "Code"]).map((spokenWord) => ({ ...spokenWord, pauseBefore: false, pauseAfter: false })),
+    );
+    expect(boundaries.map((boundaryWord) => boundaryWord.breakAfter)).toEqual(["none", "particle", "phrase", "space", "phrase"]);
+  });
+
+  it("prices a caption by the time it is shown, which the next caption's start cuts short", () => {
+    const transcript = wordsAt(
+      ["今日は天気がいいので", "外に行く"],
+      [],
+      [
+        [0, 8],
+        [1, 2],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["今日は天気がいいので", "外に行く"]);
   });
 
   it("ends a phrase spoken in under 0.3 s when the next word leaves it time to be read", () => {
