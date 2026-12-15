@@ -18,7 +18,7 @@ const USAGE = [
   "               these options go to the transcriber; the defaults are those of the built-in whisper.cpp transcriber (whisper-cli)",
   `    --model           model (default ${DEFAULT_WHISPER_OPTIONS.model})`,
   `    --language        spoken language (default ${DEFAULT_WHISPER_OPTIONS.language})`,
-  '    --initial-prompt  text the model reads first and imitates (default for ja: a line of fillers, so they are kept; "" for none)',
+  '    --initial-prompt  text the model reads first and imitates (default for ja: a line of fillers, so they are kept; "" turns that off, glossary terms are still added)',
   "               speech the transcriber skipped (2 s or more of speech-level audio with no words) is transcribed again and filled in",
   "  check        report speech missing from <name>.transcript.json; exits 1 while any is left",
   "    --fill            transcribe the missing parts and write them into the transcript (takes the transcribe options)",

@@ -36,6 +36,23 @@
 
 カットやテロップを編集したら、`video`、続いて `captions` をもう一度実行します。置き換えだけを編集したときは、まず `captions`、続いてほかに作り直したい出力をもう一度実行します（`shorts` の字幕の文は `captions` が書く `<name>.captions.json` から取ります）。
 
+## 用語集: `<name>.glossary.txt`
+
+動画に出てくる名前や用語（話し手、製品、催し）を、書き表したい表記で 1 行に 1 つずつ書きます。空の行と `#` で始まる行は読み飛ばし、同じ語を二度書いても一つと数えます。
+
+```text
+# 話し手
+中島聡
+# 用語
+Singularity Society
+Life is Beautiful
+```
+
+- **`transcribe`** と **`check --fill`** は、Whisper の指示文（`initialPrompt`、または既定の言いよどみの指示文）の後ろに、語を `、` でつないで加えます。Whisper がその表記で書き起こすようにするためです。Whisper は長い指示文の終わりしか読まないので、語は並べた順に 120 文字に収まる分だけ加え、残りは Whisper の指示文にだけ入れません。プラグインで足した文字起こしには `vocabulary` として一覧を渡し、使うかどうかはそのプラグインに任せます。
+- **`captions`** は、すべての語を指示に並べ、聞き間違えた名前や表記の揺れを用語集の表記に直すよう文章モデルに頼みます。用語集を変えると入力が変わったものとして扱い、手で直した字幕の文言があれば作り直します（直した文言は別に残します）。用語集がなければ、指示も手直しの照合も今までと同じです。
+- ファイルは編集ファイルと同じように探します。まず `<name>.transcript.json` の横の `<name>.glossary.txt`、`<name>.edited.transcript.json` ならその次に収録の `<name>.glossary.txt` を見ます。収録の出力の横に一つ置けば、どのコマンドからも使えます。
+- 用語集を変えても、できている文字起こしは変わりません。Whisper に使わせるには `transcribe` を、字幕の文言だけなら `captions` をもう一度実行します。
+
 ## 字幕の見た目: `captions --style`
 
 ```bash
@@ -279,7 +296,7 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 | `modelDir`      | `~/mulmoclaude/models`                      | モデルの名前を探す場所                                                                                  |
 | `dtw`           | モデルの名前から決めます                    | whisper.cpp の `--dtw` の設定名（`large.v3.turbo`、`small` など）。名前が標準でないモデルにだけ要ります |
 | `language`      | `ja`                                        | 話されている言語                                                                                        |
-| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます                                             |
+| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます（用語集の語は加えます）                     |
 
 単語の時刻は whisper.cpp の DTW 位置合わせ（`--dtw`。`-nfa` と組みで使います）で出します。これが無いと時刻が粗く、言いよどみを切れません。モデルが無いときは、取得する `curl` のコマンドを示して止まります。
 
@@ -287,17 +304,17 @@ node lib/cli.js captions output/talk.edited.mp4 --style style.json
 
 `"transcriber": { "provider": "whisper-cli" }` で選びます。openai-whisper の `whisper` コマンドが `PATH` にあることが要ります（`pipx install openai-whisper`。Windows では pip か pipx で入れると `whisper.exe` ができます）。
 
-| 設定            | 既定値                                      | 意味                                                        |
-| --------------- | ------------------------------------------- | ----------------------------------------------------------- |
-| `model`         | `turbo`                                     | Whisper のモデル（初回に取得されます）                      |
-| `language`      | `ja`                                        | 話されている言語                                            |
-| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます |
+| 設定            | 既定値                                      | 意味                                                                                |
+| --------------- | ------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `model`         | `turbo`                                     | Whisper のモデル（初回に取得されます）                                              |
+| `language`      | `ja`                                        | 話されている言語                                                                    |
+| `initialPrompt` | `ja` なら言いよどみを並べた一行、ほかはなし | Whisper が最初に読んでまねる文。`""` で既定のものを止めます（用語集の語は加えます） |
 
 知らない設定は誤りになります。コマンドラインの `--model`、`--language`、`--initial-prompt` はファイルより優先されます。
 
 ### プラグインの書き方
 
-プラグインは `providers` を書き出すモジュールです。`providers` は `{ kind: "text" | "transcriber", name, create(options, context) }` の一覧です。`create` は、文章モデルなら `{ name, ask(prompt) }`、文字起こしなら `{ name, transcribe({ wavPath, source }) }` を返します。文字起こしの時刻は WAV の時刻でなければなりません（型は `src/providers/types.ts`）。同じ名前を二度使うと誤りになり、知らない名前を指定すると使える名前の一覧を表示します。プラグインは実行されるコードなので、信頼できるモジュールだけを読み込んでください。
+プラグインは `providers` を書き出すモジュールです。`providers` は `{ kind: "text" | "transcriber", name, create(options, context) }` の一覧です。`create` は、文章モデルなら `{ name, ask(prompt) }`、文字起こしなら `{ name, transcribe({ wavPath, source, vocabulary }) }` を返します（`vocabulary` は用語集で、使わなくてもかまいません）。文字起こしの時刻は WAV の時刻でなければなりません（型は `src/providers/types.ts`）。同じ名前を二度使うと誤りになり、知らない名前を指定すると使える名前の一覧を表示します。プラグインは実行されるコードなので、信頼できるモジュールだけを読み込んでください。
 
 `examples/plugins/openai_compatible.ts` は、OpenAI 互換の対話 API で使える文章モデルです（`model` は必須、`baseUrl`、`apiKeyEnv`（既定は `OPENAI_API_KEY`）、`timeout_ms` は省略可）。Node 24 以降は `.ts` のプラグインをそのまま読み込めます。
 

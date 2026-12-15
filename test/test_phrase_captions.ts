@@ -393,13 +393,19 @@ describe("conservation under phrase", () => {
     };
   };
 
+  const gapAfter = (roll: number, size: number): number => {
+    if (roll < 0.15) {
+      return size * 1.5;
+    }
+    return roll < 0.25 ? -size * 0.2 : size * 0.1;
+  };
+
   const randomTalk = (random: () => number): Transcript => {
     const count = 1 + Math.floor(random() * 40);
     const spans = Array.from({ length: count }).reduce<{ end_s: number; words: ReturnType<typeof word>[] }>(
       (state) => {
         // Mostly short gaps, some long ones, and some words that start before the last one ends.
-        const roll = random();
-        const gap_s = roll < 0.15 ? random() * 1.5 : roll < 0.25 ? -random() * 0.2 : random() * 0.1;
+        const gap_s = gapAfter(random(), random());
         const length_s = random() < 0.2 ? random() * 0.05 : 0.05 + random() * 0.5;
         const start_s = Number((state.end_s + gap_s).toFixed(2));
         const text = PIECES.at(Math.floor(random() * PIECES.length)) ?? "";

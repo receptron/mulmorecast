@@ -1,6 +1,7 @@
 import { isRecord } from "../is_record.js";
 import { keepUniqueIds } from "../llm/unique_ids.js";
 import { extractJsonObject } from "../llm/extract_json.js";
+import { glossaryLine } from "../transcript/glossary.js";
 import { formatTimestamp, formatTranscriptLines } from "../transcript/timestamps.js";
 import type { Transcript } from "../transcript/transcript.js";
 import { captionCharLimit, type CaptionRules, DEFAULT_CAPTION_RULES } from "./caption_rules.js";
@@ -39,7 +40,7 @@ const OUTPUT_RULE = "出力は次の形の JSON だけにしてください。�
 const DECORATED_REPLY = '{"captions": [{"id": 1, "text": "字幕", "speaker": "host"}], "telops": [{"id": 3, "text": "テロップ"}]}';
 const PLAIN_REPLY = '{"captions": [{"id": 1, "text": "字幕", "speaker": "host"}]}';
 
-const instructions = (rules: CaptionRules): string[] => [
+const instructions = (rules: CaptionRules, extraRules: readonly string[]): string[] => [
   rules.decorated
     ? "あなたは動画の字幕編集者です。インタビュー動画の字幕を整え、テロップを選んでください。"
     : "あなたは動画の字幕編集者です。インタビュー動画の字幕を整えてください。",
@@ -51,6 +52,7 @@ const instructions = (rules: CaptionRules): string[] => [
   "- 字幕どうしで内容を移したり、話していないことを足したりしないでください。",
   lengthRule(rules),
   ...(rules.dropsBackchannels ? [BACKCHANNEL_RULE] : []),
+  ...extraRules,
   "- すべての番号について返してください。",
   '- 各字幕を誰が話しているかを speaker に入れてください。インタビューされている人や主に話している人は "guest"、聞き手・司会は "host"、それ以外の人は "other" です。話の流れと口調から判断してください。',
   ...(rules.decorated ? TELOP_SECTION : []),
@@ -64,9 +66,20 @@ const cueLine = (cue: Cue, index: number, rules: CaptionRules): string => {
   return `[${String(index + 1)}] ${formatTimestamp(cue.start_s)} ${limit}${cue.text}`;
 };
 
-export const buildCaptionPrompt = (cues: readonly Cue[], transcript: Transcript, rules: CaptionRules = DEFAULT_CAPTION_RULES): string =>
+const GLOSSARY_RULE = "- 「用語集」は話に出てくる名前や用語の正しい表記です。字幕の聞き間違いや表記の揺れは、用語集の表記に直してください。";
+
+// Without a glossary the prompt is exactly what it was before glossaries existed.
+const glossarySection = (glossary: readonly string[]): string[] => (glossary.length === 0 ? [] : ["", "用語集:", glossaryLine(glossary)]);
+
+export const buildCaptionPrompt = (
+  cues: readonly Cue[],
+  transcript: Transcript,
+  rules: CaptionRules = DEFAULT_CAPTION_RULES,
+  glossary: readonly string[] = [],
+): string =>
   [
-    ...instructions(rules),
+    ...instructions(rules, glossary.length === 0 ? [] : [GLOSSARY_RULE]),
+    ...glossarySection(glossary),
     "",
     "字幕:",
     ...cues.map((cue, index) => cueLine(cue, index, rules)),

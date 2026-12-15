@@ -177,7 +177,7 @@ const joinUnreadable = (groups: readonly PhraseWord[][], minDisplay_s: number): 
     .reduceRight<PhraseWord[][]>((after, group) => {
       const next = after.at(0);
       const separate = next === undefined || (startOf(next) > startOf(group) && staysReadable(group, startOf(next), minDisplay_s));
-      return separate ? [group, ...after] : [[...group, ...(next ?? [])], ...after.slice(1)];
+      return separate ? [group, ...after] : [[...group, ...next], ...after.slice(1)];
     }, []);
 
 const groupPhrases = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
