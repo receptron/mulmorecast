@@ -139,13 +139,17 @@ const cutKeepsBothReadable = (current: readonly PhraseWord[], index: number, wor
   );
 };
 
-// The index of the word a full caption is cut after; -1 cuts before the new word.
+// The index of the word a full caption is cut after; -1 cuts before the new word. A cut that leaves a rest fitting with
+// the new word comes first, best kind first: a rest that overflows must be cut again, and that second cut is often a
+// worse one (inside a name, or before a particle).
 const cutAfter = (current: readonly PhraseWord[], word: PhraseWord, options: CueOptions): number => {
   const allows = (rule: CutRule, index: number): boolean =>
     (!rule.full || charCount(cueText(current.slice(0, index + 1))) >= options.minChars) && cutKeepsBothReadable(current, index, word, options);
   const fits = (rule: CutRule, candidate: PhraseWord): boolean => candidate.breakAfter === rule.kind && (rule.paused !== true || candidate.pauseHeard);
-  const cuts = CUT_RULES.map((rule) => current.findLastIndex((candidate, index) => fits(rule, candidate) && allows(rule, index)));
-  return cuts.find((index) => index !== -1) ?? -1;
+  const restFits = (index: number): boolean => !mustBreakBefore(current.slice(index + 1), word, options);
+  const cutsBy = (rules: readonly CutRule[], keeps: (index: number) => boolean): number[] =>
+    rules.map((rule) => current.findLastIndex((candidate, index) => fits(rule, candidate) && allows(rule, index) && keeps(index)));
+  return [...cutsBy(CUT_RULES, restFits), ...cutsBy(CUT_RULES, () => true)].find((index) => index !== -1) ?? -1;
 };
 
 // The guarantee that no word is lost, and the one rule for every boundary: a caption ends, at a phrase or cut for

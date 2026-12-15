@@ -395,6 +395,28 @@ describe("joining a caption the next would leave unread", () => {
     ]);
   });
 
+  it("cuts once where the rest fits rather than leaving a rest that has to be cut inside a name or before a particle", () => {
+    const starts = [0, 0.5, 0.6, 1.5, 2];
+    const cut = (tail: string[]): (string | number)[][] =>
+      buildCues(wordsAt(["本日は皆様に", "東京大学", ...tail], starts), cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")]);
+    expect(cut(["大学院教授", "からお話を伺いますね"])).toEqual([
+      [0, "本日は皆様に東京大学"],
+      [0.6, "大学院教授からお話を伺いますね"],
+    ]);
+    expect(cut(["大学院教授中", "島さんをご紹介します"])).toEqual([
+      [0, "本日は皆様に東京大学"],
+      [0.6, "大学院教授中島さんをご紹介します"],
+    ]);
+  });
+
+  it("parts a particle once rather than cutting a phrase first and the same particle after", () => {
+    const transcript = wordsAt(["本日は皆様に", "東京大学大学院教授", "からお話を伺いますね"], [0, 0.5, 1.5, 2]);
+    expect(buildCues(transcript, cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")])).toEqual([
+      [0, "本日は皆様に東京大学大学院教授"],
+      [1.5, "からお話を伺いますね"],
+    ]);
+  });
+
   it("refuses a minimum display too short to keep a lone last word", () => {
     expect(buildCues(wordsAt(["本題"], [0, 0.1]), cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.end_s, cue.text])).toEqual([[0, 1, "本題"]]);
     expect(() => buildCues(wordsAt(["本題"], [0, 0.1]), { ...cueOptionsFor(phrase), minDisplay_s: 0.1 })).toThrow("minDisplay_s");
@@ -548,6 +570,7 @@ describe("plain phrase captions", () => {
     expect(caption.bold).toBe(false);
     expect(caption.outline).toBeLessThan(DEFAULT_CAPTION_STYLE.caption.outline);
     expect(captionTextStyle(CAPTION_RULES.youtube, DEFAULT_CAPTION_STYLE.caption)).toEqual(DEFAULT_CAPTION_STYLE.caption);
+    expect(captionTextStyle(phrase, { ...DEFAULT_CAPTION_STYLE.caption, outline: 1 }).outline).toBe(1);
   });
 
   it("keeps a phrase caption to one line in the ASS", () => {
