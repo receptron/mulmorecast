@@ -239,6 +239,8 @@ describe("hand fixes under phrase", () => {
     expect(() => applyCaptionFixes(saved, without)).toThrow("reload the page");
     const withStarts = parseCaptionFixes(JSON.stringify({ madeFrom: "abc", cueStarts_s: [2], cues: ["本題です"], telops: [] }));
     expect(applyCaptionFixes(saved, withStarts).cues.at(0)?.text).toBe("本題です");
+    const otherStart = parseCaptionFixes(JSON.stringify({ madeFrom: "abc", cueStarts_s: [2.0000000000000004], cues: ["本題です"], telops: [] }));
+    expect(() => applyCaptionFixes(saved, otherStart)).toThrow("reload the page");
   });
 
   it("reads no topic labels from a phrase file", () => {
@@ -353,6 +355,20 @@ describe("joining a caption the next would leave unread", () => {
       ],
     );
     expect(phraseCues(transcript)).toEqual(["今日は皆さん 東京大学大学院情報学", "研究科です"]);
+  });
+
+  it("ends a caption at a phrase that is readable together with the words held before it", () => {
+    const transcript = wordsAt(["東京大学大学院情報学", "京都大学大学院情報学", "大阪大学大学院生達は", "名古屋大学大学院"], [0, 0.1, 0.2, 0.4, 2]);
+    const cues = buildCues(transcript, cueOptionsFor(phrase));
+    expect(cues.map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")])).toEqual([
+      [0, "東京大学大学院情報学京都大学大学院情報学大阪大学大学院生達は"],
+      [0.4, "名古屋大学大学院"],
+    ]);
+  });
+
+  it("refuses a minimum display too short to keep a lone last word", () => {
+    expect(buildCues(wordsAt(["本題"], [0, 0.1]), cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.end_s, cue.text])).toEqual([[0, 1, "本題"]]);
+    expect(() => buildCues(wordsAt(["本題"], [0, 0.1]), { ...cueOptionsFor(phrase), minDisplay_s: 0.1 })).toThrow("minDisplay_s");
   });
 
   it("shows a joined caption as soon as it can be read, instead of joining every fast phrase that follows", () => {
