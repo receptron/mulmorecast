@@ -500,6 +500,16 @@ describe("review server caption fixes", () => {
     });
   });
 
+  it("reads a captions save larger than other saves may be, since it carries every caption's start", async () => {
+    const port = await start(sessionWithCaptions("large-captions", CAPTIONS));
+    const cues = Array.from({ length: 20_000 }, () => "字".repeat(16));
+    const starts = cues.map((_cue, index) => index);
+    const reply = await postFixes(port, { madeFrom: "old", cues, telops: [], topics: [], cueStarts_s: starts });
+    expect(reply.status).toBe(409);
+    const tooLarge = await postFixes(port, { madeFrom: "old", cues: ["字".repeat(1_000_000)], telops: [], topics: [] });
+    expect(tooLarge.status).toBe(413);
+  });
+
   it.each([
     [
       "captions made again since the page loaded",

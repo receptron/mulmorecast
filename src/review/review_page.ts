@@ -228,7 +228,7 @@ const renderWording = () => {
     document.getElementById("wording-actions").style.display = "none";
     return;
   }
-  document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります）";
+  document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります。--style で話題ラベルを消していたなら、ボタンではなく同じ --caption-rules と --style を付けて captions を実行してください）";
   document.getElementById("caption-wording").replaceChildren(...data.captions.cues.map((cue, index) => wordingRow(cue, "cues", index)));
   document.getElementById("telop-wording").replaceChildren(...data.captions.telops.map((telop, index) => wordingRow(telop, "telops", index)));
   document.getElementById("topic-wording").replaceChildren(...data.captions.topics.map((topic, index) => wordingRow(topic, "topics", index)));

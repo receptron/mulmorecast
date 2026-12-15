@@ -94,13 +94,13 @@ interface PhraseGrouping {
   current: PhraseWord[];
 }
 
-// How long a caption of these words stays up before one starting at nextStart_s, as extendShort will show it;
-// below MIN_READABLE_S giveRoomBefore may drop it with its words. Times are compared as giveRoomBefore compares them.
+// How long a caption of these words stays up before one starting at nextStart_s, as endBeforeNext and extendShort will
+// show it; below MIN_READABLE_S giveRoomBefore may drop it with its words. Times are compared as giveRoomBefore compares them.
 const staysReadable = (words: readonly TimedWord[], nextStart_s: number, minDisplay_s: number): boolean => {
   const first = words.at(0);
   const last = words.at(-1);
   return (
-    first !== undefined && last !== undefined && Math.max(last.end_s, Math.min(first.start_s + minDisplay_s, nextStart_s)) - first.start_s >= MIN_READABLE_S
+    first !== undefined && last !== undefined && Math.min(Math.max(last.end_s, first.start_s + minDisplay_s), nextStart_s) - first.start_s >= MIN_READABLE_S
   );
 };
 
@@ -175,14 +175,14 @@ const joinUnreadable = (groups: readonly PhraseWord[][], minDisplay_s: number): 
   groups
     .filter((group) => group.length > 0)
     .reduceRight<PhraseWord[][]>((after, group) => {
-      const [next, ...rest] = after;
+      const next = after.at(0);
       const separate = next === undefined || (startOf(next) > startOf(group) && staysReadable(group, startOf(next), minDisplay_s));
-      return separate ? [group, ...after] : [[...group, ...next], ...rest];
+      return separate ? [group, ...after] : [[...group, ...(next ?? [])], ...after.slice(1)];
     }, []);
 
 const groupPhrases = (words: readonly TimedWord[], options: CueOptions): TimedWord[][] => {
   const { groups, current } = withBoundaries(words).reduce<PhraseGrouping>(
-    (state, word, index, all) => addPhraseWord(state, word, startOf(all.slice(index + 1)), options),
+    (state, word, index, all) => addPhraseWord(state, word, all.at(index + 1)?.start_s ?? Number.POSITIVE_INFINITY, options),
     { groups: [], current: [] },
   );
   return joinUnreadable([...groups, current], options.minDisplay_s);
@@ -195,6 +195,10 @@ const groupWords = (words: readonly TimedWord[], options: CueOptions): TimedWord
   const { groups, current } = words.reduce<Grouping>((state, word) => addWord(state, word, options), { groups: [], current: [] });
   return [...groups, current];
 };
+
+// One phrase at a time: a caption whose last word runs into the next caption's first ends where that one starts.
+const endBeforeNext = (cues: readonly Cue[]): Cue[] =>
+  cues.map((cue, index) => ({ ...cue, end_s: Math.min(cue.end_s, cues.at(index + 1)?.start_s ?? Number.POSITIVE_INFINITY) }));
 
 // A caption lingers at least minDisplay_s when the next one leaves room, so a short reply can be read.
 const extendShort = (cues: readonly Cue[], minDisplay_s: number): Cue[] =>
@@ -225,5 +229,6 @@ export const buildCues = (transcript: Transcript, options: CueOptions = DEFAULT_
   const cues = groupWords(spoken, options)
     .map(toCue)
     .filter((cue) => cue !== undefined);
-  return giveRoomBefore(extendShort(cues, options.minDisplay_s), options.minDisplay_s);
+  const timed = options.breaks === "phrase" ? endBeforeNext(cues) : cues;
+  return giveRoomBefore(extendShort(timed, options.minDisplay_s), options.minDisplay_s);
 };

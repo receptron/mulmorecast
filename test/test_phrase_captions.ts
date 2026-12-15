@@ -12,7 +12,9 @@ import { buildCues, DEFAULT_CUE_OPTIONS, MIN_READABLE_S } from "../src/captions/
 import { boundaryAt } from "../src/captions/line_breaks.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildAss } from "../src/captions/subtitle_files.js";
+import { dropStrayWords } from "../src/transcript/stray_words.js";
 import type { Transcript } from "../src/transcript/transcript.js";
+import { findFillerWordIndices, toTimedWords } from "../src/video/filler_words.js";
 
 const phrase = CAPTION_RULES.phrase;
 const word = (text: string, start_s: number, end_s: number) => ({ text, start_s, end_s, probability: 1 });
@@ -295,6 +297,31 @@ describe("joining a caption the next would leave unread", () => {
     expect(phraseCues(tight)).toEqual(["今日は天気が明日は雨です"]);
   });
 
+  it("ends a caption where the next starts when their words overlap, so two are never on screen", () => {
+    const overlapping = wordsAt(
+      ["今日のイベントの内容を説明します", "次の発表を始めます"],
+      [],
+      [
+        [0, 0.8],
+        [0.2, 1.5],
+      ],
+    );
+    const cues = buildCues(overlapping, cueOptionsFor(phrase));
+    expect(cues.map((cue) => [cue.start_s, cue.end_s, cue.text])).toEqual([[0, 1.5, "今日のイベントの内容を説明します次の発表を始めます"]]);
+    const roomy = wordsAt(
+      ["今日のイベントの内容を説明します", "次の発表を始めます"],
+      [],
+      [
+        [0, 0.8],
+        [0.6, 1.5],
+      ],
+    );
+    expect(buildCues(roomy, cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.end_s, cue.text])).toEqual([
+      [0, 0.6, "今日のイベントの内容を説明します"],
+      [0.6, 1.6, "次の発表を始めます"],
+    ]);
+  });
+
   it("joins captions that would start together, since the review page tells them apart by their starts", () => {
     const cues = buildCues(
       wordsAt(
@@ -370,7 +397,9 @@ describe("conservation under phrase", () => {
     const count = 1 + Math.floor(random() * 40);
     const spans = Array.from({ length: count }).reduce<{ end_s: number; words: ReturnType<typeof word>[] }>(
       (state) => {
-        const gap_s = random() < 0.15 ? random() * 1.5 : random() * 0.1;
+        // Mostly short gaps, some long ones, and some words that start before the last one ends.
+        const roll = random();
+        const gap_s = roll < 0.15 ? random() * 1.5 : roll < 0.25 ? -random() * 0.2 : random() * 0.1;
         const length_s = random() < 0.2 ? random() * 0.05 : 0.05 + random() * 0.5;
         const start_s = Number((state.end_s + gap_s).toFixed(2));
         const text = PIECES.at(Math.floor(random() * PIECES.length)) ?? "";
@@ -381,9 +410,17 @@ describe("conservation under phrase", () => {
     return transcriptOf(...spans);
   };
 
-  const spokenText = (transcript: Transcript): string => transcript.segments.flatMap((segment) => segment.words.map((spoken) => spoken.text)).join("");
+  // The words phrase grouping receives: the shared filters before it drop stray (out-of-order) words and fillers.
+  const spokenText = (transcript: Transcript): string => {
+    const words = toTimedWords(dropStrayWords(transcript), cueOptionsFor(phrase).pause_s);
+    const fillers = findFillerWordIndices(words);
+    return words
+      .filter((_word, index) => !fillers.has(index))
+      .map((spoken) => spoken.text)
+      .join("");
+  };
 
-  it(`loses no word and shows every caption long enough to read (seed ${String(SEED)})`, () => {
+  it(`loses no word, shows every caption long enough to read, and one at a time (seed ${String(SEED)})`, () => {
     const random = generator(SEED);
     Array.from({ length: RUNS }).forEach((_unused, run) => {
       const transcript = randomTalk(random);
@@ -392,6 +429,10 @@ describe("conservation under phrase", () => {
       expect(cues.map((cue) => cue.text.replaceAll(" ", "")).join(""), `run ${String(run)}`).toBe(said);
       expect(
         cues.filter((cue) => cue.end_s - cue.start_s < MIN_READABLE_S),
+        `run ${String(run)}`,
+      ).toEqual([]);
+      expect(
+        cues.filter((cue, index) => cue.end_s > (cues.at(index + 1)?.start_s ?? Number.POSITIVE_INFINITY)),
         `run ${String(run)}`,
       ).toEqual([]);
     });
@@ -408,6 +449,7 @@ describe("phrase prompt and reply", () => {
   it("asks to empty backchannels and asks for no telops", () => {
     const prompt = buildCaptionPrompt(cues, transcript, phrase);
     expect(prompt).toContain("相槌");
+    expect(prompt).toContain('言いよどみだけの字幕は、text を空 "" にしてください');
     expect(prompt).not.toContain("テロップについて");
     expect(prompt).not.toContain('"telops"');
     expect(buildCaptionPrompt(cues, transcript, CAPTION_RULES.youtube)).not.toContain("相槌");

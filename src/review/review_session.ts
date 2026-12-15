@@ -52,9 +52,9 @@ const fixedFilePaths = (editedPaths: OutputPaths): Pick<ReviewSession, "captions
 });
 
 const nextStepsFor = (inputPath: string, outputDir: string, editedVideoPath: string): ReviewSession["nextSteps"] => ({
-  afterEdit: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${editedVideoPath} ${outputDir} with the same --caption-rules if one was given`,
-  afterCorrections: `To apply: mulmorecast captions ${editedVideoPath} ${outputDir} with the same --caption-rules if one was given, then any other output again (no video run needed)`,
-  afterCaptionFixes: `To apply: press 字幕だけ書き出す, or run mulmorecast captions ${editedVideoPath} ${outputDir}, with the same --caption-rules if one was given (the text model is not asked again)`,
+  afterEdit: `To apply: mulmorecast video ${inputPath} ${outputDir}, then mulmorecast captions ${editedVideoPath} ${outputDir} with the same --caption-rules and --style if either was given`,
+  afterCorrections: `To apply: mulmorecast captions ${editedVideoPath} ${outputDir} with the same --caption-rules and --style if either was given, then any other output again (no video run needed)`,
+  afterCaptionFixes: `To apply: press 字幕だけ書き出す, or run mulmorecast captions ${editedVideoPath} ${outputDir}, with the same --caption-rules and --style if either was given (the text model is not asked again)`,
   afterCatchLineFix: `To apply: run mulmorecast thumbnail ${editedVideoPath} ${outputDir}, with the same --topic if one was given (the text model is not asked again)`,
   afterPodcastFix: `To apply: run mulmorecast podcast ${editedVideoPath} ${outputDir} (the text model is not asked again)`,
   afterShortsFix: `To apply: run mulmorecast shorts ${editedVideoPath} ${outputDir}, with the same --topic and lengths if any were given (the text model is not asked again)`,
