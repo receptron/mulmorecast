@@ -8,7 +8,8 @@ import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_capt
 import type { Toolkit } from "../src/providers/types.js";
 import { buildCaptionPrompt, parseCaptionReply } from "../src/captions/caption_prompt.js";
 import { CAPTION_RULES, captionTextStyle, cueOptionsFor, findCaptionRules } from "../src/captions/caption_rules.js";
-import { buildCues, DEFAULT_CUE_OPTIONS, MIN_READABLE_S } from "../src/captions/cues.js";
+import { buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
+import { MIN_READABLE_S } from "../src/captions/cue_text.js";
 import { boundaryAt } from "../src/captions/line_breaks.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildAss } from "../src/captions/subtitle_files.js";
@@ -16,6 +17,7 @@ import { readCorrectedTranscript } from "../src/transcript/read_transcript.js";
 import { dropStrayWords } from "../src/transcript/stray_words.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 import { findFillerWordIndices, toTimedWords } from "../src/video/filler_words.js";
+import { seededRandom } from "./seeded_random.js";
 
 const phrase = CAPTION_RULES.phrase;
 const word = (text: string, start_s: number, end_s: number) => ({ text, start_s, end_s, probability: 1 });
@@ -410,6 +412,22 @@ describe("joining a caption the next would leave unread", () => {
     ]);
   });
 
+  it.each([2, 1])("chooses the boundaries of a stretch together, not one word ahead (the last phrase starting at %s s)", (last_s) => {
+    const spans: [number, number][] = [
+      [0, 0.5],
+      [0.5, 0.75],
+      [0.75, 0.8],
+      [0.96, last_s],
+      [last_s, 3],
+    ];
+    const transcript = wordsAt(["本日は皆様に", "東京大学", "大学院教授", "そして京都大学の先生", "から伺います"], [], spans);
+    // One word ahead, a cut taken early left 先生 / から parted, or the last caption over its line.
+    expect(buildCues(transcript, cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")])).toEqual([
+      [0, "本日は皆様に東京大学大学院教授"],
+      [0.96, "そして京都大学の先生から伺います"],
+    ]);
+  });
+
   it("parts a particle once rather than cutting a phrase first and the same particle after", () => {
     const transcript = wordsAt(["本日は皆様に", "東京大学大学院教授", "からお話を伺いますね"], [0, 0.5, 1.5, 2]);
     expect(buildCues(transcript, cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")])).toEqual([
@@ -467,15 +485,6 @@ describe("conservation under phrase", () => {
   const SEED = 7;
   const RUNS = 500;
 
-  // A small deterministic generator, so a failure names the run that found it.
-  const generator = (seed: number): (() => number) => {
-    const state = { value: seed };
-    return () => {
-      state.value = (Math.imul(state.value, 1_103_515_245) + 12_345) & 0x7f_ff_ff_ff;
-      return state.value / 2_147_483_648;
-    };
-  };
-
   const gapAfter = (roll: number, size: number): number => {
     if (roll < 0.15) {
       return size * 1.5;
@@ -510,7 +519,7 @@ describe("conservation under phrase", () => {
   };
 
   it(`loses no word, shows every caption long enough to read, and one at a time (seed ${String(SEED)})`, () => {
-    const random = generator(SEED);
+    const random = seededRandom(SEED);
     Array.from({ length: RUNS }).forEach((_unused, run) => {
       const transcript = randomTalk(random);
       const said = spokenText(transcript);

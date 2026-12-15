@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildCues, DEFAULT_CUE_OPTIONS, MIN_READABLE_S } from "../src/captions/cues.js";
+import { buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
+import { MIN_READABLE_S } from "../src/captions/cue_text.js";
 import { breakLines } from "../src/captions/line_breaks.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 
