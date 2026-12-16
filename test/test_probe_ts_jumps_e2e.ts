@@ -30,6 +30,7 @@ const ffmpeg = (args: readonly string[]): Promise<string> => runCommand("ffmpeg"
 
 interface Encoding {
   duration_s: number;
+  audioDuration_s?: number;
   gopFrames: number;
   videoFilter?: string;
   audioFilter?: string;
@@ -41,7 +42,16 @@ const encode = async (name: string, encoding: Encoding): Promise<string> => {
   const outputPath = path.join(workDir, name);
   const duration = String(encoding.duration_s);
   await ffmpeg([
-    ...["-f", "lavfi", "-i", `testsrc2=s=96x96:r=${String(FRAMES_PER_S)}:d=${duration}`, "-f", "lavfi", "-i", `sine=r=48000:d=${duration}`],
+    ...[
+      "-f",
+      "lavfi",
+      "-i",
+      `testsrc2=s=96x96:r=${String(FRAMES_PER_S)}:d=${duration}`,
+      "-f",
+      "lavfi",
+      "-i",
+      `sine=r=48000:d=${String(encoding.audioDuration_s ?? encoding.duration_s)}`,
+    ],
     ...(encoding.videoFilter === undefined ? [] : ["-vf", encoding.videoFilter]),
     ...(encoding.audioFilter === undefined ? [] : ["-af", encoding.audioFilter]),
     ...["-fps_mode", "passthrough", "-c:v", "libx264", ...(encoding.bFrames ?? ["-bf", "0"]), "-g", String(encoding.gopFrames)],
@@ -102,6 +112,8 @@ beforeAll(async () => {
   files.set("opengopcut.ts", cutHead(openGop, "opengopcut.ts"));
   const sparse = { videoFilter: "select=not(between(t\\,3.12\\,4.62)),setpts=PTS+20/TB", bFrames: ["-bf", "3", "-x264-params", "b-adapt=0"] };
   files.set("sparse20.ts", await encode("sparse20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, ...sparse }));
+  const lateJump = { videoFilter: "setpts=PTS+8/TB+12/TB*gte(T\\,4)", audioFilter: "asetpts=PTS+12/TB*gte(T\\,12)" };
+  files.set("latejump.ts", await encode("latejump.ts", { duration_s: 8, audioDuration_s: 16, gopFrames: FRAMES_PER_S, ...lateJump }));
   files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
 }, E2E_TIMEOUT_MS);
 
@@ -131,6 +143,8 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     ["reset3.3.ts", 150, all],
     // The video starts 20 s after the audio has ended, which ffmpeg removes.
     ["late20.ts", 150, 1],
+    // The video starts 8 s into the audio, so a short probe reads the 90 kHz clock as its frame rate; both then jump.
+    ["latejump.ts", 200, all],
     // B-frames, with which ffmpeg's packet times keep part of the jump; its decoded frames do not.
     ["jumpB3.ts", 150, all],
     // No jump; the cut starts on an open GOP whose leading pictures do not decode.
@@ -142,6 +156,7 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     async (name, frames, audibleSeconds) => {
       const inputPath = files.get(name) ?? "";
       const probe = await probeRecording(runCommand, inputPath);
+      expect(probe.frameRate).toEqual({ numerator: FRAMES_PER_S, denominator: 1 });
       expect(probe.videoDuration_s).toBeCloseTo(frames * FRAME_S, 3);
       expect(probe.videoStart_s - (probe.audioStart_s ?? Number.NaN)).toBeCloseTo(await decodedLead_s(inputPath), 3);
       const wavPath = path.join(workDir, `${name}.wav`);

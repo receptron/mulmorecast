@@ -155,6 +155,7 @@ describe("probeRecording on MPEG-TS", () => {
     const commands: string[] = [];
     const answers: [(args: readonly string[]) => boolean, string, string][] = [
       [(args) => args.includes("wrapped_avframe"), "decode", DECODED],
+      [(args) => args.includes("stream=r_frame_rate"), "rate", "25/1\n"],
       [(args) => args.includes("copy"), "copy", COPY],
       [(args) => args.includes("frame=pts_time") && args.includes("v:0"), "ffprobe", videoFrames],
       [(args) => args.includes("frame=pts_time"), "ffprobe", audioFrames],
@@ -183,6 +184,14 @@ describe("probeRecording on MPEG-TS", () => {
     expect(fake.commands).toContain("decode");
     expect(probe.videoDuration_s).toBeCloseTo(0.12, 9);
     expect(probe.videoStart_s - (probe.audioStart_s ?? Number.NaN)).toBeCloseTo(0.12, 9);
+  });
+
+  it("keeps the raw measurement, running no ffmpeg pass, for a caller that counts on raw timestamps", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n");
+    const probe = await probeRecording(fake.run, "talk.ts", "raw");
+    expect(fake.commands).not.toContain("copy");
+    expect(fake.commands).not.toContain("decode");
+    expect(probe.videoDuration_s).toBe(6);
   });
 
   it.each([

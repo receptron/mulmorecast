@@ -1,9 +1,11 @@
+import { parseFrameRate } from "./frame_grid.js";
 import type { CommandRunner } from "../run_command.js";
 import {
   buildFfmpegClockArgs,
   buildFirstFramesArgs,
   buildFfmpegDecodeArgs,
   buildPacketTimesArgs,
+  buildWholeFrameRateArgs,
   buildProbeArgs,
   buildVideoPacketCountArgs,
   buildVideoPacketTimesArgs,
@@ -70,7 +72,11 @@ const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: Probe
   };
   return keepsRawTimes(raw, parseFfmpegClock(await run("ffmpeg", buildFfmpegClockArgs(inputPath))))
     ? probe
-    : withDecodedClock(probe, parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath))));
+    : withDecodedClock(
+        probe,
+        parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath))),
+        parseFrameRate((await run("ffprobe", buildWholeFrameRateArgs(inputPath))).split(/\r?\n/u)[0]?.split(",")[0]?.trim() ?? ""),
+      );
 };
 
 // One listing serves both the anchor and the clock.
@@ -82,8 +88,12 @@ const videoPacketLister = (run: CommandRunner, inputPath: string): (() => Promis
   };
 };
 
+// Which clock the caller counts the recording's times on: ffmpeg's (it reads the file through the ffmpeg command line),
+// or the raw timestamps (the segment render's movie source seeks and trims on them).
+export type RecordingClock = "ffmpeg" | "raw";
+
 // probeVideo, anchored on the first decoded frames, for the passes that put the audio on the video's clock.
-export const probeRecording = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> => {
+export const probeRecording = async (run: CommandRunner, inputPath: string, clock: RecordingClock = "ffmpeg"): Promise<ProbeResult> => {
   const probed = parseProbe(await run("ffprobe", buildProbeArgs(inputPath)));
   const listVideoPackets = videoPacketLister(run, inputPath);
   const video_s = await readFirstFrame_s(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
@@ -92,5 +102,5 @@ export const probeRecording = async (run: CommandRunner, inputPath: string): Pro
   const recorded = withFirstAudioFrame(anchored, audio_s);
   // Without a decoded frame of each stream it maps, ffmpeg cannot open the input.
   const streamsDecode = video_s !== undefined && (!anchored.hasAudio || audio_s !== undefined);
-  return readsOnOwnClock(recorded) && streamsDecode ? onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
+  return clock === "ffmpeg" && readsOnOwnClock(recorded) && streamsDecode ? onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
 };

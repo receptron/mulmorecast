@@ -1,4 +1,4 @@
-import { framesDuration_s } from "./frame_grid.js";
+import { type FrameRate, framesDuration_s } from "./frame_grid.js";
 import type { ProbeResult } from "./probe.js";
 
 // ffmpeg moves the timestamps it reads: by the input's start, and for MPEG-TS also over a jump, a reset or a gap between
@@ -68,9 +68,9 @@ export const keepsRawTimes = (raw: FfmpegClock, clock: FfmpegClock): boolean => 
 export const readsOnOwnClock = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").includes("mpegts");
 
 // The video is the frames ffmpeg decodes, and the audio keeps the distance from them that ffmpeg decodes it at. The
-// video keeps its raw start, which the segment render's movie source counts from. Unchanged when no video frame, or no
-// audio the probe found, decodes.
-export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock): ProbeResult => {
+// video keeps its raw start. The frame rate is the one read with the decode's probe limits. Unchanged when no video
+// frame, or no audio the probe found, decodes.
+export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock, frameRate: FrameRate): ProbeResult => {
   const videoFirst_s = decoded.video_s.at(0);
   const audioFirst_s = decoded.audio_s.at(0);
   if (videoFirst_s === undefined || (probe.audioStart_s !== undefined && audioFirst_s === undefined)) {
@@ -78,7 +78,8 @@ export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock): Prob
   }
   return {
     ...probe,
-    videoDuration_s: framesDuration_s(decoded.video_s.length, probe.frameRate),
+    frameRate,
+    videoDuration_s: framesDuration_s(decoded.video_s.length, frameRate),
     videoDurationFromStream: true,
     audioStart_s: probe.audioStart_s === undefined || audioFirst_s === undefined ? undefined : probe.videoStart_s - (videoFirst_s - audioFirst_s),
   };

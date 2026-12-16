@@ -28,17 +28,25 @@ export const buildPacketTimesArgs = (inputPath: string, stream: "a:0" | "v:0"): 
 
 export const buildVideoPacketTimesArgs = (inputPath: string): string[] => buildPacketTimesArgs(inputPath, "v:0");
 
-// ffmpeg's largest probe limits: it reads until it has found every stream, however late the video starts.
-const WHOLE_PROBE = "2147483647";
+// Probe limits (microseconds, bytes) far past any recording, so ffmpeg reads until it has found every stream however
+// late one starts; its own defaults stop within seconds.
+const WHOLE_PROBE = "10000000000000";
+const WHOLE_PROBE_ARGS = ["-analyzeduration", WHOLE_PROBE, "-probesize", WHOLE_PROBE];
 
 const readWhole = (inputPath: string): string[] => [
-  ...["-hide_banner", "-nostats", "-loglevel", "error", "-analyzeduration", WHOLE_PROBE, "-probesize", WHOLE_PROBE],
+  ...["-hide_banner", "-nostats", "-loglevel", "error", ...WHOLE_PROBE_ARGS],
   ...["-i", inputPath, "-map", "0:v:0", "-map", "0:a:0?"],
 ];
 
 // The packets' times as ffmpeg reads them (stream 0 the video, 1 the audio), copied so nothing is decoded and every
 // packet kept.
 export const buildFfmpegClockArgs = (inputPath: string): string[] => [...readWhole(inputPath), "-c", "copy", "-copyinkf", "-f", "framecrc", "-"];
+
+// The video's frame rate, found with the probe limits the passes above use: a short probe of a video that starts late
+// can report the 90 kHz clock as its rate.
+export const buildWholeFrameRateArgs = (inputPath: string): string[] => [
+  ...["-v", "error", ...WHOLE_PROBE_ARGS, "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", inputPath],
+];
 
 // The times of every frame ffmpeg decodes, in the demuxer's time base, none dropped or repeated; nothing is encoded.
 export const buildFfmpegDecodeArgs = (inputPath: string): string[] => [

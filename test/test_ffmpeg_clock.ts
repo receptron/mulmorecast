@@ -77,23 +77,32 @@ const unnamedProbe: ProbeResult = {
 };
 const probe: ProbeResult = { ...unnamedProbe, formatName: "mpegts" };
 const decoded = { video_s: [0.72, 0.76, 0.8, 0.84, 0.88], audio_s: [0, 0.021333] };
+const RATE = { numerator: 25, denominator: 1 };
 
 describe("withDecodedClock", () => {
   it("counts the decoded frames, and puts the audio at its decoded distance from the first one", () => {
-    const measured = withDecodedClock(probe, decoded);
+    const measured = withDecodedClock(probe, decoded, RATE);
     expect(measured.videoDuration_s).toBeCloseTo(0.2, 9);
     expect(measured.videoStart_s).toBeCloseTo(14.42, 9);
     expect(measured.videoStart_s - (measured.audioStart_s ?? Number.NaN)).toBeCloseTo(0.72, 9);
     expect(measured.videoDurationFromStream).toBe(true);
   });
 
+  // A short probe of a video that starts late can report the 90 kHz clock as its frame rate.
+  it("counts the frames at the frame rate it is given, not the probe's", () => {
+    const misread = { ...probe, frameRate: { numerator: 90_000, denominator: 1 } };
+    const measured = withDecodedClock(misread, decoded, RATE);
+    expect(measured.frameRate).toEqual(RATE);
+    expect(measured.videoDuration_s).toBeCloseTo(0.2, 9);
+  });
+
   it("puts audio that starts after the video after it", () => {
-    const measured = withDecodedClock(probe, { ...decoded, audio_s: [5.88] });
+    const measured = withDecodedClock(probe, { ...decoded, audio_s: [5.88] }, RATE);
     expect(measured.videoStart_s - (measured.audioStart_s ?? Number.NaN)).toBeCloseTo(-5.16, 9);
   });
 
   it("measures a recording without audio", () => {
-    const measured = withDecodedClock({ ...probe, hasAudio: false, audioStart_s: undefined }, { ...decoded, audio_s: [] });
+    const measured = withDecodedClock({ ...probe, hasAudio: false, audioStart_s: undefined }, { ...decoded, audio_s: [] }, RATE);
     expect(measured.videoDuration_s).toBeCloseTo(0.2, 9);
     expect(measured.audioStart_s).toBeUndefined();
   });
@@ -103,7 +112,7 @@ describe("withDecodedClock", () => {
     ["no audio frame decodes", { ...decoded, audio_s: [] }],
     ["nothing decodes", { video_s: [], audio_s: [] }],
   ])("leaves the probe whole when %s", (_name, decodedClock) => {
-    expect(withDecodedClock(probe, decodedClock)).toBe(probe);
+    expect(withDecodedClock(probe, decodedClock, RATE)).toBe(probe);
   });
 });
 

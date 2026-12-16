@@ -22,13 +22,15 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 - Otherwise ffmpeg corrected something (a jump forward, a reset back, a gap between streams that do not overlap), and
   the recording is measured by what ffmpeg decodes (`-fps_mode passthrough -enc_time_base:v demux -c:v wrapped_avframe
 -c:a pcm_s16le -f framecrc -`; decoded, nothing encoded): the video is its decoded frames, and the audio's start is
-  moved so its distance from the first decoded frame is the one ffmpeg decodes. Both passes get ffmpeg's largest probe
-  limits, so a late first video frame is still found.
+  moved so its distance from the first decoded frame is the one ffmpeg decodes. Both passes, and a re-read of the
+  frame rate, use probe limits far past any recording, so a late first video frame is still found and a short probe's
+  reading of the 90 kHz clock as the frame rate is not used.
 - Why a decode rather than counting packets: earlier versions derived the frames from packets, and each round found
   another way packets and decoded frames differ (B-frames keeping a jump in presentation times, reordering across a
-  gap, open-GOP leading pictures that do not decode). The decode is what the render reads, so there is nothing left to
+  gap, open-GOP leading pictures that do not decode). The decode is what the ffmpeg command line reads, so there is nothing left to
   approximate.
-- The video keeps its raw start, because the segment render's `movie` source counts from raw timestamps.
+- The video keeps its raw start. The segment render (`renderSegments`) seeks and trims on raw timestamps through its
+  `movie` source, so it asks `probeRecording` for the raw clock and keeps main's measurement.
 - No ffmpeg pass when either stream the probe found has no decoded first frame (ffmpeg could not open it).
   A failed ffmpeg pass is an error, as a failed ffprobe is.
 - The parser, the comparison and the correction (`src/video/ffmpeg_clock.ts`) are pure, tested both ways.
@@ -43,7 +45,7 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 - Jumps ffmpeg keeps (smaller than its threshold, or containers it does not correct): the audio keeps the gap there
   while the video frames do not. Reproduced: a 1.5 s gap cut from the video alone keeps the measured length at 6 s
   where ffmpeg decodes 112 frames, because ffmpeg moves no timestamp and no decode runs.
-- The segment render (`renderSegments`) opens the file through the `movie` filter, which does not remove jumps.
+- The segment render on ffmpeg's clock: it keeps main's raw measurement until its seek and trim move with it.
 
 ## Verification
 
