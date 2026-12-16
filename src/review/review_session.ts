@@ -46,7 +46,9 @@ const generatedForPage = async (
 ): Promise<Pick<ReviewData, "telops" | "captions" | "handTelopMarks" | "thumbnail" | "podcast" | "shorts">> => {
   const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
   const captions = await CAPTIONS_TEXT.read(editedPaths.captionsData);
-  return { telops, captions, handTelopMarks: markHandTelops(captions?.telops ?? [], telops), ...(await fixableOutputs(editedPaths)) };
+  // The captions file says which hand telops it merged; the placed list, rewritten by video, is for files without that.
+  const marks = markHandTelops(captions?.telops ?? [], captions?.handTelops ?? telops);
+  return { telops, captions, handTelopMarks: marks, ...(await fixableOutputs(editedPaths)) };
 };
 
 // The generated files whose words the page corrects.

@@ -294,7 +294,8 @@ export const makeCaptions = async (
   await mkdir(path.dirname(paths.srtPath), { recursive: true });
   await writeFile(paths.srtPath, buildSrt(edit.cues, options.rules.maxLineChars));
   const data = { cues: edit.cues, telops: edit.telops, topics: edit.topics };
-  await writeFile(paths.dataPath, serializeCaptions({ ...data, rules: options.rules.name, madeFrom: source, ...(handFixed ? { handFixed } : {}) }));
+  const handTelops = [...options.handTelops];
+  await writeFile(paths.dataPath, serializeCaptions({ ...data, rules: options.rules.name, madeFrom: source, ...(handFixed ? { handFixed } : {}), handTelops }));
   await burnIn({ inputPath, outputPath: paths.videoPath, ...data, style: options.style, rules: options.rules }, tools.run, renderPages);
   return edit;
 };

@@ -13,11 +13,16 @@ when the hand-fixed wording is reused without the text model.
 - `hand_telops.ts`: `markHandTelops(telops, hand)` says which of a captions file's telops are hand ones. A merge keeps
   no generated telop at a hand telop's start, so a telop is a hand one when a hand telop starts at the same time. The
   words are not compared: a hand telop's words may have been changed by an earlier save.
-- `review_session.ts`: the page data carries `handTelopMarks`, read from the placed hand telops
-  (`<name>.edited.telops.json`) against the captions file.
+- `make_captions.ts` / `captions_file.ts`: the captions file records `handTelops`, the hand telops it merged. `video`
+  rewrites the placed list (`<name>.edited.telops.json`) before `captions` runs again, so reading the marks from that
+  list could mark the wrong telops in between (a hand telop moved onto a generated one's start, or removed).
+- `review_session.ts`: the page data carries `handTelopMarks`, read from the captions file's own `handTelops`, or from
+  the placed list for a file written before that field.
 - `review_page.ts`: a marked telop's box is read-only (grey, dashed) with a title naming the edits file, and a note
-  under the telops says where to change them. A read-only box keeps its words, so a save sends them unchanged and the
-  count of telops still matches the file. The render lock sets `disabled`, which is separate from `readOnly`, so a
+  under the telop heading says to change them there and press 書き出す（動画→字幕）: 字幕だけ書き出す runs `captions` on
+  the placed list, which only `video` refreshes from the edits file. A read-only box keeps its words, so a save sends
+  them and the count of telops still matches the file; a save folds runs of spaces as on every line, and the next
+  `captions` puts the hand telop back as placed. The render lock sets `disabled`, which is separate from `readOnly`, so a
   render's end does not make a hand telop editable.
 
 ## Scope
@@ -32,10 +37,13 @@ when the hand-fixed wording is reused without the text model.
   changed, and marks nothing for no telops, no hand telops, a start a moment off, or the same words elsewhere.
 - `test/test_caption_fixes.ts`: a reuse run puts an edited and then a blanked hand telop back, and keeps an edited
   generated one; the marks tell the two apart on every run.
-- `test/test_review_server.ts`: `loadReviewSession` marks the captions' telops from the files.
+- `test/test_review_server.ts`: `loadReviewSession` marks the captions' telops from the files, and from the captions
+  file's `handTelops` when the placed list has since moved or removed a hand telop.
+- `test/test_caption_fixes.ts` also: `handTelops` round-trips and a malformed one is refused; `captions` writes it.
 - `test/test_review_page_browser.ts`: a hand telop's box is not editable, names the edits file, cannot be changed by
   typing, and is saved as it was beside an edited generated telop; with no hand telop the note is empty.
 
 ## Docs
 
-`docs/how-it-works.md`, `docs/ja/how-it-works.md` and the review skill say the boxes are read-only and why.
+`docs/how-it-works.md`, `docs/ja/how-it-works.md` and the review skill say the boxes are read-only, why, and which
+button applies a change; `docs/outputs.md` and `docs/ja/outputs.md` describe `handTelops`.

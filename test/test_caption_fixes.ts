@@ -173,8 +173,8 @@ describe("applyCaptionFixes", () => {
 });
 
 describe("parseCaptionsData with an origin", () => {
-  it("keeps madeFrom and handFixed through a round trip and reads files without them", () => {
-    const data = { ...SAVED, handFixed: true };
+  it("keeps madeFrom, handFixed and handTelops through a round trip and reads files without them", () => {
+    const data = { ...SAVED, handFixed: true, handTelops: [{ start_s: 0.5, text: "天気の話" }] };
     expect(parseCaptionsData(serializeCaptions(data))).toEqual(data);
     expect(parseCaptionsData(JSON.stringify({ cues: [] }))).toEqual({ cues: [], telops: [], topics: [] });
   });
@@ -182,6 +182,8 @@ describe("parseCaptionsData with an origin", () => {
   it.each([
     ['{"cues": [], "madeFrom": 1}', '"madeFrom" must be a string'],
     ['{"cues": [], "handFixed": "yes"}', '"handFixed" must be true or false'],
+    ['{"cues": [], "handTelops": {}}', 'expected {"handTelops": [...]}'],
+    ['{"cues": [], "handTelops": [{"start_s": "1", "text": "手"}]}', "handTelops[0] must be"],
   ])("refuses %s", (text, message) => {
     expect(() => parseCaptionsData(text)).toThrow(message);
   });
@@ -278,6 +280,7 @@ describe("makeCaptions with a saved file", () => {
     };
     const burned = async (): Promise<string[]> => (await run.make(false, handTelops)).telops.map((telop) => telop.text);
     expect(await burned()).toEqual(["天気の話", "手のテロップ"]);
+    expect(parseCaptionsData(readFileSync(run.paths.dataPath, "utf8")).handTelops).toEqual(handTelops);
     fixTelops("天気の話", "直したつもり");
     expect(await burned()).toEqual(["天気の話", "手のテロップ"]);
     fixTelops("天気の話", "");

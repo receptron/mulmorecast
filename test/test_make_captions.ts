@@ -105,7 +105,7 @@ describe.skipIf(!libassReady)("makeCaptions end to end (needs ffmpeg 7+ with lib
       expect(srt).toContain("00:00:00,500 --> ");
       expect(srt).toContain("今日は晴れです");
       const { madeFrom, ...saved } = parseCaptionsData(readFileSync(paths.dataPath, "utf8"));
-      expect(saved).toEqual({ cues: edit.cues, telops: edit.telops, topics: edit.topics, rules: "youtube" });
+      expect(saved).toEqual({ cues: edit.cues, telops: edit.telops, topics: edit.topics, rules: "youtube", handTelops: [] });
       expect(madeFrom).toMatch(/^[0-9a-f]{64}$/u);
       expect(await maxLuma(paths.videoPath, 1.5, "bottom")).toBeGreaterThan(BLACK_LUMA_MAX);
       expect(await maxLuma(paths.videoPath, 1.5, "top")).toBeGreaterThan(BLACK_LUMA_MAX);

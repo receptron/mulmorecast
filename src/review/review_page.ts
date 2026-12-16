@@ -230,7 +230,7 @@ const telopRow = (telop, index) => {
   if (data.handTelopMarks[index] === true) {
     const input = row.querySelector("input");
     input.readOnly = true;
-    input.title = "手で書いたテロップです。" + data.editsPath + " で直します";
+    input.title = "手で書いたテロップです。" + data.editsPath + " で直し、「書き出す（動画→字幕）」で反映します";
   }
   return row;
 };
@@ -244,7 +244,7 @@ const renderWording = () => {
   document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります。--style で話題ラベルを消していたなら、ボタンではなく同じ --caption-rules と --style を付けて captions を実行してください）";
   document.getElementById("caption-wording").replaceChildren(...data.captions.cues.map((cue, index) => wordingRow(cue, "cues", index)));
   document.getElementById("telop-wording-note").textContent = data.handTelopMarks.includes(true)
-    ? "灰色の点線のテロップは手で書いたもので、次の captions で " + data.editsPath + " のとおりに戻るため、ここでは直せません。そのファイルで直してください（足すときは上の「テロップを追加」）"
+    ? "灰色の点線のテロップは手で書いたものです。字幕を書き出すたびに " + data.editsPath + " のとおりに戻るため、ここでは直せません。そのファイルで直し、「書き出す（動画→字幕）」で反映してください（「字幕だけ書き出す」では反映されません。足すときは上の「テロップを追加」）"
     : "";
   document.getElementById("telop-wording").replaceChildren(...data.captions.telops.map(telopRow));
   document.getElementById("topic-wording").replaceChildren(...data.captions.topics.map((topic, index) => wordingRow(topic, "topics", index)));

@@ -839,6 +839,31 @@ describe("loadReviewSession", () => {
     expect(data.handTelopMarks).toEqual([false, true]);
   });
 
+  it("marks the hand telops the captions file merged, whatever video placed since", async () => {
+    const captions = {
+      cues: [],
+      telops: [
+        { start_s: 10, text: "自動" },
+        { start_s: 60, text: "本題" },
+      ],
+      topics: [],
+      madeFrom: "abc",
+      handTelops: [{ start_s: 60, text: "本題" }],
+    };
+    const marksWithPlaced = async (name: string, placed: string): Promise<readonly boolean[]> => {
+      const dir = prepare(name, {
+        "talk.edited.mp4": "x",
+        "talk.edited.map.json": serializeEditMap(MAP),
+        "talk.transcript.json": JSON.stringify({ language: "ja", segments: [] }),
+        "talk.edited.telops.json": placed,
+        "talk.edited.captions.json": JSON.stringify(captions),
+      });
+      return (await (await loadReviewSession("talk.mp4", dir)).loadData()).handTelopMarks;
+    };
+    expect(await marksWithPlaced("hand-telop-moved", '[{"start_s": 10, "text": "本題"}]')).toEqual([false, true]);
+    expect(await marksWithPlaced("hand-telop-removed", "[]")).toEqual([false, true]);
+  });
+
   it("shows the lines with the edits file's corrections applied, and lists them", async () => {
     const transcript = { language: "ja", segments: [{ start_s: 2.5, end_s: 3, text: "反省です", words: [] }] };
     const dir = prepare("corrected", {
