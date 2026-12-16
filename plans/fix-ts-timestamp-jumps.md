@@ -22,16 +22,17 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 - Otherwise ffmpeg corrected something (a jump forward, a reset back, a gap between streams that do not overlap), and
   the recording is measured by what ffmpeg decodes (`-fps_mode passthrough -enc_time_base:v demux -c:v wrapped_avframe
 -c:a pcm_s16le -f framecrc -`; decoded, nothing encoded): the video is its decoded frames, and the audio's start is
-  moved so its distance from the first decoded frame is the one ffmpeg decodes. Both passes, and a re-read of the
-  frame rate, read media time from the earlier stream's first frame to past the later one's, the two compared across
+  moved so its distance from the first decoded frame is the one ffmpeg decodes. Both passes read media time from the earlier stream's first frame to past the later one's, the two compared across
   the 33-bit wrap (`analyzeWindow_us`), with
   no byte limit before it: an ordinary recording is not read far past its start. A stream can sit further into
   the file than its first frame's time says (after a reset), so a copy that fails is retried with the window widened
-  by four, three times, then with no limit; the window that worked is used for the decode and the rate. A cancelled
-  run, or the last window's failure, is thrown. The
-  decoded frames last at the rate ffmpeg's filters run them at: the re-read raw rate, or its average where a raw
-  rate over 210 sits beside an average under 70 (ffmpeg's own `av_guess_frame_rate` rule, which reads a timestamp
-  grid such as 375 fps as no cadence). The probe's frame rate is kept as main reads it.
+  by four, three times, then with no limit; the window that worked is used for the decode and the cadence. A cancelled
+  run, or the last window's failure, is thrown. The decoded
+  frames, and the edit's frame grid, run at the cadence the render's filters run the video at: two frames are passed
+  through the render's own `setpts=N/FRAME_RATE/TB`, read as the render reads the file and again with the window that
+  found both streams. ffprobe's rate fields are not used, because a timestamp grid (200 or 375 fps on a 25 fps capture)
+  is not the cadence and ffmpeg's choice between them is its own. Where the two reads disagree (a video that starts
+  late, which the render reads at the 90 kHz clock, #142), main's measurement is kept.
 - Why a decode rather than counting packets: earlier versions derived the frames from packets, and each round found
   another way packets and decoded frames differ (B-frames keeping a jump in presentation times, reordering across a
   gap, open-GOP leading pictures that do not decode). The decode measures the frames the ffmpeg command line reads, so there is nothing

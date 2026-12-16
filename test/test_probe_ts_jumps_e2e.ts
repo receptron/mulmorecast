@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCommand } from "../src/run_command.js";
 import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
+import { editVideo } from "../src/video/edit_video.js";
 import { parseFfmpegClock } from "../src/video/ffmpeg_clock.js";
+import { DEFAULT_CUT_OPTIONS } from "../src/video/plan_cuts.js";
 import { toRenderTimeline } from "../src/video/probe.js";
 import { probeRecording } from "../src/video/probe_video.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
@@ -110,6 +112,18 @@ const audioLateAfterReset = (name: string, head: string): string => {
   return outputPath;
 };
 
+// The base capture with every fourth video packet moved by gridTicks on the 90 kHz clock, which gives ffprobe a timestamp
+// grid far finer than the 25 fps cadence, and both streams jumping 12 s at 3 s.
+const onFineGrid = async (name: string, gridTicks: number): Promise<string> => {
+  const outputPath = path.join(workDir, name);
+  const moved = `${String(gridTicks)}*eq(mod(N\\,4)\\,1)+1080000*gte(N\\,75)`;
+  await ffmpeg([
+    ...["-i", path.join(workDir, "base.ts"), "-c", "copy", "-bsf:v", `setts=pts=PTS+${moved}:dts=DTS+${moved}`],
+    ...["-bsf:a", "setts=ts=TS+1080000*gte(N\\,141)", outputPath],
+  ]);
+  return outputPath;
+};
+
 // What ffmpeg itself decodes: how far its first video frame comes after its first audio sample.
 const decodedLead_s = async (inputPath: string): Promise<number> => {
   const decoded = parseFfmpegClock(
@@ -141,6 +155,7 @@ beforeAll(async () => {
   files.set("latejump.ts", await encode("latejump.ts", { duration_s: 8, audioDuration_s: 16, gopFrames: FRAMES_PER_S, ...lateJump }));
   files.set("audiolate.ts", audioLateAfterReset("audiolate.ts", await looped("once.ts", 1)));
   files.set("audiolate18.ts", audioLateAfterReset("audiolate18.ts", await looped("loop3.ts", 3)));
+  files.set("grid200.ts", await onFineGrid("grid200.ts", 450)).set("grid375.ts", await onFineGrid("grid375.ts", 240));
   const beforeZero = ["-output_ts_offset", "-0.021333", "-mpegts_copyts", "1", "-avoid_negative_ts", "disabled"];
   files.set("wrapped.ts", await looped("wrapped.ts", 3, beforeZero));
   files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
@@ -174,12 +189,13 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     ["late20.ts", 150, 1],
     // The audio starts only after a reset, further into the file than ffmpeg's first window reaches.
     ["audiolate.ts", 300, 0],
+    // ffprobe reads a 200 fps and a 375 fps timestamp grid; ffmpeg's filters run both at 25.
+    ["grid200.ts", 150, all],
+    ["grid375.ts", 150, all],
     // As audiolate.ts after 18 s; the copy gives the video a 375 fps grid, while ffmpeg's filters run it at 25.
     ["audiolate18.ts", 600, 0],
     // The audio starts just before zero, so its time is just under the 33-bit wrap; the copy gives a 375 fps grid.
     ["wrapped.ts", 450, all],
-    // The video starts 8 s into the audio, so a short probe reads the 90 kHz clock as its frame rate (#142); both jump.
-    ["latejump.ts", 200, all],
     // B-frames, with which ffmpeg's packet times keep part of the jump; its decoded frames do not.
     ["jumpB3.ts", 150, all],
     // No jump; the cut starts on an open GOP whose leading pictures do not decode.
@@ -198,6 +214,33 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
       const rms = secondsRms(wavPath);
       expect(rms).toHaveLength(Math.floor(frames * FRAME_S));
       expect(rms.slice(0, audibleSeconds).filter((level) => level < AUDIBLE_RMS)).toEqual([]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  // The video starts 8 s into the audio, so the render reads the 90 kHz clock as its frame rate (#142); both jump.
+  it(
+    "keeps the raw measurement of a video the render reads at another rate than a wider read",
+    async () => {
+      const inputPath = files.get("latejump.ts") ?? "";
+      expect(await probeRecording(runCommand, inputPath)).toEqual(await probeRecording(runCommand, inputPath, "raw"));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "edits a capture on a fine timestamp grid on the frames ffmpeg's filters run",
+    async () => {
+      const outputPath = path.join(workDir, "grid375.edited.mp4");
+      const cuts = [
+        { start_s: 0, end_s: 3 },
+        { start_s: 4, end_s: SOURCE_S },
+      ];
+      await editVideo(files.get("grid375.ts") ?? "", outputPath, DEFAULT_CUT_OPTIONS, undefined, cuts);
+      const counted = await runCommand("ffprobe", [
+        ...["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", outputPath],
+      ]);
+      expect(Number(counted.trim())).toBe(FRAMES_PER_S);
     },
     E2E_TIMEOUT_MS,
   );

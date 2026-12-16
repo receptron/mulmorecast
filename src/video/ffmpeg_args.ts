@@ -46,21 +46,11 @@ export const buildFfmpegClockArgs = (inputPath: string, analyzeWindow_us: number
   ...["-c", "copy", "-copyinkf", "-f", "framecrc", "-"],
 ];
 
-// The video's frame rate, found with the probe limits the passes above use: a short probe of a video that starts late
-// can report the 90 kHz clock as its rate.
-export const buildStreamFrameRateArgs = (inputPath: string, analyzeWindow_us: number): string[] => [
-  ...[
-    "-v",
-    "error",
-    ...probeLimits(analyzeWindow_us),
-    "-select_streams",
-    "v:0",
-    "-show_entries",
-    "stream=r_frame_rate,avg_frame_rate",
-    "-of",
-    "csv=p=0",
-    inputPath,
-  ],
+// Two video frames through the render's setpts, read as the render reads the file unless given a window.
+export const buildFilterCadenceArgs = (inputPath: string, analyzeWindow_us?: number): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", ...(analyzeWindow_us === undefined ? [] : probeLimits(analyzeWindow_us))],
+  ...["-i", inputPath, "-map", "0:v:0", "-frames:v", "2", "-vf", "setpts=N/FRAME_RATE/TB"],
+  ...["-enc_time_base:v", "demux", "-c:v", "wrapped_avframe", "-f", "framecrc", "-"],
 ];
 
 // The times of every frame ffmpeg decodes, in the demuxer's time base, none dropped or repeated; nothing is encoded.

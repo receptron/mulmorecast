@@ -5,16 +5,17 @@ import {
   buildFirstFramesArgs,
   buildFfmpegDecodeArgs,
   buildPacketTimesArgs,
-  buildStreamFrameRateArgs,
+  buildFilterCadenceArgs,
   buildProbeArgs,
   buildVideoPacketCountArgs,
   buildVideoPacketTimesArgs,
 } from "./ffmpeg_args.js";
 import {
+  agreedCadence,
   analyzeWindow_us,
   keepsRawTimes,
   parseFfmpegClock,
-  parseStreamFrameRate,
+  parseFilterCadence,
   readsOnOwnClock,
   UNLIMITED_WINDOW_US,
   widenedWindows_us,
@@ -97,13 +98,14 @@ const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: Probe
     async (tried_us) => run("ffmpeg", buildFfmpegClockArgs(inputPath, tried_us)),
     widenedWindows_us(analyzeWindow_us(probe)),
   );
-  return keepsRawTimes(raw, parseFfmpegClock(copied))
-    ? probe
-    : withDecodedClock(
-        probe,
-        parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath, window_us))),
-        parseStreamFrameRate(await run("ffprobe", buildStreamFrameRateArgs(inputPath, window_us))),
-      );
+  if (keepsRawTimes(raw, parseFfmpegClock(copied))) {
+    return probe;
+  }
+  const cadence = agreedCadence(
+    parseFilterCadence(await run("ffmpeg", buildFilterCadenceArgs(inputPath))),
+    parseFilterCadence(await run("ffmpeg", buildFilterCadenceArgs(inputPath, window_us))),
+  );
+  return cadence === undefined ? probe : withDecodedClock(probe, parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath, window_us))), cadence);
 };
 
 // One listing serves both the anchor and the clock.

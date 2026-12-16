@@ -1,5 +1,5 @@
 import { timestampGap_s } from "./timestamp_gap.js";
-import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
+import { type FrameRate, framesDuration_s } from "./frame_grid.js";
 import type { ProbeResult } from "./probe.js";
 
 // ffmpeg moves the timestamps it reads: by the input's start, and for MPEG-TS also over a jump, a reset or a gap between
@@ -87,39 +87,42 @@ export const widenedWindows_us = (first_us: number): number[] => [
   UNLIMITED_WINDOW_US,
 ];
 
-// ffmpeg's av_guess_frame_rate: a raw rate this high beside an average this low is a timestamp grid, not the cadence,
-// and the filters run at the average.
-const GRID_MIN_RAW_FPS = 210;
-const CADENCE_MAX_AVERAGE_FPS = 70;
-const framesPerSecond = (rate: FrameRate): number => rate.numerator / rate.denominator;
+const TIME_BASE_PATTERN = /^#tb 0: (\d+)\/(\d+)/mu;
+const greatestDivisor = (left: number, right: number): number => (right === 0 ? left : greatestDivisor(right, left % right));
 
-const optionalFrameRate = (text: string): FrameRate | undefined => {
-  try {
-    return parseFrameRate(text);
-  } catch {
+// The frame rate in framecrc output of two frames through `setpts=N/FRAME_RATE/TB`: the second sits one frame in, at
+// the rate ffmpeg's filters run the video at. Undefined when there are not two frames to read.
+export const parseFilterCadence = (text: string): FrameRate | undefined => {
+  const timeBase = TIME_BASE_PATTERN.exec(text);
+  const ticksPerFrame = Number(
+    text
+      .split(/\r?\n/u)
+      .filter((line) => line.startsWith("0,"))
+      .at(1)
+      ?.split(",")[2],
+  );
+  const [numerator, denominator] = [Number(timeBase?.[2]), Number(timeBase?.[1]) * ticksPerFrame];
+  if (![numerator, denominator].every((count) => Number.isInteger(count) && count > 0)) {
     return undefined;
   }
+  const divisor = greatestDivisor(numerator, denominator);
+  return { numerator: numerator / divisor, denominator: denominator / divisor };
 };
 
-export const filterFrameRate = (raw: FrameRate, average: FrameRate | undefined): FrameRate =>
-  average !== undefined && framesPerSecond(raw) > GRID_MIN_RAW_FPS && framesPerSecond(average) < CADENCE_MAX_AVERAGE_FPS ? average : raw;
-
-// The rate ffmpeg's filters run the video at, from `ffprobe -show_entries stream=r_frame_rate,avg_frame_rate -of
-// csv=p=0` output, which prints an empty row for a program before the stream's own.
-export const parseStreamFrameRate = (text: string): FrameRate => {
-  const row = text.split(/\r?\n/u).find((line) => line.trim() !== "") ?? "";
-  const [raw = "", average = ""] = row.split(",");
-  return filterFrameRate(parseFrameRate(raw), optionalFrameRate(average));
-};
+// The rate the render runs the video at, read as the render reads the file, when reading further into it agrees: a
+// video that starts late is read at the 90 kHz clock by the render alone, and has no one rate to be measured by.
+export const agreedCadence = (rendered: FrameRate | undefined, widened: FrameRate | undefined): FrameRate | undefined =>
+  rendered !== undefined && widened !== undefined && rendered.numerator * widened.denominator === widened.numerator * rendered.denominator
+    ? rendered
+    : undefined;
 
 // ffmpeg reads only MPEG-TS's timestamp jumps out; of the formats that allow them, it is the one recorders write.
 export const readsOnOwnClock = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").includes("mpegts");
 
 // The video is the frames ffmpeg decodes, and the audio keeps the distance from them that ffmpeg decodes it at. The
-// video keeps its raw start. The decoded frames last at streamRate, read with the decode's probe limits; the probe's
-// frame rate is kept, being the one the render's filters read from the file too. Unchanged when no video frame, or no
-// audio the probe found, decodes.
-export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock, streamRate: FrameRate): ProbeResult => {
+// video keeps its raw start. The frames, and the edit's frame grid, run at the cadence the render's filters run the
+// video at. Unchanged when no video frame, or no audio the probe found, decodes.
+export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock, cadence: FrameRate): ProbeResult => {
   const videoFirst_s = decoded.video_s.at(0);
   const audioFirst_s = decoded.audio_s.at(0);
   if (videoFirst_s === undefined || (probe.audioStart_s !== undefined && audioFirst_s === undefined)) {
@@ -127,7 +130,8 @@ export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock, strea
   }
   return {
     ...probe,
-    videoDuration_s: framesDuration_s(decoded.video_s.length, streamRate),
+    frameRate: cadence,
+    videoDuration_s: framesDuration_s(decoded.video_s.length, cadence),
     videoDurationFromStream: true,
     audioStart_s: probe.audioStart_s === undefined || audioFirst_s === undefined ? undefined : probe.videoStart_s - (videoFirst_s - audioFirst_s),
   };
