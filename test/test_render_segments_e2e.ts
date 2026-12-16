@@ -51,6 +51,10 @@ const LATE_MKV_VIDEO_S = 6;
 const LATE_MKV_VIDEO_FRAMES = 150;
 // B-frames in AVI: the first decoded frame carries no presentation time.
 const untimedAviPath = path.join(workDir, "untimed.avi");
+// MPEG-TS has no index, so a seek inside it lands a keyframe interval or more past its target.
+const numberedTsPath = path.join(workDir, "numbered.ts");
+// Numbered video starting past the probe's window, which the movie source must still find and seek in.
+const lateNumberedMkvPath = path.join(workDir, "late-numbered.mkv");
 const UNTIMED_AVI_FRAMES = 150;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
@@ -127,8 +131,13 @@ beforeAll(async () => {
     ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12", "-bf", "0", "-sc_threshold", "0", "-c:a", "aac", midGopSource],
   ]);
   writeFileSync(midGopPath, readFileSync(midGopSource).subarray(MID_GOP_CUT_PACKETS * TS_PACKET_BYTES));
+  await ffmpeg([...numberedWithBeep, numberedTsPath]);
+  await ffmpeg([
+    ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", NUMBERED_VIDEO],
+    ...["-f", "lavfi", "-i", `sine=r=48000:d=${String(LATE_MKV_VIDEO_S + SOURCE_S + 1)}`, ...encode, "-c:a", "aac", lateNumberedMkvPath],
+  ]);
   await ffmpeg([...numberedWithBeep, "-vf", `setpts=${jump}`, "-af", `asetpts=${jump}`, "-fps_mode", "passthrough", "-mpegts_copyts", "1", jumpTsPath]);
-});
+}, E2E_TIMEOUT_MS);
 
 const sourceFrameNumbers = async (filePath: string): Promise<number[]> => {
   const stdout = await ffmpeg([
@@ -187,6 +196,30 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
       // The beep at 0.6s of the source is 0.2s into the second segment, which starts 0.8s into the output.
       expect(Math.abs((await beepStart_s(outputPath)) - 1)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps a segment's first frames where a seek in an MPEG-TS lands past them",
+    async () => {
+      const result = await render("numbered-ts", [{ start_s: 0.4, end_s: 1, speed: 1 }], numberedTsPath);
+      const outputPath = path.join(workDir, "numbered-ts.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual(range(10, 24));
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+      // The beep at 0.6s of the source is 0.2s into the segment.
+      expect(Math.abs((await beepStart_s(outputPath)) - 0.2)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "renders a segment of a Matroska video that starts past the probe's window, where seeking near it is refused",
+    async () => {
+      await render("late-numbered", [{ start_s: 0.4, end_s: 1.4, speed: 1 }], lateNumberedMkvPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "late-numbered.mp4"))).toEqual(range(10, 34));
     },
     E2E_TIMEOUT_MS,
   );

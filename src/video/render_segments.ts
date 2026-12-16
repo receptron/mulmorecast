@@ -5,6 +5,8 @@ import { renderFileAtomic } from "../atomic_write.js";
 import { runWithAbortSignal } from "../command_signal.js";
 import { runReportedStep, type StepControl, type StepProgress } from "../reported_step.js";
 import { type CommandRunner, runCommand } from "../run_command.js";
+import { hostPathStyle } from "../captions/burn_args.js";
+import { checkSeeks } from "./check_seeks.js";
 import { inPass } from "./edit_video.js";
 import { type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
 import { toRenderTimeline } from "./probe.js";
@@ -19,6 +21,7 @@ import {
   buildSegmentVideoScript,
 } from "./segment_filter.js";
 import { countOutputFrames, type PlannedSegment, type PlayedSegment, planSegments } from "./segment_plan.js";
+import { movieProbeWindow_us } from "./segment_seek.js";
 
 export type SegmentRenderStep = "probe" | "audio" | "video";
 
@@ -92,7 +95,9 @@ const renderInto = async (outputPath: string, render: (tempPath: string) => Prom
 const renderVideo = async (render: SegmentRender, audioPath: string | undefined): Promise<void> => {
   const { request, planned, timeline, workDir, run } = render;
   const scriptPath = path.join(workDir, "video-filter.txt");
-  await writeFile(scriptPath, buildSegmentVideoScript(planned, request.inputPath, timeline, audioPath !== undefined));
+  const source = { inputPath: request.inputPath, probeWindow_us: movieProbeWindow_us(timeline), pathStyle: hostPathStyle() };
+  const seeks_s = await checkSeeks(run, source, planned, timeline);
+  await writeFile(scriptPath, buildSegmentVideoScript(planned, { source, seeks_s }, timeline, audioPath !== undefined));
   await renderInto(request.outputPath, async (tempPath) =>
     inPass("video", run("ffmpeg", buildSegmentVideoArgs(scriptPath, audioPath, tempPath, timeline.frameRate))),
   );

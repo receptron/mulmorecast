@@ -26,11 +26,30 @@ interface FakeRun {
 
 const scriptOf = (args: readonly string[]): string => readFileSync(args[args.indexOf("-/filter_complex") + 1] ?? "", "utf8");
 
-// Answers ffprobe, records every ffmpeg, and writes the file an ffmpeg names last, as the real one would.
-const fakeRun = (hasAudio: boolean, onFfmpeg: (args: readonly string[]) => Promise<void> = () => Promise.resolve(), videoStart_s = "0"): FakeRun => {
+// The seek point a check of the movie source asks for.
+const checkedSeek_s = (args: readonly string[]): number | undefined => {
+  const match = /:seek_point=([\d.]+):/u.exec(args.at(args.indexOf("-i") + 1) ?? "");
+  return args.includes("lavfi") && match !== null ? Number(match[1]) : undefined;
+};
+
+// Where a seek lands: an indexed file's seek lands at its target, counted from the container's start.
+type Landing = (seek_s: number, videoStart_s: number) => Promise<string>;
+const landsAtTarget: Landing = (seek_s, videoStart_s) => Promise.resolve(`${String(seek_s + Math.min(0, videoStart_s))}\n`);
+
+// Answers ffprobe (a seek check as landing says), records every ffmpeg, and writes the file an ffmpeg names last, as the real one would.
+const fakeRun = (
+  hasAudio: boolean,
+  onFfmpeg: (args: readonly string[]) => Promise<void> = () => Promise.resolve(),
+  videoStart_s = "0",
+  landing: Landing = landsAtTarget,
+): FakeRun => {
   const commands: string[][] = [];
   const run: CommandRunner = async (command, args) => {
     commands.push([command, ...args]);
+    const seek_s = checkedSeek_s(args);
+    if (seek_s !== undefined) {
+      return landing(seek_s, Number(videoStart_s));
+    }
     if (command === "ffprobe") {
       return probeJson(hasAudio, videoStart_s);
     }
@@ -159,6 +178,32 @@ describe("renderSegments", () => {
     await renderSegments(request("early-start"), early.run);
     expect(lastScript(early)).toContain(":seek_point=1.98:streams=v,trim=start=1.48:end=2.48,");
     expect(lastScript(early)).toContain(":seek_point=0:streams=v,trim=start=-0.52:end=0.48,");
+  });
+
+  it("steps a seek back until its first frame comes in time, checking each seek point once", async () => {
+    const lateBySecond: Landing = (seek_s) => Promise.resolve(`${String(seek_s + 1)}\n`);
+    const fake = fakeRun(true, undefined, "0", lateBySecond);
+    await renderSegments(request("late-seek", { segments: [...request("x").segments, { start_s: 2, end_s: 2.4, speed: 1 }] }), fake.run);
+    expect(fake.commands.flatMap((command) => checkedSeek_s(command) ?? [])).toEqual([1.98, 0.98]);
+    const videoScript = fake.commands.filter((command) => command[0] === "script").at(-1)?.[1] ?? "";
+    expect(videoScript.match(/seek_point=[\d.]+/gu)).toEqual(["seek_point=0.98", "seek_point=0", "seek_point=0.98"]);
+  });
+
+  it("opens a segment from the start when every seek is refused", async () => {
+    const fake = fakeRun(true, undefined, "0", () => Promise.reject(new Error("could not seek to position")));
+    await renderSegments(request("refused"), fake.run);
+    const videoScript = fake.commands.filter((command) => command[0] === "script").at(-1)?.[1] ?? "";
+    expect(videoScript.match(/seek_point=[\d.]+/gu)).toEqual(["seek_point=0", "seek_point=0"]);
+  });
+
+  it("stops at a cancel during a seek check rather than taking it for a refused seek", async () => {
+    const controller = new AbortController();
+    const fake = fakeRun(true, undefined, "0", () => {
+      controller.abort();
+      return Promise.reject(new Error("killed"));
+    });
+    await expect(renderSegments(request("cancel-check", { signal: controller.signal }), fake.run)).rejects.toThrow(/abort/iu);
+    expect(fake.commands.some((command) => command.join(" ").includes("-/filter_complex") && command.join(" ").includes("video-filter"))).toBe(false);
   });
 
   it("removes the output folders it made when the render fails, and keeps folders that were there", async () => {
