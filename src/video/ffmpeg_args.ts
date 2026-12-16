@@ -28,29 +28,32 @@ export const buildPacketTimesArgs = (inputPath: string, stream: "a:0" | "v:0"): 
 
 export const buildVideoPacketTimesArgs = (inputPath: string): string[] => buildPacketTimesArgs(inputPath, "v:0");
 
-// Probe limits (microseconds, bytes) far past any recording, so ffmpeg reads until it has found every stream however
-// late one starts; its own defaults stop within seconds.
-const WHOLE_PROBE = "10000000000000";
-const WHOLE_PROBE_ARGS = ["-analyzeduration", WHOLE_PROBE, "-probesize", WHOLE_PROBE];
+// How far ffmpeg reads to find the streams: analyzeWindow_us of media time, with no byte limit before it, so a stream
+// that starts late is found while an ordinary recording is not read far past its start.
+const UNLIMITED_PROBE_BYTES = "10000000000000";
+const probeLimits = (analyzeWindow_us: number): string[] => ["-analyzeduration", String(analyzeWindow_us), "-probesize", UNLIMITED_PROBE_BYTES];
 
-const readWhole = (inputPath: string): string[] => [
-  ...["-hide_banner", "-nostats", "-loglevel", "error", ...WHOLE_PROBE_ARGS],
+const readWhole = (inputPath: string, analyzeWindow_us: number): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", ...probeLimits(analyzeWindow_us)],
   ...["-i", inputPath, "-map", "0:v:0", "-map", "0:a:0?"],
 ];
 
 // The packets' times as ffmpeg reads them (stream 0 the video, 1 the audio), copied so nothing is decoded and every
 // packet kept.
-export const buildFfmpegClockArgs = (inputPath: string): string[] => [...readWhole(inputPath), "-c", "copy", "-copyinkf", "-f", "framecrc", "-"];
+export const buildFfmpegClockArgs = (inputPath: string, analyzeWindow_us: number): string[] => [
+  ...readWhole(inputPath, analyzeWindow_us),
+  ...["-c", "copy", "-copyinkf", "-f", "framecrc", "-"],
+];
 
 // The video's frame rate, found with the probe limits the passes above use: a short probe of a video that starts late
 // can report the 90 kHz clock as its rate.
-export const buildWholeFrameRateArgs = (inputPath: string): string[] => [
-  ...["-v", "error", ...WHOLE_PROBE_ARGS, "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", inputPath],
+export const buildStreamFrameRateArgs = (inputPath: string, analyzeWindow_us: number): string[] => [
+  ...["-v", "error", ...probeLimits(analyzeWindow_us), "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", inputPath],
 ];
 
 // The times of every frame ffmpeg decodes, in the demuxer's time base, none dropped or repeated; nothing is encoded.
-export const buildFfmpegDecodeArgs = (inputPath: string): string[] => [
-  ...readWhole(inputPath),
+export const buildFfmpegDecodeArgs = (inputPath: string, analyzeWindow_us: number): string[] => [
+  ...readWhole(inputPath, analyzeWindow_us),
   ...["-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:v", "wrapped_avframe", "-c:a", "pcm_s16le", "-f", "framecrc", "-"],
 ];
 

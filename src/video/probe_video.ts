@@ -1,16 +1,15 @@
-import { parseFrameRate } from "./frame_grid.js";
 import type { CommandRunner } from "../run_command.js";
 import {
   buildFfmpegClockArgs,
   buildFirstFramesArgs,
   buildFfmpegDecodeArgs,
   buildPacketTimesArgs,
-  buildWholeFrameRateArgs,
+  buildStreamFrameRateArgs,
   buildProbeArgs,
   buildVideoPacketCountArgs,
   buildVideoPacketTimesArgs,
 } from "./ffmpeg_args.js";
-import { keepsRawTimes, parseFfmpegClock, readsOnOwnClock, withDecodedClock } from "./ffmpeg_clock.js";
+import { analyzeWindow_us, keepsRawTimes, parseFfmpegClock, parseStreamFrameRate, readsOnOwnClock, withDecodedClock } from "./ffmpeg_clock.js";
 import {
   type FirstFrame,
   NO_FRAME,
@@ -70,12 +69,13 @@ const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: Probe
     video_s: parsePacketTimes_s(await listVideoPackets()),
     audio_s: probe.hasAudio ? parsePacketTimes_s(await run("ffprobe", buildPacketTimesArgs(inputPath, "a:0"))) : [],
   };
-  return keepsRawTimes(raw, parseFfmpegClock(await run("ffmpeg", buildFfmpegClockArgs(inputPath))))
+  const window_us = analyzeWindow_us(probe);
+  return keepsRawTimes(raw, parseFfmpegClock(await run("ffmpeg", buildFfmpegClockArgs(inputPath, window_us))))
     ? probe
     : withDecodedClock(
         probe,
-        parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath))),
-        parseFrameRate((await run("ffprobe", buildWholeFrameRateArgs(inputPath))).split(/\r?\n/u)[0]?.split(",")[0]?.trim() ?? ""),
+        parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath, window_us))),
+        parseStreamFrameRate(await run("ffprobe", buildStreamFrameRateArgs(inputPath, window_us))),
       );
 };
 

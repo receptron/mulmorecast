@@ -1,4 +1,4 @@
-import { type FrameRate, framesDuration_s } from "./frame_grid.js";
+import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
 import type { ProbeResult } from "./probe.js";
 
 // ffmpeg moves the timestamps it reads: by the input's start, and for MPEG-TS also over a jump, a reset or a gap between
@@ -64,13 +64,35 @@ export const keepsRawTimes = (raw: FfmpegClock, clock: FfmpegClock): boolean => 
   return first_s !== undefined && all_s.every((shift_s) => Math.abs(shift_s - first_s) < SAME_SHIFT_S);
 };
 
+// ffmpeg's own window, and the margin past the later stream's first frame that it needs to read that stream's format.
+const DEFAULT_ANALYZE_S = 5;
+const ANALYZE_MARGIN_S = 5;
+const MICROSECONDS_PER_S = 1_000_000;
+
+// How much media time ffmpeg reads to find both streams: from the earlier first frame to past the later one.
+export const analyzeWindow_us = (probe: ProbeResult): number => {
+  const lead_s = Math.abs(probe.videoStart_s - (probe.audioStart_s ?? probe.videoStart_s));
+  return Math.round(Math.max(DEFAULT_ANALYZE_S, lead_s + ANALYZE_MARGIN_S) * MICROSECONDS_PER_S);
+};
+
+// The frame rate in `ffprobe -show_entries stream=r_frame_rate -of csv=p=0` output, which prints an empty row for a
+// program before the stream's own.
+export const parseStreamFrameRate = (text: string): FrameRate =>
+  parseFrameRate(
+    text
+      .split(/\r?\n/u)
+      .map((line) => line.split(",")[0]?.trim() ?? "")
+      .find((field) => field !== "") ?? "",
+  );
+
 // ffmpeg reads only MPEG-TS's timestamp jumps out; of the formats that allow them, it is the one recorders write.
 export const readsOnOwnClock = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").includes("mpegts");
 
 // The video is the frames ffmpeg decodes, and the audio keeps the distance from them that ffmpeg decodes it at. The
-// video keeps its raw start. The frame rate is the one read with the decode's probe limits. Unchanged when no video
-// frame, or no audio the probe found, decodes.
-export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock, frameRate: FrameRate): ProbeResult => {
+// video keeps its raw start. The decoded frames last at streamRate, read with the decode's probe limits; the probe's
+// frame rate is kept, being the one the render's filters read from the file too. Unchanged when no video frame, or no
+// audio the probe found, decodes.
+export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock, streamRate: FrameRate): ProbeResult => {
   const videoFirst_s = decoded.video_s.at(0);
   const audioFirst_s = decoded.audio_s.at(0);
   if (videoFirst_s === undefined || (probe.audioStart_s !== undefined && audioFirst_s === undefined)) {
@@ -78,8 +100,7 @@ export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock, frame
   }
   return {
     ...probe,
-    frameRate,
-    videoDuration_s: framesDuration_s(decoded.video_s.length, frameRate),
+    videoDuration_s: framesDuration_s(decoded.video_s.length, streamRate),
     videoDurationFromStream: true,
     audioStart_s: probe.audioStart_s === undefined || audioFirst_s === undefined ? undefined : probe.videoStart_s - (videoFirst_s - audioFirst_s),
   };

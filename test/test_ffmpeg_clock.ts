@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepsRawTimes, parseFfmpegClock, readsOnOwnClock, withDecodedClock } from "../src/video/ffmpeg_clock.js";
+import { analyzeWindow_us, keepsRawTimes, parseFfmpegClock, parseStreamFrameRate, readsOnOwnClock, withDecodedClock } from "../src/video/ffmpeg_clock.js";
 import type { ProbeResult } from "../src/video/probe.js";
 
 const FRAMECRC = [
@@ -89,10 +89,10 @@ describe("withDecodedClock", () => {
   });
 
   // A short probe of a video that starts late can report the 90 kHz clock as its frame rate.
-  it("counts the frames at the frame rate it is given, not the probe's", () => {
+  it("lasts the decoded frames at the stream's rate, and keeps the probe's frame rate for the render", () => {
     const misread = { ...probe, frameRate: { numerator: 90_000, denominator: 1 } };
     const measured = withDecodedClock(misread, decoded, RATE);
-    expect(measured.frameRate).toEqual(RATE);
+    expect(measured.frameRate).toEqual(misread.frameRate);
     expect(measured.videoDuration_s).toBeCloseTo(0.2, 9);
   });
 
@@ -113,6 +113,32 @@ describe("withDecodedClock", () => {
     ["nothing decodes", { video_s: [], audio_s: [] }],
   ])("leaves the probe whole when %s", (_name, decodedClock) => {
     expect(withDecodedClock(probe, decodedClock, RATE)).toBe(probe);
+  });
+});
+
+describe("analyzeWindow_us", () => {
+  it.each([
+    ["streams that start together", 1.4, 1.4, 5_000_000],
+    ["audio 0.72 s ahead", 14.42, 13.7, 5_720_000],
+    ["video 7.7 s late", 9.42, 1.72, 12_700_000],
+    ["audio 2200 s late", 1.4, 2201.4, 2_205_000_000],
+    ["no audio", 1.4, undefined, 5_000_000],
+  ])("reads %s far enough to find both", (_name, videoStart_s, audioStart_s, expected) => {
+    expect(analyzeWindow_us({ ...probe, videoStart_s, audioStart_s })).toBe(expected);
+  });
+});
+
+describe("parseStreamFrameRate", () => {
+  it.each([
+    ["25/1\n", 25],
+    ["\n25/1\n\n25/1\n", 25],
+    ["30000/1001,\r\n", 30_000],
+  ])("reads %j", (text, numerator) => {
+    expect(parseStreamFrameRate(text).numerator).toBe(numerator);
+  });
+
+  it.each([[""], ["\n\n"], ["0/0\n"], ["N/A\n"]])("throws on %j", (text) => {
+    expect(() => parseStreamFrameRate(text)).toThrow(/unusable video frame rate/);
   });
 });
 

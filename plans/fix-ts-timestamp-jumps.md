@@ -23,12 +23,14 @@ which keeps the jump. Video frames are selected by index, so the length and the 
   the recording is measured by what ffmpeg decodes (`-fps_mode passthrough -enc_time_base:v demux -c:v wrapped_avframe
 -c:a pcm_s16le -f framecrc -`; decoded, nothing encoded): the video is its decoded frames, and the audio's start is
   moved so its distance from the first decoded frame is the one ffmpeg decodes. Both passes, and a re-read of the
-  frame rate, use probe limits far past any recording, so a late first video frame is still found and a short probe's
-  reading of the 90 kHz clock as the frame rate is not used.
+  frame rate, read media time from the earlier stream's first frame to past the later one's (`analyzeWindow_us`), with
+  no byte limit before it: a late stream is found, and an ordinary recording is not read far past its start. The
+  decoded frames last at that re-read rate; the probe's frame rate is kept, being the one the render's filters read
+  from the file too.
 - Why a decode rather than counting packets: earlier versions derived the frames from packets, and each round found
   another way packets and decoded frames differ (B-frames keeping a jump in presentation times, reordering across a
-  gap, open-GOP leading pictures that do not decode). The decode is what the ffmpeg command line reads, so there is nothing left to
-  approximate.
+  gap, open-GOP leading pictures that do not decode). The decode measures the frames the ffmpeg command line reads, so there is nothing
+  left to approximate in the count.
 - The video keeps its raw start. The segment render (`renderSegments`) seeks and trims on raw timestamps through its
   `movie` source, so it asks `probeRecording` for the raw clock and keeps main's measurement.
 - No ffmpeg pass when either stream the probe found has no decoded first frame (ffmpeg could not open it).

@@ -155,7 +155,7 @@ describe("probeRecording on MPEG-TS", () => {
     const commands: string[] = [];
     const answers: [(args: readonly string[]) => boolean, string, string][] = [
       [(args) => args.includes("wrapped_avframe"), "decode", DECODED],
-      [(args) => args.includes("stream=r_frame_rate"), "rate", "25/1\n"],
+      [(args) => args.includes("stream=r_frame_rate"), "rate", "\n25/1\n"],
       [(args) => args.includes("copy"), "copy", COPY],
       [(args) => args.includes("frame=pts_time") && args.includes("v:0"), "ffprobe", videoFrames],
       [(args) => args.includes("frame=pts_time"), "ffprobe", audioFrames],
