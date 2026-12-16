@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeTelops, parseTelopsFile, placeHandTelops } from "../src/captions/hand_telops.js";
+import { markHandTelops, mergeTelops, parseTelopsFile, placeHandTelops } from "../src/captions/hand_telops.js";
 
 const PAL = { numerator: 25, denominator: 1 };
 // Keep 2-4 s and 10-20 s: on the edited clock they become 0-2 s and 2-12 s.
@@ -83,5 +83,35 @@ describe("parseTelopsFile", () => {
 
   it("rejects text that is not JSON", () => {
     expect(() => parseTelopsFile("not json")).toThrow();
+  });
+});
+
+describe("markHandTelops", () => {
+  const hand = [
+    { start_s: 60, text: "手動" },
+    { start_s: 120, text: "手動B" },
+  ];
+
+  it("marks the telops a merge took from the hand ones, whatever their words now are", () => {
+    const merged = mergeTelops(
+      [
+        { start_s: 10, text: "自動A" },
+        { start_s: 100, text: "自動C" },
+      ],
+      hand,
+      30,
+    );
+    expect(merged.map((telop) => telop.text)).toEqual(["自動A", "手動", "手動B"]);
+    expect(markHandTelops(merged, hand)).toEqual([false, true, true]);
+    expect(markHandTelops([{ start_s: 10, text: "自動A" }, ...hand.map((telop) => ({ ...telop, text: "書き換え" }))], hand)).toEqual([false, true, true]);
+  });
+
+  it.each([
+    ["no telops", [], hand, []],
+    ["no hand telops", [{ start_s: 60, text: "手動" }], [], [false]],
+    ["a start a moment off", [{ start_s: 60.01, text: "手動" }], hand, [false]],
+    ["the same words elsewhere", [{ start_s: 61, text: "手動" }], hand, [false]],
+  ])("marks nothing it did not take: %s", (_name, telops, handTelops, marks) => {
+    expect(markHandTelops(telops, handTelops)).toEqual(marks);
   });
 });

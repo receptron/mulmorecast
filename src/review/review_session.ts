@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import path from "node:path";
 import { parseCaptionsData } from "../captions/captions_file.js";
-import { parseTelopsFile } from "../captions/hand_telops.js";
+import { markHandTelops, parseTelopsFile } from "../captions/hand_telops.js";
 import { buildOutputPaths, type OutputPaths } from "../outputs.js";
 import { readIfPresent } from "../side_files.js";
 import { CAPTIONS_TEXT, PODCAST_TEXT, SHORTS_TEXT, THUMBNAIL_TEXT } from "../text_fixes.js";
@@ -34,14 +34,20 @@ const readMap = async (mapPath: string, runVideoFirst: string): Promise<EditMap>
   return map;
 };
 
-// What the page shows from the edited video's outputs: hand telops as placed, and the wording it can fix.
-const generatedForPage = async (editedPaths: OutputPaths): Promise<Pick<ReviewData, "telops" | "captions" | "thumbnail" | "podcast" | "shorts">> => ({
-  telops: (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [],
-  captions: await CAPTIONS_TEXT.read(editedPaths.captionsData),
+const fixableOutputs = async (editedPaths: OutputPaths): Promise<Pick<ReviewData, "thumbnail" | "podcast" | "shorts">> => ({
   thumbnail: await THUMBNAIL_TEXT.read(editedPaths.thumbnailPlan),
   podcast: await PODCAST_TEXT.read(editedPaths.podcastOutline),
   shorts: await SHORTS_TEXT.read(editedPaths.shorts),
 });
+
+// What the page shows from the edited video's outputs: hand telops as placed, and the wording it can fix.
+const generatedForPage = async (
+  editedPaths: OutputPaths,
+): Promise<Pick<ReviewData, "telops" | "captions" | "handTelopMarks" | "thumbnail" | "podcast" | "shorts">> => {
+  const telops = (await readIfPresent(editedPaths.telops, parseTelopsFile)) ?? [];
+  const captions = await CAPTIONS_TEXT.read(editedPaths.captionsData);
+  return { telops, captions, handTelopMarks: markHandTelops(captions?.telops ?? [], telops), ...(await fixableOutputs(editedPaths)) };
+};
 
 // The generated files whose words the page corrects.
 const fixedFilePaths = (editedPaths: OutputPaths): Pick<ReviewSession, "captionsPath" | "thumbnailPlanPath" | "podcastOutlinePath" | "shortsListPath"> => ({

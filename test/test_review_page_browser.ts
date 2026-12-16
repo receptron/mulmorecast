@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
+import { parseCaptionsData } from "../src/captions/captions_file.js";
 import type { ReviewData } from "../src/review/review_page.js";
 import { DEFAULT_SHORT_LIMITS } from "../src/shorts/shorts_prompt.js";
 import { MAX_CATCH_CHARS } from "../src/thumbnail/thumbnail_prompt.js";
@@ -28,7 +29,10 @@ const MAP = {
   ],
 };
 
-const sessionIn = (name: string, data: Omit<ReviewData, "title" | "editsPath">, edits: unknown, render?: RenderJob): ReviewSession => {
+// A page without hand telops among the captions' telops unless the data says otherwise.
+type PageData = Omit<ReviewData, "title" | "editsPath" | "handTelopMarks"> & Partial<Pick<ReviewData, "handTelopMarks">>;
+
+const sessionIn = (name: string, data: PageData, edits: unknown, render?: RenderJob): ReviewSession => {
   const editedVideoPath = path.join(workDir, `${name}.edited.mp4`);
   writeFileSync(editedVideoPath, "not a real video");
   const editsPath = path.join(workDir, `${name}.edits.json`);
@@ -36,7 +40,7 @@ const sessionIn = (name: string, data: Omit<ReviewData, "title" | "editsPath">, 
     writeFileSync(editsPath, JSON.stringify(edits));
   }
   return {
-    loadData: () => Promise.resolve({ ...data, title: `${name}.edited.mp4`, editsPath }),
+    loadData: () => Promise.resolve({ handTelopMarks: [], ...data, title: `${name}.edited.mp4`, editsPath }),
     map: MAP,
     renderCount: data.renderCount,
     render,
@@ -210,6 +214,78 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         cuts: [],
         telops: [],
         corrections: [{ from: "反省", to: "<b>半生</b>", note: "review" }],
+      });
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "shows a hand telop read-only with where to change it, and saves it as it was beside an edited generated one",
+    async () => {
+      const captionsPath = path.join(workDir, "handtelop.edited.captions.json");
+      const captions = {
+        cues: [{ start_s: 0, end_s: 1, text: "今日は晴れ" }],
+        telops: [
+          { start_s: 0.5, text: "天気" },
+          { start_s: 1, text: "本題" },
+        ],
+        topics: [],
+        madeFrom: "abc",
+      };
+      writeFileSync(captionsPath, JSON.stringify(captions));
+      const session = sessionIn(
+        "handtelop",
+        {
+          lines: [],
+          handCuts: [],
+          corrections: [],
+          telops: [{ start_s: 1, text: "本題" }],
+          renderCount: 0,
+          captions: { ...captions, path: captionsPath },
+          handTelopMarks: [false, true],
+        },
+        undefined,
+      );
+      await onPage(session, async (page) => {
+        const telopInputs = page.locator("#telop-wording input");
+        await expect(telopInputs.nth(0).isEditable()).resolves.toBe(true);
+        await expect(telopInputs.nth(1).isEditable()).resolves.toBe(false);
+        await expect(telopInputs.nth(1).getAttribute("title")).resolves.toContain("handtelop.edits.json");
+        await expect(page.locator("#telop-wording-note").textContent()).resolves.toContain("handtelop.edits.json");
+        await telopInputs.nth(1).press("End");
+        await telopInputs.nth(1).press("Backspace");
+        await expect(telopInputs.nth(1).inputValue()).resolves.toBe("本題");
+        await expect(page.locator("#save-wording").isDisabled()).resolves.toBe(true);
+        await telopInputs.nth(0).fill("晴れの話");
+        await page.click("#save-wording");
+        await page.waitForSelector("#status:has-text('saved')");
+      });
+      expect(parseCaptionsData(readFileSync(captionsPath, "utf8")).telops).toStrictEqual([
+        { start_s: 0.5, text: "晴れの話" },
+        { start_s: 1, text: "本題" },
+      ]);
+    },
+    BROWSER_TIMEOUT_MS,
+  );
+
+  it(
+    "shows no hand telop note when every telop came from the text model",
+    async () => {
+      const captionsPath = path.join(workDir, "notelop.edited.captions.json");
+      const captions = { cues: [], telops: [{ start_s: 0.5, text: "天気" }], topics: [], madeFrom: "abc" };
+      writeFileSync(captionsPath, JSON.stringify(captions));
+      const data = {
+        lines: [],
+        handCuts: [],
+        corrections: [],
+        telops: [],
+        renderCount: 0,
+        captions: { ...captions, path: captionsPath },
+        handTelopMarks: [false],
+      };
+      await onPage(sessionIn("notelop", data, undefined), async (page) => {
+        await expect(page.locator("#telop-wording input").isEditable()).resolves.toBe(true);
+        await expect(page.locator("#telop-wording-note").textContent()).resolves.toBe("");
       });
     },
     BROWSER_TIMEOUT_MS,
@@ -752,6 +828,7 @@ const withRenderPage = async (name: string, job: RenderJob, use: (page: Page, di
       handCuts: [],
       corrections: [],
       telops: [],
+      handTelopMarks: [],
       editsPath: session.editsPath,
       problem,
       renderCount: 0,

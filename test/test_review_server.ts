@@ -52,6 +52,7 @@ const newSession = (name: string, existingEdits?: string): ReviewSession => {
         handCuts: [],
         corrections: [],
         telops: [],
+        handTelopMarks: [],
         editsPath,
         renderCount: 0,
       }),
@@ -806,6 +807,7 @@ describe("loadReviewSession", () => {
     const data = await session.loadData();
     expect(data.lines).toEqual([{ start_s: 2.5, edited: { start_s: 0.5, end_s: 1 }, runs: [{ text: "はい", cut: undefined }], handCuts: [] }]);
     expect(data.telops).toEqual([{ start_s: 1, text: "本題" }]);
+    expect(data.handTelopMarks).toEqual([]);
     expect(session.editsPath).toBe(path.join(dir, "talk.edits.json"));
     writeFileSync(path.join(dir, "talk.edits.json"), '{"cuts": [{"start": "0:02", "end": "0:04"}]}');
     const reloaded = await session.loadData();
@@ -813,6 +815,28 @@ describe("loadReviewSession", () => {
     expect(reloaded.corrections).toEqual([]);
     expect(reloaded.lines.at(0)?.runs).toEqual([{ text: "はい", cut: "hand" }]);
     expect(reloaded.lines.at(0)?.handCuts).toEqual([0]);
+  });
+
+  it("marks which of the captions' telops are hand ones", async () => {
+    const captions = {
+      cues: [],
+      telops: [
+        { start_s: 0.5, text: "自動" },
+        { start_s: 1, text: "本題" },
+      ],
+      topics: [],
+      madeFrom: "abc",
+    };
+    const dir = prepare("hand-telop-marks", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.transcript.json": JSON.stringify({ language: "ja", segments: [] }),
+      "talk.edited.telops.json": '[{"start_s": 1, "text": "本題"}]',
+      "talk.edited.captions.json": JSON.stringify(captions),
+    });
+    const data = await (await loadReviewSession("talk.mp4", dir)).loadData();
+    expect(data.captions?.telops).toEqual(captions.telops);
+    expect(data.handTelopMarks).toEqual([false, true]);
   });
 
   it("shows the lines with the edits file's corrections applied, and lists them", async () => {

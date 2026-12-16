@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { applyCaptionFixes, type CaptionsInputs, captionsSource, parseCaptionFixes } from "../src/captions/caption_fixes.js";
 import { decideHandFixes } from "../src/hand_fixes.js";
+import { markHandTelops } from "../src/captions/hand_telops.js";
 import { setAsidePath } from "../src/set_aside.js";
 import { type CaptionsData, parseCaptionsData, serializeCaptions } from "../src/captions/captions_file.js";
 import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_captions.js";
@@ -190,7 +191,7 @@ describe("makeCaptions with a saved file", () => {
   const REPLY = JSON.stringify({ captions: [{ id: 1, text: "今日は晴れです" }], telops: [] });
   const TOPIC_REPLY = JSON.stringify({ topics: [{ start: "0:00", label: "天気" }] });
 
-  const setUp = (name: string) => {
+  const setUp = (name: string, reply = REPLY) => {
     const dir = path.join(workDir, name);
     mkdirSync(dir, { recursive: true });
     const transcriptPath = path.join(dir, "talk.edited.transcript.json");
@@ -205,7 +206,7 @@ describe("makeCaptions with a saved file", () => {
     const run: CommandRunner = (command, args, input) => {
       if (command === "claude") {
         prompts.push(input ?? "");
-        return Promise.resolve((input ?? "").includes('{"topics"') ? TOPIC_REPLY : REPLY);
+        return Promise.resolve((input ?? "").includes('{"topics"') ? TOPIC_REPLY : reply);
       }
       if (command === "ffmpeg") {
         ffmpegCalls.push([...args]);
@@ -257,6 +258,33 @@ describe("makeCaptions with a saved file", () => {
     expect(run.ffmpegCalls).toHaveLength(2);
     expect(run.warnings).toEqual([]);
     expect(existsSync(setAsidePath(run.paths.dataPath))).toBe(false);
+  });
+
+  it("puts an edited or removed hand telop back on a reuse run, and keeps a fixed generated one, which the marks tell apart", async () => {
+    const run = setUp("handtelop", JSON.stringify({ captions: [{ id: 1, text: "今日は晴れです" }], telops: [{ id: 1, text: "天気の話" }] }));
+    const handTelops = [{ start_s: 100, text: "手のテロップ" }];
+    const fixTelops = (generated: string, hand: string): void => {
+      const data = parseCaptionsData(readFileSync(run.paths.dataPath, "utf8"));
+      const marks = markHandTelops(data.telops, handTelops);
+      expect(marks).toEqual([false, true]);
+      const telops = marks.map((isHand) => (isHand ? hand : generated));
+      const fixed = applyCaptionFixes(data, {
+        madeFrom: data.madeFrom ?? "",
+        cues: data.cues.map((cue) => cue.text),
+        telops,
+        topics: data.topics.map((topic) => topic.text),
+      });
+      writeFileSync(run.paths.dataPath, serializeCaptions(fixed));
+    };
+    const burned = async (): Promise<string[]> => (await run.make(false, handTelops)).telops.map((telop) => telop.text);
+    expect(await burned()).toEqual(["天気の話", "手のテロップ"]);
+    fixTelops("天気の話", "直したつもり");
+    expect(await burned()).toEqual(["天気の話", "手のテロップ"]);
+    fixTelops("天気の話", "");
+    expect(await burned()).toEqual(["天気の話", "手のテロップ"]);
+    fixTelops("晴れの話", "手のテロップ");
+    expect(await burned()).toEqual(["晴れの話", "手のテロップ"]);
+    expect(run.prompts.filter((prompt) => !prompt.includes('{"topics"'))).toHaveLength(1);
   });
 
   it("words again with --regenerate, keeping the hand fixes in the .old.json file", async () => {

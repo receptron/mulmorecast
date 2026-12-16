@@ -17,6 +17,8 @@ export interface ReviewData {
   telops: readonly Telop[];
   // The worded captions, telops and topic labels on the edited video's clock, their file and what they were made from; absent before captions ran.
   captions?: TextToFix["captions"] | undefined;
+  // For each of the captions' telops, whether it is a hand telop: the next captions run restores those from the edits file, so the page does not edit them.
+  handTelopMarks: readonly boolean[];
   // The thumbnail's catch line, its file, what it was chosen from and how long it may be; absent before thumbnail ran.
   thumbnail?: TextToFix["thumbnail"] | undefined;
   // The podcast's title and chapters (on the edited video's clock), its file and what it was made from; absent before podcast ran.
@@ -71,6 +73,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .wording .time { color: #8fd8ff; font-variant-numeric: tabular-nums; cursor: pointer; }
 .wording input.changed { border-color: #ffe600; }
 .wording input.removing { border-color: #e8175d; text-decoration: line-through; }
+.wording input[readonly] { color: #999; border-style: dashed; }
 .wording.shorts li { grid-template-columns: 64px 1fr 1fr; }
 .wording.shorts input.removing { text-decoration: none; }
 #catch-line, #podcast-title { flex: 1; }
@@ -221,6 +224,16 @@ const wordingChanged = () => data.captions !== undefined && WORDING_LISTS.flatMa
 const showWordingSave = () => {
   document.getElementById("save-wording").disabled = !wordingChanged();
 };
+// A hand telop is shown but not edited: the next captions run puts it back as the edits file has it.
+const telopRow = (telop, index) => {
+  const row = wordingRow(telop, "telops", index);
+  if (data.handTelopMarks[index] === true) {
+    const input = row.querySelector("input");
+    input.readOnly = true;
+    input.title = "手で書いたテロップです。" + data.editsPath + " で直します";
+  }
+  return row;
+};
 const renderWording = () => {
   document.getElementById("topic-heading").style.display = (data.captions?.topics.length ?? 0) === 0 ? "none" : "";
   if (data.captions === undefined) {
@@ -230,7 +243,10 @@ const renderWording = () => {
   }
   document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります。--style で話題ラベルを消していたなら、ボタンではなく同じ --caption-rules と --style を付けて captions を実行してください）";
   document.getElementById("caption-wording").replaceChildren(...data.captions.cues.map((cue, index) => wordingRow(cue, "cues", index)));
-  document.getElementById("telop-wording").replaceChildren(...data.captions.telops.map((telop, index) => wordingRow(telop, "telops", index)));
+  document.getElementById("telop-wording-note").textContent = data.handTelopMarks.includes(true)
+    ? "灰色の点線のテロップは手で書いたもので、次の captions で " + data.editsPath + " のとおりに戻るため、ここでは直せません。そのファイルで直してください（足すときは上の「テロップを追加」）"
+    : "";
+  document.getElementById("telop-wording").replaceChildren(...data.captions.telops.map(telopRow));
   document.getElementById("topic-wording").replaceChildren(...data.captions.topics.map((topic, index) => wordingRow(topic, "topics", index)));
   showWordingSave();
 };
@@ -535,6 +551,7 @@ const BODY = `
   <h1>字幕</h1>
   <ul class="wording" id="caption-wording"></ul>
   <h1>テロップ</h1>
+  <p class="legend" id="telop-wording-note"></p>
   <ul class="wording" id="telop-wording"></ul>
   <h1 id="topic-heading">話題ラベル</h1>
   <ul class="wording" id="topic-wording"></ul>
