@@ -11,15 +11,23 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
 - One `tpad=stop_mode=clone:stop=1` right after `trim`, where the link still has the source's frame rate. With it,
   `fps` keeps the last frame. Where the clone is surplus (a segment in the middle of the file), the existing
   `trim=end_frame` cap removes it.
+- `eof_action=pass` on `fps`: a last-frame-only segment at 2.5x or faster is retimed into less than one slot, and `fps`
+  emitted nothing; with it the frame is kept. Each change alone leaves cases failing.
 - Measured with `showinfo` on the 60-frame source: `trim` [1.94, 2.38) then `fps` emits frames 49–58; with the clone
   before `setpts` it emits 49–59.
 
 ## Left out
 
-- A source whose link carries no frame rate after `trim` gets no clone from `tpad`, so it keeps today's behaviour.
+- A link with no frame rate (1/0, as after `setpts`): `tpad`'s clone there extends no time, which is why the clone sits
+  before `setpts`. No real input with a 1/0 link at this point was found.
+- Older defects found in review, not caused by this change: an AVI with B-frames whose final picture has no timestamp
+  (#140), and a VFR source whose held picture falls outside a one-frame segment's trim (#148).
 
 ## Verification
 
 - e2e (`test/test_render_segments_e2e.ts`) on an MP4, an MPEG-TS and an MPEG-TS starting under the 33-bit wrap: a
   segment [1.96, 2.4), a last-frame-only segment, and the last two frames at 0.5x keep frame 59. Without the clone all
   three fail.
+- e2e: the last frame alone at 2.5x and 4x, joined between a tail segment and the file's start, keeps 49–59, 59, 0–9
+  with the video and audio as long as planned. Without `eof_action=pass` both fail.
+- By hand: a 30 fps Matroska source's last frame renders one frame at 1x, 2x and 4x.

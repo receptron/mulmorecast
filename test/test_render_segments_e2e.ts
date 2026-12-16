@@ -255,6 +255,24 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     E2E_TIMEOUT_MS,
   );
 
+  it.each([2.5, 4])(
+    "keeps the last frame alone at %fx, joined to other segments with the audio as long",
+    async (speed) => {
+      const name = `tail-fast-${String(speed)}`;
+      const result = await render(name, [
+        { start_s: 1.96, end_s: SOURCE_S, speed: 1 },
+        { start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed },
+        { start_s: 0, end_s: 0.4, speed: 1 },
+      ]);
+      const outputPath = path.join(workDir, `${name}.mp4`);
+      expect(await sourceFrameNumbers(outputPath)).toEqual([...range(49, 59), 59, ...range(0, 9)]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
   it.each([
     ["the probe's window", "late-numbered", () => lateNumberedMkvPath],
     ["the probe's window and byte limit", "late-pcm", () => latePcmMkvPath],
