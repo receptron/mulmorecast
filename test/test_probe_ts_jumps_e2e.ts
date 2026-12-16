@@ -28,38 +28,46 @@ afterAll(() => {
 
 const ffmpeg = (args: readonly string[]): Promise<string> => runCommand("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args]);
 
-// An MPEG-TS capture whose timestamps jump JUMP_S ahead at jump_s, as across a recorder's pause, whole and with its head cut.
-const capture = async (jump_s: number): Promise<{ whole: string; cut: string }> => {
-  const whole = path.join(workDir, `jump${String(jump_s)}.ts`);
-  const cut = path.join(workDir, `cut${String(jump_s)}.ts`);
-  const shift = `PTS+${String(JUMP_S)}/TB*gte(T\\,${String(jump_s)})`;
-  await ffmpeg([
-    ...["-f", "lavfi", "-i", `testsrc2=s=96x96:r=${String(FRAMES_PER_S)}:d=${String(SOURCE_S)}`, "-f", "lavfi", "-i", `sine=r=48000:d=${String(SOURCE_S)}`],
-    ...["-vf", `setpts=${shift}`, "-af", `asetpts=${shift}`, "-fps_mode", "passthrough"],
-    ...["-c:v", "libx264", "-bf", "0", "-g", String(FRAMES_PER_S), "-sc_threshold", "0", "-c:a", "aac", whole],
-  ]);
-  writeFileSync(cut, readFileSync(whole).subarray(CUT_HEAD_BYTES));
-  return { whole, cut };
-};
+interface Encoding {
+  duration_s: number;
+  gopFrames: number;
+  videoFilter?: string;
+  audioFilter?: string;
+}
 
-const encode = async (outputPath: string, duration_s: number, gopFrames: number): Promise<string> => {
+const encode = async (name: string, encoding: Encoding): Promise<string> => {
+  const outputPath = path.join(workDir, name);
+  const duration = String(encoding.duration_s);
   await ffmpeg([
-    ...["-f", "lavfi", "-i", `testsrc2=s=96x96:r=${String(FRAMES_PER_S)}:d=${String(duration_s)}`, "-f", "lavfi", "-i", `sine=r=48000:d=${String(duration_s)}`],
-    ...["-c:v", "libx264", "-bf", "0", "-g", String(gopFrames), "-sc_threshold", "0", "-c:a", "aac", outputPath],
+    ...["-f", "lavfi", "-i", `testsrc2=s=96x96:r=${String(FRAMES_PER_S)}:d=${duration}`, "-f", "lavfi", "-i", `sine=r=48000:d=${duration}`],
+    ...(encoding.videoFilter === undefined ? [] : ["-vf", encoding.videoFilter]),
+    ...(encoding.audioFilter === undefined ? [] : ["-af", encoding.audioFilter]),
+    ...["-fps_mode", "passthrough", "-c:v", "libx264", "-bf", "0", "-g", String(encoding.gopFrames), "-sc_threshold", "0", "-c:a", "aac", outputPath],
   ]);
   return outputPath;
+};
+
+const cutHead = (inputPath: string, name: string): string => {
+  const cut = path.join(workDir, name);
+  writeFileSync(cut, readFileSync(inputPath).subarray(CUT_HEAD_BYTES));
+  return cut;
+};
+
+// An MPEG-TS capture whose timestamps jump JUMP_S ahead at jump_s, as across a recorder's pause.
+const jumpingAt = (jump_s: number, audioBeforeShift = ""): Encoding => {
+  const shift = `PTS+${String(JUMP_S)}/TB*gte(T\\,${String(jump_s)})`;
+  return { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: `setpts=${shift}`, audioFilter: `${audioBeforeShift}asetpts=${shift}` };
 };
 
 // A cut capture followed by another whose timestamps start over, so raw times repeat; only the second one decodes.
 const RESET_FIRST_S = 4;
 const RESET_FIRST_GOP_FRAMES = 100;
-const RESET_OFFSET_S = 1;
-const resetCapture = async (): Promise<string> => {
-  const first = await encode(path.join(workDir, "first.ts"), RESET_FIRST_S, RESET_FIRST_GOP_FRAMES);
-  const second = await encode(path.join(workDir, "second.ts"), SOURCE_S, FRAMES_PER_S);
+const resetCapture = async (name: string, offset_s: number): Promise<string> => {
+  const first = await encode("first.ts", { duration_s: RESET_FIRST_S, gopFrames: RESET_FIRST_GOP_FRAMES });
+  const second = await encode("second.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S });
   const restarted = path.join(workDir, "restarted.ts");
-  await ffmpeg(["-i", second, "-c", "copy", "-output_ts_offset", String(RESET_OFFSET_S), restarted]);
-  const reset = path.join(workDir, "reset.ts");
+  await ffmpeg(["-i", second, "-c", "copy", "-output_ts_offset", String(offset_s), restarted]);
+  const reset = path.join(workDir, name);
   writeFileSync(reset, Buffer.concat([readFileSync(first).subarray(CUT_HEAD_BYTES), readFileSync(restarted)]));
   return reset;
 };
@@ -80,13 +88,13 @@ beforeAll(async () => {
   if (!ffmpegReady) {
     return;
   }
-  const late = await capture(3);
-  const early = await capture(0.6);
-  files
-    .set("jump3.ts", late.whole)
-    .set("cut3.ts", late.cut)
-    .set("cut0.6.ts", early.cut)
-    .set("reset.ts", await resetCapture());
+  const late = await encode("jump3.ts", jumpingAt(3));
+  files.set("jump3.ts", late).set("cut3.ts", cutHead(late, "cut3.ts"));
+  files.set("cut0.6.ts", cutHead(await encode("jump0.6.ts", jumpingAt(0.6)), "cut0.6.ts"));
+  const gapped = await encode("gap0.6.ts", jumpingAt(0.6, "aselect=not(between(t\\,4\\,5.5)),"));
+  files.set("gapcut0.6.ts", cutHead(gapped, "gapcut0.6.ts"));
+  files.set("reset.ts", await resetCapture("reset.ts", 1)).set("reset3.3.ts", await resetCapture("reset3.3.ts", 3.3));
+  files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
 }, E2E_TIMEOUT_MS);
 
 // The RMS of each whole second of a mono 16-bit WAV.
@@ -100,17 +108,24 @@ const secondsRms = (wavPath: string): number[] => {
 };
 
 describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs ffmpeg 7+)", () => {
+  const all = Number.POSITIVE_INFINITY;
   it.each([
     // The jump comes after both streams start.
-    ["jump3.ts", 150],
-    ["cut3.ts", 125],
+    ["jump3.ts", 150, all],
+    ["cut3.ts", 125, all],
     // The jump comes between the first audio sample and the first decoded video frame.
-    ["cut0.6.ts", 125],
+    ["cut0.6.ts", 125, all],
+    // As cut0.6.ts, with a later 1.5 s gap in the audio that ffmpeg keeps.
+    ["gapcut0.6.ts", 125, 1],
     // The raw times of the first decoded frame also belong to a packet before it, which does not decode.
-    ["reset.ts", 150],
+    ["reset.ts", 150, all],
+    // Timestamps start over by less than a second.
+    ["reset3.3.ts", 150, all],
+    // The video starts 20 s after the audio has ended, which ffmpeg removes.
+    ["late20.ts", 150, 1],
   ])(
-    "measures %s by the %i frames ffmpeg reads, and keeps its sound on them",
-    async (name, frames) => {
+    "measures %s by the %i frames ffmpeg reads, and keeps its sound on them (%s seconds audible)",
+    async (name, frames, audibleSeconds) => {
       const inputPath = files.get(name) ?? "";
       const probe = await probeRecording(runCommand, inputPath);
       expect(probe.videoDuration_s).toBeCloseTo(frames * FRAME_S, 3);
@@ -119,7 +134,7 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
       await runCommand("ffmpeg", buildExtractAudioArgs(inputPath, wavPath, toRenderTimeline(probe)));
       const rms = secondsRms(wavPath);
       expect(rms).toHaveLength(Math.floor(frames * FRAME_S));
-      expect(rms.filter((level) => level < AUDIBLE_RMS)).toEqual([]);
+      expect(rms.slice(0, audibleSeconds).filter((level) => level < AUDIBLE_RMS)).toEqual([]);
     },
     E2E_TIMEOUT_MS,
   );

@@ -2,12 +2,12 @@ import type { CommandRunner } from "../run_command.js";
 import {
   buildFfmpegClockArgs,
   buildFirstFramesArgs,
-  buildPacketRowsArgs,
+  buildPacketPositionsArgs,
   buildProbeArgs,
   buildVideoPacketCountArgs,
   buildVideoPacketTimesArgs,
 } from "./ffmpeg_args.js";
-import { parseFfmpegClock, parseFramePosition, parsePacketRows, readsOnOwnClock, timestampsJump, withFfmpegClock } from "./ffmpeg_clock.js";
+import { parseFfmpegClock, parseFramePosition, parsePacketPositions, readsOnOwnClock, withFfmpegClock } from "./ffmpeg_clock.js";
 import {
   type FirstFrame,
   NO_FRAME,
@@ -67,26 +67,26 @@ const readFirstFramePos = async (
     return found ?? parseFramePosition(await run("ffprobe", buildFirstFramesArgs(inputPath, stream, reach, "pkt_pos")));
   }, Promise.resolve(undefined));
 
-// Measures an MPEG-TS recording whose timestamps jump on the clock ffmpeg reads it by, which removes a large jump.
+// Measures an MPEG-TS recording on the clock ffmpeg reads it by, which removes timestamp jumps and resets.
 const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: ProbeResult, listVideoPackets: () => Promise<string>): Promise<ProbeResult> => {
-  const videoRows = parsePacketRows(await listVideoPackets());
-  const audioRows = probe.hasAudio ? parsePacketRows(await run("ffprobe", buildPacketRowsArgs(inputPath, "a:0"))) : [];
-  if (!timestampsJump(videoRows) && !timestampsJump(audioRows)) {
-    return probe;
-  }
-  const video = { rows: videoRows, firstFramePos: await readFirstFramePos(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]) };
+  const videoPositions = parsePacketPositions(await listVideoPackets());
+  const audioPositions = probe.hasAudio ? parsePacketPositions(await run("ffprobe", buildPacketPositionsArgs(inputPath, "a:0"))) : [];
+  const video = {
+    positions: videoPositions,
+    firstFramePos: await readFirstFramePos(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]),
+  };
   const audio = {
-    rows: audioRows,
+    positions: audioPositions,
     firstFramePos: probe.hasAudio ? await readFirstFramePos(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : undefined,
   };
   return withFfmpegClock(probe, video, audio, parseFfmpegClock(await run("ffmpeg", buildFfmpegClockArgs(inputPath))));
 };
 
-// One listing serves both the anchor and the clock check; MPEG-TS asks for each packet's decode time and place too.
-const videoPacketLister = (run: CommandRunner, inputPath: string, rows: boolean): (() => Promise<string>) => {
+// One listing serves both the anchor and the clock; MPEG-TS asks for each packet's place in the file too.
+const videoPacketLister = (run: CommandRunner, inputPath: string, withPositions: boolean): (() => Promise<string>) => {
   let listing: Promise<string> | undefined;
   return () => {
-    listing ??= run("ffprobe", rows ? buildPacketRowsArgs(inputPath, "v:0") : buildVideoPacketTimesArgs(inputPath));
+    listing ??= run("ffprobe", withPositions ? buildPacketPositionsArgs(inputPath, "v:0") : buildVideoPacketTimesArgs(inputPath));
     return listing;
   };
 };

@@ -49,69 +49,62 @@ export const parseFfmpegClock = (text: string): FfmpegClock => {
   return { video_s: streams_s.get(0) ?? [], audio_s: streams_s.get(1) ?? [] };
 };
 
-export interface PacketRow {
-  dts_s: number | undefined;
-  // Where the packet starts in the file: unique, where a time can repeat after a timestamp reset.
-  pos: number | undefined;
-}
-
-const readNumber = (field: string | undefined): number | undefined => {
+const readPosition = (field: string | undefined): number | undefined => {
   const value = field === undefined || field.trim() === "" ? Number.NaN : Number(field);
-  return Number.isFinite(value) ? value : undefined;
+  return Number.isInteger(value) && value >= 0 ? value : undefined;
 };
 
-// Parses `ffprobe -show_entries packet=pts_time,dts_time,pos -of csv=p=0`: one row per packet, in the order read.
-export const parsePacketRows = (text: string): PacketRow[] =>
+// Where each packet starts in the file, from `ffprobe -show_entries packet=pts_time,pos -of csv=p=0`, in the order
+// read. A position stays unique where a timestamp reset makes times repeat.
+export const parsePacketPositions = (text: string): (number | undefined)[] =>
   text
     .split(/\r?\n/u)
     .filter((line) => line.trim() !== "")
-    .map((line) => {
-      const [, dts, pos] = line.split(",");
-      return { dts_s: readNumber(dts), pos: readNumber(pos) };
-    });
+    .map((line) => readPosition(line.split(",")[1]));
 
 // The file position of the first decoded frame, from `ffprobe -show_entries frame=pkt_pos -of csv=p=0`; a row can
 // carry a trailing field.
 export const parseFramePosition = (text: string): number | undefined =>
-  readNumber(
+  readPosition(
     text
       .split(/\r?\n/u)
       .find((line) => line.trim() !== "")
       ?.split(",")[0],
   );
 
-// Longer than any frame or audio packet lasts, and than B-frames reorder by, so a step this long either way is a jump.
-const JUMP_S = 1;
+// Longer than B-frames reorder by, so a step back this long is a timestamp ffmpeg did not correct.
+const STEP_BACK_S = 1;
 
-export const timesJump = (times_s: readonly number[]): boolean =>
+// ffmpeg's clock only goes forward: it removes a jump back from decode times, and a gap it keeps is a step forward.
+// B-frames can leave a jump in presentation times, which shows as a step back.
+export const stepsBack = (times_s: readonly number[]): boolean =>
   times_s.some((time_s, index) => {
     const previous_s = times_s.at(index - 1);
-    return index > 0 && previous_s !== undefined && Math.abs(time_s - previous_s) > JUMP_S;
+    return index > 0 && previous_s !== undefined && previous_s - time_s > STEP_BACK_S;
   });
-
-export const timestampsJump = (rows: readonly PacketRow[]): boolean => timesJump(rows.map((row) => row.dts_s).filter((dts_s) => dts_s !== undefined));
 
 // ffmpeg reads only MPEG-TS's timestamp jumps out; of the formats that allow them, it is the one recorders write.
 export const readsOnOwnClock = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").includes("mpegts");
 
 export interface StreamPackets {
-  rows: readonly PacketRow[];
+  positions: readonly (number | undefined)[];
   firstFramePos: number | undefined;
 }
 
 // The time ffmpeg gives the packet a stream's first frame decodes from, found by its place in the file.
 const firstOnClock = (packets: StreamPackets, clock_s: readonly number[]): { index: number; time_s: number } | undefined => {
-  const index = packets.firstFramePos === undefined ? -1 : packets.rows.findIndex((row) => row.pos === packets.firstFramePos);
+  const index = packets.firstFramePos === undefined ? -1 : packets.positions.indexOf(packets.firstFramePos);
+  const unique = index >= 0 && packets.positions.lastIndexOf(packets.firstFramePos) === index;
   const time_s = clock_s.at(index);
-  return index < 0 || packets.rows.length !== clock_s.length || time_s === undefined ? undefined : { index, time_s };
+  return !unique || packets.positions.length !== clock_s.length || time_s === undefined ? undefined : { index, time_s };
 };
 
 // The video runs for its packets from the one its first frame decodes from, so a jump is not counted as video; the
 // audio keeps its distance from the video as ffmpeg reads it. The video keeps its raw start, which the segment render's
 // movie source counts from. All or nothing: unchanged when a stream's packets cannot be matched, or when ffmpeg's own
-// clock still jumps (it removes a jump from decode times, and B-frames can keep it in presentation times).
+// clock steps back.
 export const withFfmpegClock = (probe: ProbeResult, video: StreamPackets, audio: StreamPackets, clock: FfmpegClock): ProbeResult => {
-  if (timesJump(clock.video_s) || timesJump(clock.audio_s)) {
+  if (stepsBack(clock.video_s) || stepsBack(clock.audio_s)) {
     return probe;
   }
   const videoFirst = firstOnClock(video, clock.video_s);
@@ -121,7 +114,7 @@ export const withFfmpegClock = (probe: ProbeResult, video: StreamPackets, audio:
   }
   return {
     ...probe,
-    videoDuration_s: framesDuration_s(video.rows.length - videoFirst.index, probe.frameRate),
+    videoDuration_s: framesDuration_s(video.positions.length - videoFirst.index, probe.frameRate),
     videoDurationFromStream: true,
     audioStart_s: audioFirst === undefined ? undefined : probe.videoStart_s - (videoFirst.time_s - audioFirst.time_s),
   };

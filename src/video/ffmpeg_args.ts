@@ -26,9 +26,9 @@ export const buildVideoPacketTimesArgs = (inputPath: string): string[] => [
   ...["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
 ];
 
-// Each packet's times and file position, in the order read; the time comes first, as in buildVideoPacketTimesArgs.
-export const buildPacketRowsArgs = (inputPath: string, stream: "a:0" | "v:0"): string[] => [
-  ...["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,dts_time,pos", "-of", "csv=p=0", inputPath],
+// Each packet's time and file position, in the order read; the time comes first, as in buildVideoPacketTimesArgs.
+export const buildPacketPositionsArgs = (inputPath: string, stream: "a:0" | "v:0"): string[] => [
+  ...["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,pos", "-of", "csv=p=0", inputPath],
 ];
 
 // ffmpeg's largest probe limits: it reads until it has found every stream, however late the video starts.
