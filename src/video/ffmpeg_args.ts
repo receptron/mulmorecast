@@ -3,6 +3,13 @@ import { buildAlignedAudioFilters, type RenderTimeline } from "./render_filter.j
 
 const ANALYSIS_SAMPLE_RATE_HZ = 16_000;
 
+// The times of a stream's decoded frames, from at most maxPackets of its packets, or from all of them.
+export const buildFirstFramesArgs = (inputPath: string, stream: "a:0" | "v:0", maxPackets?: number): string[] => [
+  ...["-v", "error", "-select_streams", stream],
+  ...(maxPackets === undefined ? [] : ["-read_intervals", `%+#${String(maxPackets)}`]),
+  ...["-show_entries", "frame=pts_time", "-of", "csv=p=0", inputPath],
+];
+
 export const buildProbeArgs = (inputPath: string): string[] => [
   "-v",
   "error",
@@ -14,6 +21,11 @@ export const buildProbeArgs = (inputPath: string): string[] => [
 ];
 
 // Matroska reports no per-stream duration; counting the video's packets measures it without decoding.
+// The presentation time of every packet of the first video track, read without decoding.
+export const buildVideoPacketTimesArgs = (inputPath: string): string[] => [
+  ...["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
+];
+
 export const buildVideoPacketCountArgs = (inputPath: string): string[] => [
   ...["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", inputPath],
 ];

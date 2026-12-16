@@ -8,7 +8,7 @@ import { type CommandRunner, runCommand } from "../run_command.js";
 import { inPass } from "./edit_video.js";
 import { type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
 import { toRenderTimeline } from "./probe.js";
-import { probeVideo } from "./probe_video.js";
+import { probeRecording } from "./probe_video.js";
 import { OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
 import {
   buildAlignAudioArgs,
@@ -107,7 +107,7 @@ const renderPlanned = async (render: SegmentRender, hasAudio: boolean): Promise<
 };
 
 const renderInWorkDir = async (request: SegmentRenderRequest, run: CommandRunner): Promise<SegmentRenderResult> => {
-  const probe = await runReportedStep(request, "probe", async () => probeVideo(run, request.inputPath));
+  const probe = await runReportedStep(request, "probe", async () => probeRecording(run, request.inputPath));
   const timeline = toRenderTimeline(probe);
   const planned = planSegments(request.segments, timeline.frameRate, timeline.videoDuration_s);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-segments-"));

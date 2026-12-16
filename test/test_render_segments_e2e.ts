@@ -1,8 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCommand } from "../src/run_command.js";
+import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
+import { buildProbeArgs } from "../src/video/ffmpeg_args.js";
+import { parseProbe, toRenderTimeline } from "../src/video/probe.js";
+import { probeRecording } from "../src/video/probe_video.js";
+import { MPEG_TS_WRAP_S } from "../src/video/timestamp_gap.js";
 import { renderSegments, type SegmentRenderResult } from "../src/video/render_segments.js";
 import type { PlayedSegment } from "../src/video/segment_plan.js";
 import { ffmpegReady } from "./ffmpeg_ready.js";
@@ -21,6 +26,32 @@ const sourcePath = path.join(workDir, "numbered.mp4");
 const silentPath = path.join(workDir, "silent.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
+const sharedStartPath = path.join(workDir, "shared-start.mov");
+const lateAudioTsPath = path.join(workDir, "late-audio.ts");
+const LATE_AUDIO_S = 0.4;
+const wrapTsPath = path.join(workDir, "wrap.ts");
+const jumpTsPath = path.join(workDir, "jump.ts");
+const JUMP_S = 12;
+const lateMkvPath = path.join(workDir, "late-audio.mkv");
+// Past ffprobe's analysis window, so the stream reports its start as zero.
+const LATE_MKV_AUDIO_S = 6;
+const midGopPath = path.join(workDir, "mid-gop.ts");
+// After the first decodable frame of the capture below, which starts in its first keyframe interval.
+const MID_GOP_BEEP_S = 1.2;
+// TS packets cut from the front, as when a capture starts between keyframes.
+const MID_GOP_CUT_PACKETS = 50;
+const TS_PACKET_BYTES = 188;
+const SHARED_START_S = 2;
+// Video delayed past ffprobe's window, whose duration ffprobe infers from the audio: a longer track, and one ending
+// just before the video does.
+const lateVideoMkvPath = path.join(workDir, "late-video.mkv");
+const shortAudioMkvPath = path.join(workDir, "short-audio.mkv");
+const SHORT_AUDIO_EARLY_S = 0.1;
+const LATE_MKV_VIDEO_S = 6;
+const LATE_MKV_VIDEO_FRAMES = 150;
+// B-frames in AVI: the first decoded frame carries no presentation time.
+const untimedAviPath = path.join(workDir, "untimed.avi");
+const UNTIMED_AVI_FRAMES = 150;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
@@ -29,7 +60,9 @@ const ffmpeg = (args: readonly string[]): Promise<string> => runCommand("ffmpeg"
 
 const NUMBERED_VIDEO = `color=c=black:s=64x64:r=25:d=${String(SOURCE_S)},geq=lum='N*${String(LUMA_PER_FRAME)}':cb=128:cr=128`;
 // A steady 440 Hz tone with a 2 kHz beep, which the highpass below hears alone.
-const BEEPING_SOUND = `aevalsrc=0.3*sin(2*PI*440*t)+between(t\\,${String(BEEP_AT_S)}\\,${String(BEEP_AT_S + 0.1)})*0.5*sin(2*PI*2000*t):s=48000:d=${String(SOURCE_S)}`;
+const beepingSound = (beep_s: number): string =>
+  `aevalsrc=0.3*sin(2*PI*440*t)+between(t\\,${String(beep_s)}\\,${String(beep_s + 0.1)})*0.5*sin(2*PI*2000*t):s=48000:d=${String(SOURCE_S)}`;
+const BEEPING_SOUND = beepingSound(BEEP_AT_S);
 
 beforeAll(async () => {
   if (!ffmpegReady) {
@@ -58,6 +91,43 @@ beforeAll(async () => {
     "aac",
     lateVideoPath,
   ]);
+  // Both streams start after zero, as in MPEG-TS and camera files (the AAC audio a priming frame before the video).
+  await ffmpeg(["-i", sourcePath, "-c", "copy", "-output_ts_offset", String(SHARED_START_S), sharedStartPath]);
+  // MPEG-TS whose audio starts after its video: reading the audio alone, ffmpeg recomputes the input's start from it.
+  await ffmpeg([
+    ...["-i", silentPath, "-itsoffset", String(LATE_AUDIO_S), "-f", "lavfi", "-i", BEEPING_SOUND],
+    ...["-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", lateAudioTsPath],
+  ]);
+  const numberedWithBeep = ["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac"];
+  // MPEG-TS whose AAC audio starts a priming frame before zero, so its timestamps start just under the 33-bit wrap
+  // (B-frames would move every timestamp up past zero).
+  await ffmpeg([...numberedWithBeep, "-bf", "0", "-avoid_negative_ts", "disabled", "-output_ts_offset", "0", "-mpegts_copyts", "1", wrapTsPath]);
+  // MPEG-TS whose timestamps jump 12 s ahead in both streams before the beep, as after a recorder's pause.
+  const jump = `PTS+${String(JUMP_S)}/TB*gte(T\\,0.5)`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=8", "-itsoffset", String(LATE_MKV_AUDIO_S), "-f", "lavfi", "-i", BEEPING_SOUND],
+    ...[...encode, "-c:a", "aac", lateMkvPath],
+  ]);
+  await ffmpeg([
+    ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", `color=s=96x96:r=25:d=${String(LATE_MKV_VIDEO_FRAMES / 25)}`],
+    ...["-f", "lavfi", "-i", `sine=r=48000:d=${String(LATE_MKV_VIDEO_S + LATE_MKV_VIDEO_FRAMES / 25 + 1)}`, "-c:v", "libx264", "-c:a", "aac", lateVideoMkvPath],
+  ]);
+  await ffmpeg([
+    ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", `color=s=96x96:r=25:d=${String(LATE_MKV_VIDEO_FRAMES / 25)}`],
+    ...["-f", "lavfi", "-i", `sine=r=16000:d=${String(LATE_MKV_VIDEO_S + LATE_MKV_VIDEO_FRAMES / 25 - SHORT_AUDIO_EARLY_S)}`],
+    ...["-c:v", "libx264", "-c:a", "aac", shortAudioMkvPath],
+  ]);
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `color=s=64x64:r=25:d=${String(UNTIMED_AVI_FRAMES / 25)}`, "-f", "lavfi", "-i", "sine=r=48000:d=6"],
+    ...["-c:v", "mpeg4", "-bf", "2", "-c:a", "pcm_s16le", untimedAviPath],
+  ]);
+  const midGopSource = path.join(workDir, "mid-gop-source.ts");
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", beepingSound(MID_GOP_BEEP_S)],
+    ...["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12", "-bf", "0", "-sc_threshold", "0", "-c:a", "aac", midGopSource],
+  ]);
+  writeFileSync(midGopPath, readFileSync(midGopSource).subarray(MID_GOP_CUT_PACKETS * TS_PACKET_BYTES));
+  await ffmpeg([...numberedWithBeep, "-vf", `setpts=${jump}`, "-af", `asetpts=${jump}`, "-fps_mode", "passthrough", "-mpegts_copyts", "1", jumpTsPath]);
 });
 
 const sourceFrameNumbers = async (filePath: string): Promise<number[]> => {
@@ -159,14 +229,106 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     "starts each segment on its own frame when the video stream starts after the file",
     async () => {
       await render(
-        "late-video",
+        "late-video-render",
         [
           { start_s: 1.2, end_s: 1.6, speed: 1 },
           { start_s: 0, end_s: 0.4, speed: 1 },
         ],
         lateVideoPath,
       );
-      expect(await sourceFrameNumbers(path.join(workDir, "late-video.mp4"))).toEqual([...range(30, 39), ...range(0, 9)]);
+      expect(await sourceFrameNumbers(path.join(workDir, "late-video-render.mp4"))).toEqual([...range(30, 39), ...range(0, 9)]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps the sound on its frames when both streams start after zero",
+    async () => {
+      await render("shared-start", [{ start_s: 0.4, end_s: 1, speed: 1 }], sharedStartPath);
+      const outputPath = path.join(workDir, "shared-start.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual(range(10, 24));
+      // The beep at 0.6s of the source is 0.2s into the segment.
+      expect(Math.abs((await beepStart_s(outputPath)) - 0.2)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "puts the sound on its frames when a capture starts between keyframes, in the transcription audio and a render",
+    async () => {
+      const reported = parseProbe(await runCommand("ffprobe", buildProbeArgs(midGopPath)));
+      const probe = await probeRecording(runCommand, midGopPath);
+      expect(probe.videoStart_s - reported.videoStart_s).toBeGreaterThan(FRAME_S);
+      const decoded = await sourceFrameNumbers(midGopPath);
+      expect(probe.videoDuration_s).toBeCloseTo(decoded.length * FRAME_S, 6);
+      const [firstFrame = Number.NaN] = decoded;
+      const beep_s = MID_GOP_BEEP_S - firstFrame * FRAME_S;
+      const wavPath = path.join(workDir, "mid-gop.wav");
+      await runCommand("ffmpeg", buildExtractAudioArgs(midGopPath, wavPath, toRenderTimeline(probe)));
+      expect(Math.abs((await beepStart_s(wavPath)) - beep_s)).toBeLessThan(FRAME_S);
+      await render("mid-gop-render", [{ start_s: 0, end_s: beep_s + 0.4, speed: 1 }], midGopPath);
+      const outputPath = path.join(workDir, "mid-gop-render.mp4");
+      expect((await sourceFrameNumbers(outputPath)).at(0)).toBe(firstFrame);
+      expect(Math.abs((await beepStart_s(outputPath)) - beep_s)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "extracts the audio for transcription from the first frame when both streams start after zero",
+    async () => {
+      const wavPath = path.join(workDir, "shared-start.wav");
+      const probe = await probeRecording(runCommand, sharedStartPath);
+      expect(probe.videoStart_s).toBeCloseTo(SHARED_START_S, 3);
+      await runCommand("ffmpeg", buildExtractAudioArgs(sharedStartPath, wavPath, toRenderTimeline(probe)));
+      expect(Math.abs((await beepStart_s(wavPath)) - BEEP_AT_S)).toBeLessThan(FRAME_S);
+      const [wav_s = Number.NaN] = await streamDurations_s(wavPath);
+      expect(Math.abs(wav_s - SOURCE_S)).toBeLessThan(FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "builds fixtures whose audio timestamps wrap, whose timestamps jump, and whose audio start reads as zero",
+    async () => {
+      const wrap = parseProbe(await runCommand("ffprobe", buildProbeArgs(wrapTsPath)));
+      expect(wrap.audioStart_s).toBeGreaterThan(MPEG_TS_WRAP_S / 2);
+      const jump = parseProbe(await runCommand("ffprobe", buildProbeArgs(jumpTsPath)));
+      expect(jump.videoDuration_s).toBeGreaterThan(JUMP_S);
+      expect(parseProbe(await runCommand("ffprobe", buildProbeArgs(lateMkvPath))).audioStart_s).toBe(0);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["a Matroska video starts past the probe's window under longer audio", () => lateVideoMkvPath, LATE_MKV_VIDEO_S, LATE_MKV_VIDEO_FRAMES],
+    ["a Matroska video starts past the probe's window and its audio ends first", () => shortAudioMkvPath, LATE_MKV_VIDEO_S, LATE_MKV_VIDEO_FRAMES],
+    ["an AVI's first decoded frame carries no time", () => untimedAviPath, 0, UNTIMED_AVI_FRAMES],
+  ])(
+    "anchors and measures the video by its own frames when %s",
+    async (_name, fixture, start_s, frames) => {
+      const reported = parseProbe(await runCommand("ffprobe", buildProbeArgs(fixture())));
+      const probe = await probeRecording(runCommand, fixture());
+      expect(probe.videoStart_s).toBeCloseTo(start_s, 3);
+      expect(probe.videoDuration_s).toBeCloseTo(frames / 25, 6);
+      expect(reported.videoDuration_s === probe.videoDuration_s && reported.videoStart_s === probe.videoStart_s).toBe(start_s === 0);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["the video starts after the audio", () => lateVideoPath, BEEP_AT_S - LATE_VIDEO_S],
+    ["an MPEG-TS's audio starts after its video", () => lateAudioTsPath, BEEP_AT_S + LATE_AUDIO_S],
+    ["an MPEG-TS's audio timestamps start just under the wrap", () => wrapTsPath, BEEP_AT_S],
+    ["an MPEG-TS's timestamps jump ahead", () => jumpTsPath, BEEP_AT_S],
+    ["a Matroska audio track starts past the probe's window", () => lateMkvPath, BEEP_AT_S + LATE_MKV_AUDIO_S],
+  ])(
+    "extracts the audio for transcription from the first frame when %s",
+    async (_name, fixture, beep_s) => {
+      const wavPath = `${fixture()}.wav`;
+      const probe = await probeRecording(runCommand, fixture());
+      await runCommand("ffmpeg", buildExtractAudioArgs(fixture(), wavPath, toRenderTimeline(probe)));
+      expect(Math.abs((await beepStart_s(wavPath)) - beep_s)).toBeLessThan(FRAME_S);
     },
     E2E_TIMEOUT_MS,
   );

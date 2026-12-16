@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parsePacketCount, parseProbe, withCountedVideoDuration } from "../src/video/probe.js";
+import { MPEG_TS_WRAP_S } from "../src/video/timestamp_gap.js";
+import { parsePacketCount, parsePacketTimes_s, parseProbe, toRenderTimeline, withCountedVideoDuration, withVideoSpan } from "../src/video/probe.js";
 
 const VIDEO = '{"codec_type":"video","r_frame_rate":"25/1","start_time":"0.000000"}';
 const AUDIO = '{"codec_type":"audio","r_frame_rate":"0/0"}';
@@ -14,7 +15,16 @@ describe("parseProbe", () => {
       audioDuration_s: 6,
       frameRate: { numerator: 25, denominator: 1 },
       videoStart_s: 0,
+      audioStart_s: 0,
     });
+  });
+
+  it("reads the audio stream's start time, and none without an audio track", () => {
+    const json = probeJson('{"codec_type":"video","r_frame_rate":"25/1","start_time":"1.48"},{"codec_type":"audio","start_time":"1.858667"}');
+    expect(parseProbe(json).audioStart_s).toBeCloseTo(1.858667, 9);
+    expect(toRenderTimeline(parseProbe(json)).audioStart_s).toBeCloseTo(1.858667, 9);
+    expect(parseProbe(probeJson(VIDEO)).audioStart_s).toBeUndefined();
+    expect(toRenderTimeline(parseProbe(probeJson(VIDEO)))).not.toHaveProperty("audioStart_s");
   });
 
   it("reads the video stream's start time", () => {
@@ -23,6 +33,7 @@ describe("parseProbe", () => {
 
   it.each(['"N/A"', "null"])("treats a missing start time (%s) as zero", (startTime) => {
     expect(parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"25/1","start_time":${startTime}}`)).videoStart_s).toBe(0);
+    expect(parseProbe(probeJson(`${VIDEO},{"codec_type":"audio","start_time":${startTime}}`)).audioStart_s).toBe(0);
   });
 
   it("rejects a video track with no frame rate", () => {
@@ -115,5 +126,40 @@ describe("withCountedVideoDuration", () => {
     expect(counted.videoDuration_s).toBeCloseTo(1.001, 12);
     expect(counted.videoDurationFromStream).toBe(true);
     expect({ ...counted, videoDuration_s: 0, videoDurationFromStream: false }).toEqual({ ...probe, videoDuration_s: 0 });
+  });
+});
+
+describe("parsePacketTimes_s", () => {
+  it("reads each packet's time and skips those without one", () => {
+    expect(parsePacketTimes_s("6.000000\nN/A\n\n6.080000,\n6.040000\n")).toEqual([6, 6.08, 6.04]);
+    expect(parsePacketTimes_s("")).toEqual([]);
+  });
+});
+
+describe("withVideoSpan", () => {
+  const delayed = parseProbe(
+    probeJson(
+      '{"codec_type":"video","r_frame_rate":"25/1","start_time":"-0.064","duration":"12"},{"codec_type":"audio","start_time":"-0.064"}',
+      '{"duration":"12"}',
+    ),
+  );
+
+  it.each([
+    ["from the first decoded frame to the end of the latest packet, whatever the stream said", 6, [6, 6.08, 6.04, 11.96], 6],
+    ["the frames before the first decoded one out", 2.336, [1.296, 1.336, 2.336, 5.296], 3],
+    ["packets across an MPEG-TS wrap", MPEG_TS_WRAP_S - 0.04, [MPEG_TS_WRAP_S - 0.04, 0, 0.96], 1.04],
+    ["longer than half a wrap, as one long recording", 6, Array.from({ length: 49 }, (_unused, hour) => 6 + Math.min(hour * 1000, 47_999.96)), 48_000],
+  ])("measures the video %s", (_name, firstFrame_s, packets, expected_s) => {
+    const spanned = withVideoSpan(delayed, firstFrame_s, packets);
+    expect(spanned.videoStart_s).toBe(firstFrame_s);
+    expect(spanned.videoDuration_s).toBeCloseTo(expected_s, 6);
+    expect(spanned.videoDurationFromStream).toBe(true);
+  });
+
+  it.each([
+    ["no packet time", []],
+    ["packets that all end before the first frame", [1, 2]],
+  ])("keeps the probe when it finds %s", (_name, packets) => {
+    expect(withVideoSpan(delayed, 6, packets)).toEqual(delayed);
   });
 });

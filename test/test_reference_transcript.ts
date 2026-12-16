@@ -399,7 +399,7 @@ describe("referenceFor", () => {
     expect(commands).toHaveLength(3);
     const aligned = commands.at(0)?.at(-1) ?? "";
     expect(commands.at(0)).toEqual(
-      buildExtractAudioArgs("talk.mp4", aligned, { frameRate: { numerator: 25, denominator: 1 }, videoStart_s: 2, videoDuration_s: 300 }),
+      buildExtractAudioArgs("talk.mp4", aligned, { frameRate: { numerator: 25, denominator: 1 }, videoStart_s: 2, audioStart_s: 0, videoDuration_s: 300 }),
     );
     expect(commands.at(1)?.slice(0, -1)).toEqual(buildReferenceAudioArgs(aligned, { start_s: 0, end_s: 12 }, "").slice(0, -1));
     expect(parseReferenceFile(readFileSync(referencePath, "utf8"))).toEqual(file);

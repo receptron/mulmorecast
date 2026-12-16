@@ -7,7 +7,7 @@ import type { ReferenceTranscriber } from "../providers/types.js";
 import { readIfPresent } from "../side_files.js";
 import type { TimeRange } from "../video/plan_cuts.js";
 import { toRenderTimeline } from "../video/probe.js";
-import { probeVideo } from "../video/probe_video.js";
+import { probeRecording } from "../video/probe_video.js";
 import { buildReferenceAudioArgs } from "./reference_audio_args.js";
 import { planReferenceChunks } from "./reference_chunks.js";
 import { parseReferenceFile, type ReferenceChunk, type ReferenceFile, referenceSource, serializeReferenceFile } from "./reference_file.js";
@@ -54,7 +54,7 @@ interface AlignedAudio {
 
 // The audio as Whisper heard it: started at the first frame and cut at the last, so a piece holds the speech its times name.
 const alignAudio = async (videoPath: string, run: CommandRunner, workDir: string): Promise<AlignedAudio> => {
-  const probe = await probeVideo(run, videoPath);
+  const probe = await probeRecording(run, videoPath);
   if (!probe.hasAudio) {
     throw new Error(`no audio track in ${videoPath}: nothing to send for the reference transcription`);
   }
