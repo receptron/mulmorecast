@@ -11,7 +11,6 @@ import {
   buildVideoPacketTimesArgs,
 } from "./ffmpeg_args.js";
 import {
-  agreedCadence,
   analyzeWindow_us,
   keepsRawTimes,
   parseFfmpegClock,
@@ -101,10 +100,7 @@ const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: Probe
   if (keepsRawTimes(raw, parseFfmpegClock(copied))) {
     return probe;
   }
-  const cadence = agreedCadence(
-    parseFilterCadence(await run("ffmpeg", buildFilterCadenceArgs(inputPath))),
-    parseFilterCadence(await run("ffmpeg", buildFilterCadenceArgs(inputPath, window_us))),
-  );
+  const cadence = parseFilterCadence(await run("ffmpeg", buildFilterCadenceArgs(inputPath)));
   return cadence === undefined ? probe : withDecodedClock(probe, parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath, window_us))), cadence);
 };
 

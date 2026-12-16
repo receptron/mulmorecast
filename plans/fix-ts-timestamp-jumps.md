@@ -28,11 +28,11 @@ which keeps the jump. Video frames are selected by index, so the length and the 
   the file than its first frame's time says (after a reset), so a copy that fails is retried with the window widened
   by four, three times, then with no limit; the window that worked is used for the decode and the cadence. A cancelled
   run, or the last window's failure, is thrown. The decoded
-  frames, and the edit's frame grid, run at the cadence the render's filters run the video at: two frames are passed
-  through the render's own `setpts=N/FRAME_RATE/TB`, read as the render reads the file and again with the window that
-  found both streams. ffprobe's rate fields are not used, because a timestamp grid (200 or 375 fps on a 25 fps capture)
-  is not the cadence and ffmpeg's choice between them is its own. Where the two reads disagree (a video that starts
-  late, which the render reads at the 90 kHz clock, #142), main's measurement is kept.
+  frames, and the edit's frame grid, run at the cadence the render's filters run the video at: one frame, read as the
+  render reads the file, is encoded with ffmpeg's default time base, which is exactly one frame at that rate (60000/1001
+  stays 60000/1001). ffprobe's rate fields are not used, because a timestamp grid (200 or 375 fps on a 25 fps capture)
+  is not the cadence. Where that time base is the 90 kHz clock (a video that starts late, for which ffmpeg found no
+  rate, #142), main's measurement is kept.
 - Why a decode rather than counting packets: earlier versions derived the frames from packets, and each round found
   another way packets and decoded frames differ (B-frames keeping a jump in presentation times, reordering across a
   gap, open-GOP leading pictures that do not decode). The decode measures the frames the ffmpeg command line reads, so there is nothing

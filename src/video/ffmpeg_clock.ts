@@ -88,33 +88,22 @@ export const widenedWindows_us = (first_us: number): number[] => [
 ];
 
 const TIME_BASE_PATTERN = /^#tb 0: (\d+)\/(\d+)/mu;
+// ffmpeg falls back to the stream's own clock, one frame per tick, when it finds no frame rate.
+const MPEG_TS_CLOCK_HZ = 90_000;
 const greatestDivisor = (left: number, right: number): number => (right === 0 ? left : greatestDivisor(right, left % right));
 
-// The frame rate in framecrc output of two frames through `setpts=N/FRAME_RATE/TB`: the second sits one frame in, at
-// the rate ffmpeg's filters run the video at. Undefined when there are not two frames to read.
+// The rate the render's filters run the video at, from framecrc output of one frame encoded with ffmpeg's default time
+// base, which is one frame at that rate. Undefined when there is none, or it is the 90 kHz clock (a late video).
 export const parseFilterCadence = (text: string): FrameRate | undefined => {
   const timeBase = TIME_BASE_PATTERN.exec(text);
-  const ticksPerFrame = Number(
-    text
-      .split(/\r?\n/u)
-      .filter((line) => line.startsWith("0,"))
-      .at(1)
-      ?.split(",")[2],
-  );
-  const [numerator, denominator] = [Number(timeBase?.[2]), Number(timeBase?.[1]) * ticksPerFrame];
+  const [numerator, denominator] = [Number(timeBase?.[2]), Number(timeBase?.[1])];
   if (![numerator, denominator].every((count) => Number.isInteger(count) && count > 0)) {
     return undefined;
   }
   const divisor = greatestDivisor(numerator, denominator);
-  return { numerator: numerator / divisor, denominator: denominator / divisor };
+  const cadence = { numerator: numerator / divisor, denominator: denominator / divisor };
+  return cadence.numerator === MPEG_TS_CLOCK_HZ && cadence.denominator === 1 ? undefined : cadence;
 };
-
-// The rate the render runs the video at, read as the render reads the file, when reading further into it agrees: a
-// video that starts late is read at the 90 kHz clock by the render alone, and has no one rate to be measured by.
-export const agreedCadence = (rendered: FrameRate | undefined, widened: FrameRate | undefined): FrameRate | undefined =>
-  rendered !== undefined && widened !== undefined && rendered.numerator * widened.denominator === widened.numerator * rendered.denominator
-    ? rendered
-    : undefined;
 
 // ffmpeg reads only MPEG-TS's timestamp jumps out; of the formats that allow them, it is the one recorders write.
 export const readsOnOwnClock = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").includes("mpegts");

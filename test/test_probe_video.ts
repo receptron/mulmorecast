@@ -152,17 +152,16 @@ describe("probeRecording on MPEG-TS", () => {
   // ffmpeg's decode: the audio first, then three video frames from 0.12.
   const DECODED = "#tb 0: 1/25\n#tb 1: 1/25\n1, 0, 0, 1, 1, 0x0\n0, 3, 3, 1, 1, 0x0\n0, 4, 4, 1, 1, 0x0\n0, 5, 5, 1, 1, 0x0\n";
 
-  // Two frames through the render's setpts at 25 fps, and at the 90 kHz clock a short probe of a late video reads.
-  const CADENCE_25 = "#tb 0: 1/90000\n0, 0, 0, 1, 1, 0x0\n0, 3600, 3600, 1, 1, 0x0\n";
-  const CADENCE_90K = "#tb 0: 1/90000\n0, 0, 0, 1, 1, 0x0\n0, 1, 1, 1, 1, 0x0\n";
+  // One frame encoded at 25 fps, and at the 90 kHz clock the render reads a late video at.
+  const CADENCE_25 = "#tb 0: 1/25\n0, 0, 0, 1, 1, 0x0\n";
+  const CADENCE_90K = "#tb 0: 1/90000\n0, 0, 0, 1, 1, 0x0\n";
 
   const fakeTs = (audioFrames: string, rawAudioPackets: string, videoFrames = "1.400000\n", failingCopies = 0, renderCadence = CADENCE_25) => {
     const commands: string[] = [];
     const windows: string[] = [];
     const copiesLeftToFail = { count: failingCopies };
     const answers: [(args: readonly string[]) => boolean, string, string][] = [
-      [(args) => args.includes("setpts=N/FRAME_RATE/TB") && !args.includes("-analyzeduration"), "cadence", renderCadence],
-      [(args) => args.includes("setpts=N/FRAME_RATE/TB"), "cadence", CADENCE_25],
+      [(args) => args.includes("-frames:v"), "cadence", renderCadence],
       [(args) => args.includes("wrapped_avframe"), "decode", DECODED],
       [(args) => args.includes("copy"), "copy", COPY],
       [(args) => args.includes("frame=pts_time") && args.includes("v:0"), "ffprobe", videoFrames],
@@ -203,7 +202,7 @@ describe("probeRecording on MPEG-TS", () => {
     expect(probe.frameRate).toEqual({ numerator: 25, denominator: 1 });
   });
 
-  it("keeps the measurement, running no decode, when the render reads the video at another rate than a wider read", async () => {
+  it("keeps the measurement, running no decode, when the render reads the video at the 90 kHz clock", async () => {
     const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 0, CADENCE_90K);
     const probe = await probeRecording(fake.run, "talk.ts");
     expect(fake.commands).not.toContain("decode");
@@ -213,7 +212,7 @@ describe("probeRecording on MPEG-TS", () => {
   it("widens the window until the copy finds the streams, and decodes with the window that did", async () => {
     const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 2);
     await probeRecording(fake.run, "talk.ts");
-    expect(fake.windows).toEqual(["copy 5000000", "copy 20000000", "copy 80000000", "cadence 80000000", "decode 80000000"]);
+    expect(fake.windows).toEqual(["copy 5000000", "copy 20000000", "copy 80000000", "decode 80000000"]);
   });
 
   it("throws the last window's failure", async () => {

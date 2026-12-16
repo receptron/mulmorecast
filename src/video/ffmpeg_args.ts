@@ -46,11 +46,10 @@ export const buildFfmpegClockArgs = (inputPath: string, analyzeWindow_us: number
   ...["-c", "copy", "-copyinkf", "-f", "framecrc", "-"],
 ];
 
-// Two video frames through the render's setpts, read as the render reads the file unless given a window.
-export const buildFilterCadenceArgs = (inputPath: string, analyzeWindow_us?: number): string[] => [
-  ...["-hide_banner", "-nostats", "-loglevel", "error", ...(analyzeWindow_us === undefined ? [] : probeLimits(analyzeWindow_us))],
-  ...["-i", inputPath, "-map", "0:v:0", "-frames:v", "2", "-vf", "setpts=N/FRAME_RATE/TB"],
-  ...["-enc_time_base:v", "demux", "-c:v", "wrapped_avframe", "-f", "framecrc", "-"],
+// One video frame read as the render reads the file, encoded with ffmpeg's default time base.
+export const buildFilterCadenceArgs = (inputPath: string): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-i", inputPath, "-map", "0:v:0", "-frames:v", "1"],
+  ...["-c:v", "wrapped_avframe", "-f", "framecrc", "-"],
 ];
 
 // The times of every frame ffmpeg decodes, in the demuxer's time base, none dropped or repeated; nothing is encoded.

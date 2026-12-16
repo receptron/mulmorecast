@@ -158,6 +158,8 @@ beforeAll(async () => {
   files.set("grid200.ts", await onFineGrid("grid200.ts", 450)).set("grid375.ts", await onFineGrid("grid375.ts", 240));
   const beforeZero = ["-output_ts_offset", "-0.021333", "-mpegts_copyts", "1", "-avoid_negative_ts", "disabled"];
   files.set("wrapped.ts", await looped("wrapped.ts", 3, beforeZero));
+  const lateFifty = { videoFilter: "setpts=PTS+8/TB+12/TB*gte(T\\,0.12)", audioFilter: "asetpts=PTS+12/TB*gte(T\\,8.12)" };
+  files.set("late50.ts", await encode("late50.ts", { duration_s: 8, audioDuration_s: 16, gopFrames: FRAMES_PER_S, ...lateFifty }));
   files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
 }, E2E_TIMEOUT_MS);
 
@@ -220,7 +222,7 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
 
   // The video starts 8 s into the audio, so the render reads the 90 kHz clock as its frame rate (#142); both jump.
   it(
-    "keeps the raw measurement of a video the render reads at another rate than a wider read",
+    "keeps the raw measurement of a video the render reads at the 90 kHz clock",
     async () => {
       const inputPath = files.get("latejump.ts") ?? "";
       expect(await probeRecording(runCommand, inputPath)).toEqual(await probeRecording(runCommand, inputPath, "raw"));
@@ -237,10 +239,58 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
         { start_s: 4, end_s: SOURCE_S },
       ];
       await editVideo(files.get("grid375.ts") ?? "", outputPath, DEFAULT_CUT_OPTIONS, undefined, cuts);
-      const counted = await runCommand("ffprobe", [
-        ...["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", outputPath],
+      expect(await countVideoFrames(outputPath)).toBe(FRAMES_PER_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  const countVideoFrames = async (videoPath: string): Promise<number> =>
+    Number(
+      (
+        await runCommand("ffprobe", [
+          ...["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", videoPath],
+        ])
+      ).trim(),
+    );
+
+  // The video starts 8 s into the audio and jumps at once; the render reads it at 50 fps, so the edit's grid is 50 fps.
+  it(
+    "measures a late video on the cadence the render reads it at, and edits on it",
+    async () => {
+      const inputPath = files.get("late50.ts") ?? "";
+      const probe = await probeRecording(runCommand, inputPath);
+      expect(probe.frameRate).toEqual({ numerator: 50, denominator: 1 });
+      expect(probe.videoDuration_s).toBeCloseTo(4, 3);
+      expect(probe.videoStart_s - (probe.audioStart_s ?? Number.NaN)).toBeCloseTo(await decodedLead_s(inputPath), 3);
+      const outputPath = path.join(workDir, "late50.edited.mp4");
+      const cuts = [
+        { start_s: 0, end_s: 1 },
+        { start_s: 2, end_s: 4 },
+      ];
+      await editVideo(inputPath, outputPath, DEFAULT_CUT_OPTIONS, undefined, cuts);
+      expect(await countVideoFrames(outputPath)).toBe(50);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  // 59.94 fps, whose frame interval is no whole number of 90 kHz ticks; both streams jump at 3 s.
+  it(
+    "measures and edits a fractional frame rate exactly",
+    async () => {
+      const inputPath = path.join(workDir, "ntsc.ts");
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "testsrc2=s=96x96:r=60000/1001:d=6", "-f", "lavfi", "-i", "sine=r=48000:d=6"],
+        ...["-vf", "setpts=PTS+12/TB*gte(T\\,3)", "-af", "asetpts=PTS+12/TB*gte(T\\,3)", "-fps_mode", "passthrough"],
+        ...["-c:v", "libx264", "-bf", "0", "-c:a", "aac", inputPath],
       ]);
-      expect(Number(counted.trim())).toBe(FRAMES_PER_S);
+      const rate = { numerator: 60_000, denominator: 1001 };
+      const probe = await probeRecording(runCommand, inputPath);
+      expect(probe.frameRate).toEqual(rate);
+      expect(probe.videoDuration_s).toBeCloseTo((360 * rate.denominator) / rate.numerator, 6);
+      const outputPath = path.join(workDir, "ntsc.edited.mp4");
+      await editVideo(inputPath, outputPath, DEFAULT_CUT_OPTIONS, undefined, [{ start_s: 0, end_s: 5 }]);
+      const keptFrom = Math.round((5 * rate.numerator) / rate.denominator);
+      expect(await countVideoFrames(outputPath)).toBe(360 - keptFrom);
     },
     E2E_TIMEOUT_MS,
   );

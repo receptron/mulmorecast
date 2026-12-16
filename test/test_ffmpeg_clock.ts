@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  agreedCadence,
   analyzeWindow_us,
   keepsRawTimes,
   parseFfmpegClock,
@@ -146,41 +145,25 @@ describe("widenedWindows_us", () => {
 });
 
 describe("parseFilterCadence", () => {
-  const twoFrames = (timeBase: string, secondTicks: string): string =>
-    `#tb 0: ${timeBase}\n0, 0, 0, 1, 440, 0x0\n0, ${secondTicks}, ${secondTicks}, 1, 440, 0x0\n`;
+  const oneFrame = (timeBase: string): string => `#tb 0: ${timeBase}\n0, 0, 0, 1, 440, 0x0\n`;
 
   it.each([
-    ["1/90000", "3600", { numerator: 25, denominator: 1 }],
-    ["1/90000", "3003", { numerator: 30_000, denominator: 1001 }],
-    ["1/90000", "1", { numerator: 90_000, denominator: 1 }],
-    ["1/25", "1", { numerator: 25, denominator: 1 }],
-  ])("reads %s with the second frame at %s", (timeBase, ticks, expected) => {
-    expect(parseFilterCadence(twoFrames(timeBase, ticks))).toEqual(expected);
+    ["1/25", { numerator: 25, denominator: 1 }],
+    ["1001/60000", { numerator: 60_000, denominator: 1001 }],
+    ["1001/24000", { numerator: 24_000, denominator: 1001 }],
+    ["2/100", { numerator: 50, denominator: 1 }],
+  ])("reads a time base of %s", (timeBase, expected) => {
+    expect(parseFilterCadence(oneFrame(timeBase))).toEqual(expected);
   });
 
   it.each([
     ["no output", ""],
-    ["one frame", "#tb 0: 1/90000\n0, 0, 0, 1, 440, 0x0\n"],
-    ["no time base", "0, 0, 0, 1, 440, 0x0\n0, 3600, 3600, 1, 440, 0x0\n"],
-    ["the second frame at zero", twoFrames("1/90000", "0")],
-    ["a second frame before the first", twoFrames("1/90000", "-3600")],
-    ["an unreadable time", twoFrames("1/90000", "N/A")],
+    ["no time base", "0, 0, 0, 1, 440, 0x0\n"],
+    ["the 90 kHz clock ffmpeg falls back to", oneFrame("1/90000")],
+    ["the same clock written another way", oneFrame("2/180000")],
+    ["a zero time base", oneFrame("0/25")],
   ])("is undefined for %s", (_name, text) => {
     expect(parseFilterCadence(text)).toBeUndefined();
-  });
-});
-
-describe("agreedCadence", () => {
-  it("keeps the rendered rate when the widened read agrees, written either way", () => {
-    expect(agreedCadence(RATE, { numerator: 50, denominator: 2 })).toEqual(RATE);
-  });
-
-  it.each([
-    ["a late video read at the 90 kHz clock by the render alone", { numerator: 90_000, denominator: 1 }, RATE],
-    ["no rendered rate", undefined, RATE],
-    ["no widened rate", RATE, undefined],
-  ])("is undefined for %s", (_name, rendered, widened) => {
-    expect(agreedCadence(rendered, widened)).toBeUndefined();
   });
 });
 
