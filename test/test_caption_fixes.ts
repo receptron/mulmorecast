@@ -132,6 +132,20 @@ describe("applyCaptionFixes", () => {
     expect(fixed.topics).toEqual(SAVED.topics);
   });
 
+  it("keeps a line sent as the file has it exactly as saved, and folds a changed one", () => {
+    const saved = {
+      ...SAVED,
+      telops: [{ start_s: 0.5, text: "東京\u3000大阪" }],
+      cues: [
+        { start_s: 0.5, end_s: 1.5, text: "今日は\n晴れ" },
+        { start_s: 1.5, end_s: 2.5, text: "です" },
+      ],
+    };
+    const fixed = applyCaptionFixes(saved, { madeFrom: "abc", cues: ["今日は 晴れ", "でした"], telops: ["東京 大阪"], topics: ["天気"] });
+    expect(fixed.telops).toEqual(saved.telops);
+    expect(fixed.cues.map((cue) => cue.text)).toEqual(["今日は\n晴れ", "でした"]);
+  });
+
   it("keeps the saved topic labels when the page sent none", () => {
     const fixed = applyCaptionFixes(SAVED, { madeFrom: "abc", cues: ["a", "b"], telops: ["c"], topics: undefined });
     expect(fixed.topics).toEqual(SAVED.topics);
@@ -267,7 +281,8 @@ describe("makeCaptions with a saved file", () => {
     const handTelops = [{ start_s: 100, text: "手のテロップ" }];
     const fixTelops = (generated: string, hand: string): void => {
       const data = parseCaptionsData(readFileSync(run.paths.dataPath, "utf8"));
-      const marks = markHandTelops(data.telops, handTelops);
+      expect(data.handTelops).toEqual(handTelops);
+      const marks = markHandTelops(data.telops, data.handTelops ?? []);
       expect(marks).toEqual([false, true]);
       const telops = marks.map((isHand) => (isHand ? hand : generated));
       const fixed = applyCaptionFixes(data, {
@@ -277,10 +292,10 @@ describe("makeCaptions with a saved file", () => {
         topics: data.topics.map((topic) => topic.text),
       });
       writeFileSync(run.paths.dataPath, serializeCaptions(fixed));
+      expect(parseCaptionsData(readFileSync(run.paths.dataPath, "utf8")).handTelops).toEqual(handTelops);
     };
     const burned = async (): Promise<string[]> => (await run.make(false, handTelops)).telops.map((telop) => telop.text);
     expect(await burned()).toEqual(["天気の話", "手のテロップ"]);
-    expect(parseCaptionsData(readFileSync(run.paths.dataPath, "utf8")).handTelops).toEqual(handTelops);
     fixTelops("天気の話", "直したつもり");
     expect(await burned()).toEqual(["天気の話", "手のテロップ"]);
     fixTelops("天気の話", "");

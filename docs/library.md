@@ -96,7 +96,8 @@ The rules for each kind are the review page's:
 - **Topic labels.** A blank topic label lets the one before it run on.
 - **Titles.** Titles cannot be blank.
 - **Lengths.** The catch line, short titles and hooks are held to their limits.
-- **Every text.** Line breaks and runs of spaces become one space.
+- **Every text.** Line breaks and runs of spaces become one space; a caption, telop or topic label sent as the file has
+  it (spaces aside) keeps its saved words exactly.
 - **What never changes.** Times and everything else in the file stay as they are. Only a blank caption, telop or topic
   label removes an entry; the podcast's chapters and the shorts keep their number.
 

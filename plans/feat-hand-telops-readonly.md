@@ -5,7 +5,7 @@
 The review page's wording editor lists every telop of `<name>.edited.captions.json` as a text box. Hand telops (from
 `<name>.edits.json`) are merged into that list by `captions` (`hand_telops.ts:mergeTelops`), and the next run merges
 them in again over the saved file: a generated telop is dropped within the minimum gap of a hand one, and the hand one
-is added as the edits file has it. So an edit or a blank saved on the page for a hand telop is silently undone, even
+is added as `video` last placed it from the edits file. So an edit or a blank saved on the page for a hand telop is silently undone, even
 when the hand-fixed wording is reused without the text model.
 
 ## Design
@@ -21,8 +21,10 @@ when the hand-fixed wording is reused without the text model.
 - `review_page.ts`: a marked telop's box is read-only (grey, dashed) with a title naming the edits file, and a note
   under the telop heading says to change them there and press 書き出す（動画→字幕）: 字幕だけ書き出す runs `captions` on
   the placed list, which only `video` refreshes from the edits file. A read-only box keeps its words, so a save sends
-  them and the count of telops still matches the file; a save folds runs of spaces as on every line, and the next
-  `captions` puts the hand telop back as placed. The render lock sets `disabled`, which is separate from `readOnly`, so a
+  them and the count of telops still matches the file.
+- `caption_fixes.ts`: a line sent as the file has it (after folding spaces) keeps its saved words exactly, so a save
+  does not rewrite a hand telop's full-width space or line break, which `shorts` and translations read straight from
+  the file. The render lock sets `disabled`, which is separate from `readOnly`, so a
   render's end does not make a hand telop editable.
 
 ## Scope

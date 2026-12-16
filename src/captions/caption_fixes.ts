@@ -85,9 +85,14 @@ const keepFixed = <Item extends { text: string }>(items: readonly Item[], texts:
   if (texts.length !== items.length) {
     throw new Error(`${String(texts.length)} ${name} sent, the file has ${String(items.length)}: reload the page`);
   }
+  // A line sent as the file has it keeps its saved words exactly (a full-width space, a line break), as shorts and
+  // translations read them straight from the file.
   return items.flatMap((item, index) => {
     const text = oneLine(texts.at(index) ?? "");
-    return text === "" ? [] : [{ ...item, text }];
+    if (text === "") {
+      return [];
+    }
+    return text === oneLine(item.text) ? [item] : [{ ...item, text }];
   });
 };
 

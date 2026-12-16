@@ -17,7 +17,7 @@ export interface ReviewData {
   telops: readonly Telop[];
   // The worded captions, telops and topic labels on the edited video's clock, their file and what they were made from; absent before captions ran.
   captions?: TextToFix["captions"] | undefined;
-  // For each of the captions' telops, whether it is a hand telop: the next captions run restores those from the edits file, so the page does not edit them.
+  // For each of the captions' telops, whether it is a hand telop: captions puts those back as video last placed them from the edits file, so the page does not edit them.
   handTelopMarks: readonly boolean[];
   // The thumbnail's catch line, its file, what it was chosen from and how long it may be; absent before thumbnail ran.
   thumbnail?: TextToFix["thumbnail"] | undefined;
@@ -224,7 +224,7 @@ const wordingChanged = () => data.captions !== undefined && WORDING_LISTS.flatMa
 const showWordingSave = () => {
   document.getElementById("save-wording").disabled = !wordingChanged();
 };
-// A hand telop is shown but not edited: the next captions run puts it back as the edits file has it.
+// A hand telop is shown but not edited: captions puts it back as video last placed it.
 const telopRow = (telop, index) => {
   const row = wordingRow(telop, "telops", index);
   if (data.handTelopMarks[index] === true) {
@@ -244,7 +244,7 @@ const renderWording = () => {
   document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります。--style で話題ラベルを消していたなら、ボタンではなく同じ --caption-rules と --style を付けて captions を実行してください）";
   document.getElementById("caption-wording").replaceChildren(...data.captions.cues.map((cue, index) => wordingRow(cue, "cues", index)));
   document.getElementById("telop-wording-note").textContent = data.handTelopMarks.includes(true)
-    ? "灰色の点線のテロップは手で書いたものです。字幕を書き出すたびに " + data.editsPath + " のとおりに戻るため、ここでは直せません。そのファイルで直し、「書き出す（動画→字幕）」で反映してください（「字幕だけ書き出す」では反映されません。足すときは上の「テロップを追加」）"
+    ? "灰色の点線のテロップは手で書いたもので、ここでは直せません。" + data.editsPath + " で直し、「書き出す（動画→字幕）」で反映してください（「字幕だけ書き出す」では前に置いたとおりに戻ります。足すときは上の「テロップを追加」）"
     : "";
   document.getElementById("telop-wording").replaceChildren(...data.captions.telops.map(telopRow));
   document.getElementById("topic-wording").replaceChildren(...data.captions.topics.map((topic, index) => wordingRow(topic, "topics", index)));
