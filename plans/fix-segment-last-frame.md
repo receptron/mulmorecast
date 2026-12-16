@@ -13,8 +13,11 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
   `trim=end_frame` cap removes it.
 - `eof_action=pass` on `fps`: a last-frame-only segment at 2.5x or faster is retimed into less than one slot, and `fps`
   emitted nothing; with it the frame is kept. Each change alone leaves cases failing.
-- `settb=AVTB` before the retime: the clone extends the stream by one source tick, which a time base of whole frames
-  (`-video_track_timescale 25`) rounds to nothing once divided by the speed.
+- Everything after the source counts in the grid's time base (`gridTimeBase`: `1/(rate numerator x 10000)`, or
+  microseconds where that would overflow ffmpeg's 32-bit time base). In it every frame, half frame and quarter frame
+  of the grid is a whole number of ticks. In the source's own time base, a time base of whole frames
+  (`-video_track_timescale 25`) rounded trim's half-frame bounds and the clone's extension away. Microseconds moved a
+  2x time across a 30 fps slot's half, which changed the frames picked.
 - The joined frames are retimed by index at the planned rate (`setpts=N*den/(num*TB)` after `concat`). Every segment
   already holds exactly its frames, and `concat` does not advance past a one-frame segment, so repeated one-frame
   segments collided and the output rate dropped them.
@@ -36,6 +39,11 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
   three fail.
 - e2e: the last frame alone at 2.5x and 4x, joined between a tail segment and the file's start, keeps 49–59, 59, 0–9
   with the video and audio as long as planned. Without `eof_action=pass` both fail.
-- e2e: the same joined case on an MP4 timed in whole frames at 2x and 4x, and the last frame repeated four times at 4x
-  between the same segments. Without `settb` the first two fail; without the index retime the third does.
+- e2e: the same joined case on an MP4 timed in whole frames at 2x and 4x; the last frame repeated four times at 4x;
+  every second frame at 2x of a 30 fps MP4, in its default time base and timed in whole frames, mid-file and to the
+  end; and on 25 and 30 fps sources timed in whole frames, overlapping three-frame cuts around the last frame
+  repeated four times at 4x. Removing the clone, `eof_action=pass`, the grid time base (or using microseconds), or the
+  index retime each fails some of these.
+- Unit: `gridTimeBase` at 25, 30, 24000/1001 and 30000/1001; ticks per frame, half frame and quarter frame are
+  integers; the microsecond fallback past the 32-bit bound.
 - By hand: a 30 fps Matroska source's last frame renders one frame at 1x, 2x and 4x.

@@ -26,6 +26,10 @@ const sourcePath = path.join(workDir, "numbered.mp4");
 const silentPath = path.join(workDir, "silent.mp4");
 // Timestamps counted in whole frames (1/25 s): a frame's worth of time divided by a speed rounds to nothing.
 const coarsePath = path.join(workDir, "coarse.mp4");
+// The same numbered frames at 30 fps: in MP4's default time base, and timed in whole frames.
+const thirtyPath = path.join(workDir, "thirty.mp4");
+const coarseThirtyPath = path.join(workDir, "coarse-thirty.mp4");
+const THIRTY_FPS = 30;
 const mutePath = path.join(workDir, "mute.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
@@ -84,6 +88,21 @@ beforeAll(async () => {
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", sourcePath]);
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, silentPath]);
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", "-video_track_timescale", "25", coarsePath]);
+  const numberedThirty = [
+    "-f",
+    "lavfi",
+    "-i",
+    NUMBERED_VIDEO.replace("r=25:d=2.4", "r=30:d=2"),
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=r=48000:d=2",
+    ...encode,
+    "-c:a",
+    "aac",
+  ];
+  await ffmpeg([...numberedThirty, thirtyPath]);
+  await ffmpeg([...numberedThirty, "-video_track_timescale", "30", coarseThirtyPath]);
   // An audio track that is digital silence throughout.
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", ...encode, "-c:a", "aac", "-shortest", mutePath]);
   // The video stream starts after the audio and the container, so frame times are offset from the file's start.
@@ -289,6 +308,43 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       );
       const outputPath = path.join(workDir, `${name}.mp4`);
       expect(await sourceFrameNumbers(outputPath)).toEqual([...range(49, 59), 59, ...range(0, 9)]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  const thirtyFrames = (first: number, last: number, speed: number): PlayedSegment => ({ start_s: first / THIRTY_FPS, end_s: (last + 1) / THIRTY_FPS, speed });
+
+  it.each([
+    ["in MP4's default time base", () => thirtyPath],
+    ["timed in whole frames", () => coarseThirtyPath],
+  ])(
+    "keeps every second frame at 2x of a 30 fps source %s, mid-file and to its end",
+    async (_name, fixture) => {
+      const name = `thirty-${path.basename(fixture(), ".mp4")}`;
+      await render(name, [thirtyFrames(0, 11, 2), thirtyFrames(48, 59, 2)], fixture());
+      expect(await sourceFrameNumbers(path.join(workDir, `${name}.mp4`))).toEqual([0, 2, 4, 6, 8, 10, 48, 50, 52, 54, 56, 58]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["a 25 fps", () => coarsePath, 25, 59],
+    ["a 30 fps", () => coarseThirtyPath, THIRTY_FPS, 59],
+  ])(
+    "keeps every frame of %s source timed in whole frames, a fast repeated last frame between cuts",
+    async (_name, fixture, rate, last) => {
+      const frames = (first: number, end: number, speed: number): PlayedSegment => ({ start_s: first / rate, end_s: end / rate, speed });
+      const name = `coarse-joins-${String(rate)}`;
+      const result = await render(
+        name,
+        [frames(0, 3, 1), frames(2, 5, 1), ...Array.from({ length: 4 }, () => frames(last, last + 1, 4)), frames(8, 11, 1)],
+        fixture(),
+      );
+      const outputPath = path.join(workDir, `${name}.mp4`);
+      expect(await sourceFrameNumbers(outputPath)).toEqual([0, 1, 2, 2, 3, 4, last, last, last, last, 8, 9, 10]);
       const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
       expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
       expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
