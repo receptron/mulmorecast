@@ -128,7 +128,7 @@ const renderPlanned = async (render: SegmentRender, hasAudio: boolean): Promise<
 };
 
 const renderInWorkDir = async (request: SegmentRenderRequest, run: CommandRunner): Promise<SegmentRenderResult> => {
-  const probe = await runReportedStep(request, "probe", async () => probeRecording(run, request.inputPath));
+  const probe = await runReportedStep(request, "probe", async () => probeRecording(run, request.inputPath, "raw"));
   const timeline = toRenderTimeline(probe);
   const planned = planSegments(request.segments, timeline.frameRate, timeline.videoDuration_s);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-segments-"));

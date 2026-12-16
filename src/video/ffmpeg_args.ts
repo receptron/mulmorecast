@@ -1,3 +1,4 @@
+import { UNLIMITED_WINDOW_US } from "./ffmpeg_clock.js";
 import type { FrameRate } from "./frame_grid.js";
 import { buildAlignedAudioFilters, type RenderTimeline } from "./render_filter.js";
 
@@ -14,7 +15,7 @@ export const buildProbeArgs = (inputPath: string): string[] => [
   "-v",
   "error",
   "-show_entries",
-  "stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time",
+  "stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time,format_name",
   "-of",
   "json",
   inputPath,
@@ -22,8 +23,39 @@ export const buildProbeArgs = (inputPath: string): string[] => [
 
 // Matroska reports no per-stream duration; counting the video's packets measures it without decoding.
 // The presentation time of every packet of the first video track, read without decoding.
-export const buildVideoPacketTimesArgs = (inputPath: string): string[] => [
-  ...["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
+export const buildPacketTimesArgs = (inputPath: string, stream: "a:0" | "v:0"): string[] => [
+  ...["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
+];
+
+export const buildVideoPacketTimesArgs = (inputPath: string): string[] => buildPacketTimesArgs(inputPath, "v:0");
+
+// How far ffmpeg reads to find the streams: analyzeWindow_us of media time, with no byte limit before it, so a stream
+// that starts late is found while an ordinary recording is not read far past its start.
+const UNLIMITED_PROBE_BYTES = String(UNLIMITED_WINDOW_US);
+const probeLimits = (analyzeWindow_us: number): string[] => ["-analyzeduration", String(analyzeWindow_us), "-probesize", UNLIMITED_PROBE_BYTES];
+
+const readWhole = (inputPath: string, analyzeWindow_us: number): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", ...probeLimits(analyzeWindow_us)],
+  ...["-i", inputPath, "-map", "0:v:0", "-map", "0:a:0?"],
+];
+
+// The packets' times as ffmpeg reads them (stream 0 the video, 1 the audio), copied so nothing is decoded and every
+// packet kept.
+export const buildFfmpegClockArgs = (inputPath: string, analyzeWindow_us: number): string[] => [
+  ...readWhole(inputPath, analyzeWindow_us),
+  ...["-c", "copy", "-copyinkf", "-f", "framecrc", "-"],
+];
+
+// One video frame read as the render reads the file, encoded with ffmpeg's default time base.
+export const buildFilterCadenceArgs = (inputPath: string): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-i", inputPath, "-map", "0:v:0", "-frames:v", "1"],
+  ...["-c:v", "wrapped_avframe", "-f", "framecrc", "-"],
+];
+
+// The times of every frame ffmpeg decodes, in the demuxer's time base, none dropped or repeated; nothing is encoded.
+export const buildFfmpegDecodeArgs = (inputPath: string, analyzeWindow_us: number): string[] => [
+  ...readWhole(inputPath, analyzeWindow_us),
+  ...["-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:v", "wrapped_avframe", "-c:a", "pcm_s16le", "-f", "framecrc", "-"],
 ];
 
 export const buildVideoPacketCountArgs = (inputPath: string): string[] => [

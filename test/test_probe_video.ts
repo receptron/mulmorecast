@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { runWithAbortSignal } from "../src/command_signal.js";
 import type { CommandRunner } from "../src/run_command.js";
 import { probeRecording, probeVideo } from "../src/video/probe_video.js";
 
@@ -135,5 +136,121 @@ describe("probeRecording", () => {
     const fake = fakeFrames({ "v:0": ["0\n"], "a:0": [] }, silent);
     expect((await probeRecording(fake.run, "silent.mp4")).audioStart_s).toBeUndefined();
     expect(fake.framesOf("a:0")).toEqual([]);
+  });
+});
+
+describe("probeRecording on MPEG-TS", () => {
+  const MPEG_TS = JSON.stringify({
+    streams: [
+      { codec_type: "video", r_frame_rate: "25/1", start_time: "1.4", duration: "6" },
+      { codec_type: "audio", start_time: "1.4" },
+    ],
+    format: { duration: "6", start_time: "1.4", format_name: "mpegts" },
+  });
+  // ffmpeg's copy reads two video packets 0.04 apart and one audio packet, all from the input's start.
+  const COPY = "#tb 0: 1/25\n#tb 1: 1/25\n0, 0, 0, 1, 1, 0x0\n0, 1, 1, 1, 1, 0x0\n1, 0, 0, 1, 1, 0x0\n";
+  // ffmpeg's decode: the audio first, then three video frames from 0.12.
+  const DECODED = "#tb 0: 1/25\n#tb 1: 1/25\n1, 0, 0, 1, 1, 0x0\n0, 3, 3, 1, 1, 0x0\n0, 4, 4, 1, 1, 0x0\n0, 5, 5, 1, 1, 0x0\n";
+
+  // One frame encoded at 25 fps, and at the 90 kHz clock the render reads a late video at.
+  const CADENCE_25 = "#tb 0: 1/25\n0, 0, 0, 1, 1, 0x0\n";
+  const CADENCE_90K = "#tb 0: 1/90000\n0, 0, 0, 1, 1, 0x0\n";
+
+  const fakeTs = (audioFrames: string, rawAudioPackets: string, videoFrames = "1.400000\n", failingCopies = 0, renderCadence = CADENCE_25) => {
+    const commands: string[] = [];
+    const windows: string[] = [];
+    const copiesLeftToFail = { count: failingCopies };
+    const answers: [(args: readonly string[]) => boolean, string, string][] = [
+      [(args) => args.includes("-frames:v"), "cadence", renderCadence],
+      [(args) => args.includes("wrapped_avframe"), "decode", DECODED],
+      [(args) => args.includes("copy"), "copy", COPY],
+      [(args) => args.includes("frame=pts_time") && args.includes("v:0"), "ffprobe", videoFrames],
+      [(args) => args.includes("frame=pts_time"), "ffprobe", audioFrames],
+      [(args) => args.includes("packet=pts_time") && args.includes("v:0"), "ffprobe", "1.400000\n1.440000\n"],
+      [(args) => args.includes("packet=pts_time"), "ffprobe", rawAudioPackets],
+    ];
+    const run: CommandRunner = (_command, args) => {
+      const [, name, answer] = answers.find(([matches]) => matches(args)) ?? [undefined, "probe", MPEG_TS];
+      commands.push(name);
+      const window = args.at(args.indexOf("-analyzeduration") + 1);
+      if (args.includes("-analyzeduration") && window !== undefined) {
+        windows.push(`${name} ${window}`);
+      }
+      if (name === "copy" && copiesLeftToFail.count > 0) {
+        copiesLeftToFail.count -= 1;
+        return Promise.reject(new Error("ffmpeg failed: dimensions not set"));
+      }
+      return Promise.resolve(answer);
+    };
+    return { run, commands, windows };
+  };
+
+  it("keeps the measurement, running no decode, when ffmpeg reads every packet at its raw time less the start", async () => {
+    const fake = fakeTs("1.400000\n", "1.400000\n");
+    const probe = await probeRecording(fake.run, "talk.ts");
+    expect(fake.commands).toContain("copy");
+    expect(fake.commands).not.toContain("decode");
+    expect(probe.videoDuration_s).toBe(6);
+  });
+
+  it("measures by ffmpeg's decode when ffmpeg moved a packet further than the start", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n");
+    const probe = await probeRecording(fake.run, "talk.ts");
+    expect(fake.commands).toContain("decode");
+    expect(probe.videoDuration_s).toBeCloseTo(0.12, 9);
+    expect(probe.videoStart_s - (probe.audioStart_s ?? Number.NaN)).toBeCloseTo(0.12, 9);
+    expect(probe.frameRate).toEqual({ numerator: 25, denominator: 1 });
+  });
+
+  it("keeps the measurement, running no decode, when the render reads the video at the 90 kHz clock", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 0, CADENCE_90K);
+    const probe = await probeRecording(fake.run, "talk.ts");
+    expect(fake.commands).not.toContain("decode");
+    expect(probe.videoDuration_s).toBe(6);
+  });
+
+  it("widens the window until the copy finds the streams, and decodes with the window that did", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 2);
+    await probeRecording(fake.run, "talk.ts");
+    expect(fake.windows).toEqual(["copy 5000000", "copy 20000000", "copy 80000000", "decode 80000000"]);
+  });
+
+  it("throws the last window's failure", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 5);
+    await expect(probeRecording(fake.run, "talk.ts")).rejects.toThrow(/dimensions not set/);
+    expect(fake.windows).toHaveLength(5);
+  });
+
+  it("does not widen a cancelled run", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 5);
+    await expect(runWithAbortSignal(controller.signal, async () => probeRecording(fake.run, "talk.ts"))).rejects.toThrow(/dimensions not set/);
+    expect(fake.windows).toEqual(["copy 5000000"]);
+  });
+
+  it("keeps the raw measurement, running no ffmpeg pass, for a caller that counts on raw timestamps", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n");
+    const probe = await probeRecording(fake.run, "talk.ts", "raw");
+    expect(fake.commands).not.toContain("copy");
+    expect(fake.commands).not.toContain("decode");
+    expect(probe.videoDuration_s).toBe(6);
+  });
+
+  it("corrects a capture whose first decoded video frame carries no time", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n", "N/A,\n1.440000\n");
+    const probe = await probeRecording(fake.run, "talk.ts");
+    expect(fake.commands).toContain("decode");
+    expect(probe.videoDuration_s).toBeCloseTo(0.12, 9);
+  });
+
+  it.each([
+    ["audio", "", "", "1.400000\n"],
+    ["video", "1.400000\n", "13.400000\n", ""],
+  ])("runs no ffmpeg pass when the %s it would map has no decoded frame", async (_stream, audioFrames, rawAudioPackets, videoFrames) => {
+    const fake = fakeTs(audioFrames, rawAudioPackets, videoFrames);
+    await probeRecording(fake.run, "talk.ts");
+    expect(fake.commands).not.toContain("copy");
+    expect(fake.commands).not.toContain("decode");
   });
 });
