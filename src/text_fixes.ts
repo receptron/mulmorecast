@@ -48,7 +48,7 @@ export interface ShortWording {
 // The generated text a person may correct by hand, one kind per file a command writes beside the edited video.
 // What each kind offers for fixing, on the edited video's clock, with the file's path and what it was made from.
 export interface TextToFix {
-  captions: { cues: readonly Cue[]; telops: readonly Telop[]; topics: readonly TopicLabel[]; madeFrom: string; path: string };
+  captions: { cues: readonly Cue[]; telops: readonly Telop[]; topics: readonly TopicLabel[]; madeFrom: string; path: string; handTelops?: readonly Telop[] };
   thumbnail: { catchLine: string; madeFrom: string; path: string; maxChars: number };
   podcast: { title: string; chapters: readonly Chapter[]; madeFrom: string; path: string };
   shorts: { shorts: readonly ShortWording[]; madeFrom: string; path: string; maxTitleChars: number; maxHookChars: number };
@@ -114,7 +114,14 @@ const CAPTIONS: FixableFile<CaptionFixes, CaptionsData, TextToFix["captions"]> =
     const captions = await readIfPresent(filePath, parseCaptionsData, "read");
     return captions?.madeFrom === undefined
       ? undefined
-      : { cues: captions.cues, telops: captions.telops, topics: captions.topics, madeFrom: captions.madeFrom, path: filePath };
+      : {
+          cues: captions.cues,
+          telops: captions.telops,
+          topics: captions.topics,
+          madeFrom: captions.madeFrom,
+          path: filePath,
+          ...(captions.handTelops === undefined ? {} : { handTelops: captions.handTelops }),
+        };
   },
 };
 
