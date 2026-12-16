@@ -15,38 +15,42 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 
 ## Approach
 
-- For MPEG-TS inputs only (the probe's `format_name`), read the packet times once more through ffmpeg itself,
-  stream-copied (`-map 0:v:0 -map 0:a:0? -c copy -copyinkf -f framecrc -`, with ffmpeg's largest probe limits so a late
-  first video frame is still found): nothing is decoded, every packet is kept, and the times are the ones the render
-  will see. ffmpeg corrects more than a jump forward past its threshold (a step back, a gap between streams that do not
-  overlap), so every MPEG-TS input is read this way rather than only those whose raw times look like they jump.
-- Find each stream's first decoded frame by its file position (`frame=pkt_pos`), which stays unique where a timestamp
-  reset makes raw times repeat, and take its packet's place in the stream (`packet=pts_time,pos`); ffprobe's packet
-  list and ffmpeg's are in the same demux order. The video is the packets from there, counted as frames; the audio's
-  start is moved so its distance from the video is the one ffmpeg reads.
+- For MPEG-TS inputs only (the probe's `format_name`), compare ffmpeg's clock with ffprobe's: one stream copy
+  (`-map 0:v:0 -map 0:a:0? -c copy -copyinkf -f framecrc -`, nothing decoded) gives the time ffmpeg reads for every
+  packet, and ffprobe's packet listings the raw times. When every packet of both streams is moved by the same shift
+  (the input's start), ffmpeg reads the recording as ffprobe does, and the probe keeps today's measurement.
+- Otherwise ffmpeg corrected something (a jump forward, a reset back, a gap between streams that do not overlap), and
+  the recording is measured by what ffmpeg decodes (`-fps_mode passthrough -enc_time_base:v demux -c:v wrapped_avframe
+-c:a pcm_s16le -f framecrc -`; decoded, nothing encoded): the video is its decoded frames, and the audio's start is
+  moved so its distance from the first decoded frame is the one ffmpeg decodes. Both passes get ffmpeg's largest probe
+  limits, so a late first video frame is still found.
+- Why a decode rather than counting packets: earlier versions derived the frames from packets, and each round found
+  another way packets and decoded frames differ (B-frames keeping a jump in presentation times, reordering across a
+  gap, open-GOP leading pictures that do not decode). The decode is what the render reads, so there is nothing left to
+  approximate.
 - The video keeps its raw start, because the segment render's `movie` source counts from raw timestamps.
-- All or nothing: the probe is left as it was when a stream's lists differ in length, its first frame's position is
-  missing or shared by two packets, or ffmpeg's own clock steps back by more than a second. ffmpeg's clock otherwise
-  only goes forward (a gap it keeps is a step forward); B-frames can leave a jump in its presentation times, which
-  shows as a step back, and then its clock is no reference either.
-- The parsers, the step-back test and the correction (`src/video/ffmpeg_clock.ts`) are pure, tested both ways.
-- Cost, MPEG-TS only: two `ffprobe` packet listings (the video one shared with the anchor, which on main lists only
-  when the first frame is not the reported start), two first-frame position reads and one `ffmpeg` stream copy, each
-  without decoding. Every other container keeps today's measurement and runs no extra command.
+- Unchanged when the audio the probe found has no decoded frame (ffmpeg could not open it), or nothing decodes.
+- The parser, the comparison and the correction (`src/video/ffmpeg_clock.ts`) are pure, tested both ways.
+- Cost, MPEG-TS only: one more `ffprobe` audio packet listing, the video listing (shared with the anchor, which on main
+  lists only when the first frame is not the reported start) and one stream copy, none decoding. Only where ffmpeg moves
+  timestamps: one full decode of video and audio. Every other container runs no extra command.
 
 ## Left out
 
-- A damaged tail (packets that do not decode at the end): finding it needs a decode. The issue stays open for it.
+- A damaged tail (packets that do not decode at the end) on a recording whose timestamps ffmpeg does not move:
+  finding it needs a decode, which runs only where they move. The issue stays open for it.
 - Jumps ffmpeg keeps (smaller than its threshold, or containers it does not correct): the audio keeps the gap there
   while the video frames do not. Not reproduced yet.
 - The segment render (`renderSegments`) opens the file through the `movie` filter, which does not remove jumps.
-- B-frame captures whose jump ffmpeg leaves in its presentation times: measured as before.
 
 ## Verification
 
-- e2e (`test/test_probe_ts_jumps_e2e.ts`): the issue's three files, one with a later gap in the audio, two resets (one
-  under a second) and a video that starts 20 s after the audio ends, built in the test and probed. Each video length is
-  the frames ffmpeg reads, the audio's lead over the video is the one ffmpeg's own decode gives, and the WAV extracted
-  for transcription is audible where the tone is.
-- Mutations, each red: audio start set to the video's, a step either way refused, no uniqueness check on the first
-  frame's position, no clock pass.
+- e2e (`test/test_probe_ts_jumps_e2e.ts`): ten captures built in the test and probed. The issue's three; one with a
+  later gap in the audio; two resets (one under a second); a video that starts 20 s after the audio ends; a jump with
+  B-frames; a jump-free open-GOP cut; B-frames reordered across a gap in the video. Each is measured by the frames
+  ffmpeg decodes, the audio's lead equals the one ffmpeg's decode gives, and the WAV extracted for transcription is
+  audible where the tone is.
+- Probe-level tests: no decode when ffmpeg agrees with ffprobe, a decode when it does not, and no ffmpeg pass when the
+  audio has no decoded frame.
+- Mutations, each red: ffmpeg always taken to agree, always decode, the audio's shift ignored, audio start set to the
+  video's, no audio-decodes gate.

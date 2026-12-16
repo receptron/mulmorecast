@@ -33,6 +33,8 @@ interface Encoding {
   gopFrames: number;
   videoFilter?: string;
   audioFilter?: string;
+  // x264 settings in place of no B-frames.
+  bFrames?: string[];
 }
 
 const encode = async (name: string, encoding: Encoding): Promise<string> => {
@@ -42,7 +44,8 @@ const encode = async (name: string, encoding: Encoding): Promise<string> => {
     ...["-f", "lavfi", "-i", `testsrc2=s=96x96:r=${String(FRAMES_PER_S)}:d=${duration}`, "-f", "lavfi", "-i", `sine=r=48000:d=${duration}`],
     ...(encoding.videoFilter === undefined ? [] : ["-vf", encoding.videoFilter]),
     ...(encoding.audioFilter === undefined ? [] : ["-af", encoding.audioFilter]),
-    ...["-fps_mode", "passthrough", "-c:v", "libx264", "-bf", "0", "-g", String(encoding.gopFrames), "-sc_threshold", "0", "-c:a", "aac", outputPath],
+    ...["-fps_mode", "passthrough", "-c:v", "libx264", ...(encoding.bFrames ?? ["-bf", "0"]), "-g", String(encoding.gopFrames)],
+    ...["-sc_threshold", "0", "-c:a", "aac", outputPath],
   ]);
   return outputPath;
 };
@@ -94,6 +97,11 @@ beforeAll(async () => {
   const gapped = await encode("gap0.6.ts", jumpingAt(0.6, "aselect=not(between(t\\,4\\,5.5)),"));
   files.set("gapcut0.6.ts", cutHead(gapped, "gapcut0.6.ts"));
   files.set("reset.ts", await resetCapture("reset.ts", 1)).set("reset3.3.ts", await resetCapture("reset3.3.ts", 3.3));
+  files.set("jumpB3.ts", await encode("jumpB3.ts", { ...jumpingAt(3), bFrames: ["-bf", "3"] }));
+  const openGop = await encode("opengop.ts", { duration_s: SOURCE_S, gopFrames: 24, bFrames: ["-bf", "3", "-x264-params", "open-gop=1:b-adapt=0"] });
+  files.set("opengopcut.ts", cutHead(openGop, "opengopcut.ts"));
+  const sparse = { videoFilter: "select=not(between(t\\,3.12\\,4.62)),setpts=PTS+20/TB", bFrames: ["-bf", "3", "-x264-params", "b-adapt=0"] };
+  files.set("sparse20.ts", await encode("sparse20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, ...sparse }));
   files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
 }, E2E_TIMEOUT_MS);
 
@@ -123,6 +131,12 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     ["reset3.3.ts", 150, all],
     // The video starts 20 s after the audio has ended, which ffmpeg removes.
     ["late20.ts", 150, 1],
+    // B-frames, with which ffmpeg's packet times keep part of the jump; its decoded frames do not.
+    ["jumpB3.ts", 150, all],
+    // No jump; the cut starts on an open GOP whose leading pictures do not decode.
+    ["opengopcut.ts", 126, all],
+    // B-frames reordered across a 1.5 s gap in the video, which also starts 20 s after the audio.
+    ["sparse20.ts", 112, 1],
   ])(
     "measures %s by the %i frames ffmpeg reads, and keeps its sound on them (%s seconds audible)",
     async (name, frames, audibleSeconds) => {

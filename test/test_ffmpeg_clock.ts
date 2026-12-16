@@ -1,13 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  parseFfmpegClock,
-  parseFramePosition,
-  parsePacketPositions,
-  readsOnOwnClock,
-  stepsBack,
-  withFfmpegClock,
-  type StreamPackets,
-} from "../src/video/ffmpeg_clock.js";
+import { keepsRawTimes, parseFfmpegClock, readsOnOwnClock, withDecodedClock } from "../src/video/ffmpeg_clock.js";
 import type { ProbeResult } from "../src/video/probe.js";
 
 const FRAMECRC = [
@@ -47,40 +39,29 @@ describe("parseFfmpegClock", () => {
   });
 });
 
-describe("parsePacketPositions", () => {
-  it("reads each packet's file position, keeping a row whose position is missing or not a place in the file", () => {
-    expect(parsePacketPositions("1.88,3008,\r\n1.84,3948\n\nN/A,N/A\n0.1,-1\n0.2,12.5\n")).toEqual([3008, 3948, undefined, undefined, undefined]);
+describe("keepsRawTimes", () => {
+  const raw = { video_s: [1.4, 1.44, 13.48], audio_s: [1.4, 1.421333] };
+
+  it("agrees when ffmpeg shifts every packet by its start only", () => {
+    expect(keepsRawTimes(raw, { video_s: [0, 0.04, 12.08], audio_s: [0, 0.021333] })).toBe(true);
   });
 
-  it("reads nothing from nothing", () => {
-    expect(parsePacketPositions("")).toEqual([]);
+  it("agrees to ffprobe's microsecond", () => {
+    expect(keepsRawTimes(raw, { video_s: [0.0000004, 0.04, 12.08], audio_s: [0, 0.0213334] })).toBe(true);
   });
-});
 
-describe("parseFramePosition", () => {
   it.each([
-    ["564,\n3384\n", 564],
-    ["\n16732\r\n", 16732],
-    ["0\n", 0],
-    ["", undefined],
-    ["N/A\n", undefined],
-    ["-1\n", undefined],
-    [",\n", undefined],
-  ])("reads %j as %s", (text, expected) => {
-    expect(parseFramePosition(text)).toBe(expected);
+    ["a jump ffmpeg removed from the video", { video_s: [0, 0.04, 0.08], audio_s: [0, 0.021333] }],
+    ["a different shift for the audio, as across streams that do not overlap", { video_s: [0, 0.04, 12.08], audio_s: [5, 5.021333] }],
+    ["a different number of video packets", { video_s: [0, 0.04], audio_s: [0, 0.021333] }],
+    ["a different number of audio packets", { video_s: [0, 0.04, 12.08], audio_s: [0] }],
+    ["nothing read", { video_s: [], audio_s: [] }],
+  ])("disagrees on %s", (_name, clock) => {
+    expect(keepsRawTimes(raw, clock)).toBe(false);
   });
-});
 
-describe("stepsBack", () => {
-  it.each([
-    ["a steady clock", [0, 0.04, 0.08], false],
-    ["B-frames reordering within a second", [0.08, 0, 0.04, 0.2, 0.12], false],
-    ["a gap ffmpeg keeps", [0, 0.04, 12.08, 12.12], false],
-    ["a jump left in presentation times", [0.68, 0.72, 15.06, 0.8], true],
-    ["a reset ffmpeg did not correct", [5.4, 5.44, 1.4], true],
-    ["nothing", [], false],
-  ])("finds %s: %s", (_name, times_s, expected) => {
-    expect(stepsBack(times_s)).toBe(expected);
+  it("disagrees when neither lists anything", () => {
+    expect(keepsRawTimes({ video_s: [], audio_s: [] }, { video_s: [], audio_s: [] })).toBe(false);
   });
 });
 
@@ -95,53 +76,34 @@ const unnamedProbe: ProbeResult = {
   audioStart_s: 1.7,
 };
 const probe: ProbeResult = { ...unnamedProbe, formatName: "mpegts" };
-// Five video packets from the first decoded one, at file position 300; the two before it do not decode.
-const video: StreamPackets = { positions: [100, 200, 300, 400, 500, 600, 700], firstFramePos: 300 };
-const audio: StreamPackets = { positions: [50, 150], firstFramePos: 50 };
-const clock = { video_s: [0.64, 0.68, 0.72, 0.76, 0.8, 0.84, 0.88], audio_s: [0, 0.021333] };
+const decoded = { video_s: [0.72, 0.76, 0.8, 0.84, 0.88], audio_s: [0, 0.021333] };
 
-describe("withFfmpegClock", () => {
-  it("counts the video's packets from its first decoded frame, and puts the audio at its distance on ffmpeg's clock", () => {
-    const measured = withFfmpegClock(probe, video, audio, clock);
+describe("withDecodedClock", () => {
+  it("counts the decoded frames, and puts the audio at its decoded distance from the first one", () => {
+    const measured = withDecodedClock(probe, decoded);
     expect(measured.videoDuration_s).toBeCloseTo(0.2, 9);
     expect(measured.videoStart_s).toBeCloseTo(14.42, 9);
     expect(measured.videoStart_s - (measured.audioStart_s ?? Number.NaN)).toBeCloseTo(0.72, 9);
     expect(measured.videoDurationFromStream).toBe(true);
   });
 
-  // After a timestamp reset a raw time can repeat; a file position cannot.
-  it("finds the first frame by its file position", () => {
-    const late: StreamPackets = { ...video, firstFramePos: 400 };
-    const measured = withFfmpegClock(probe, late, audio, clock);
-    expect(measured.videoDuration_s).toBeCloseTo(0.16, 9);
-    expect(measured.videoStart_s - (measured.audioStart_s ?? Number.NaN)).toBeCloseTo(0.76, 9);
-  });
-
-  it("keeps a gap ffmpeg keeps, which is a step forward", () => {
-    const gapped = { ...clock, audio_s: [0, 0.021333, 1.6] };
-    const measured = withFfmpegClock(probe, video, { ...audio, positions: [50, 150, 250] }, gapped);
-    expect(measured.videoStart_s - (measured.audioStart_s ?? Number.NaN)).toBeCloseTo(0.72, 9);
+  it("puts audio that starts after the video after it", () => {
+    const measured = withDecodedClock(probe, { ...decoded, audio_s: [5.88] });
+    expect(measured.videoStart_s - (measured.audioStart_s ?? Number.NaN)).toBeCloseTo(-5.16, 9);
   });
 
   it("measures a recording without audio", () => {
-    const silent = { ...probe, hasAudio: false, audioStart_s: undefined };
-    const measured = withFfmpegClock(silent, video, { positions: [], firstFramePos: undefined }, { ...clock, audio_s: [] });
+    const measured = withDecodedClock({ ...probe, hasAudio: false, audioStart_s: undefined }, { ...decoded, audio_s: [] });
     expect(measured.videoDuration_s).toBeCloseTo(0.2, 9);
     expect(measured.audioStart_s).toBeUndefined();
   });
 
   it.each([
-    ["the video packets do not match", { ...video, positions: video.positions.slice(1) }, audio, clock],
-    ["two packets share the first frame's position", { ...video, positions: [100, 300, 300, 400, 500, 600, 700] }, audio, clock],
-    ["the first frame is at no packet's position", { ...video, firstFramePos: 999 }, audio, clock],
-    ["no first frame decoded", { ...video, firstFramePos: undefined }, audio, clock],
-    ["the audio packets do not match", video, { ...audio, positions: [] }, clock],
-    ["no first audio frame decoded", video, { ...audio, firstFramePos: undefined }, clock],
-    ["ffmpeg read no packets", video, audio, { video_s: [], audio_s: [] }],
-    ["ffmpeg's video clock steps back (B-frames)", video, audio, { ...clock, video_s: [0.64, 0.68, 0.72, 15.06, 0.8, 0.84, 0.88] }],
-    ["ffmpeg's audio clock steps back", video, audio, { ...clock, audio_s: [12, 0] }],
-  ])("leaves the probe whole when %s", (_name, videoPackets, audioPackets, ffmpegClock) => {
-    expect(withFfmpegClock(probe, videoPackets, audioPackets, ffmpegClock)).toBe(probe);
+    ["no video frame decodes", { ...decoded, video_s: [] }],
+    ["no audio frame decodes", { ...decoded, audio_s: [] }],
+    ["nothing decodes", { video_s: [], audio_s: [] }],
+  ])("leaves the probe whole when %s", (_name, decodedClock) => {
+    expect(withDecodedClock(probe, decodedClock)).toBe(probe);
   });
 });
 

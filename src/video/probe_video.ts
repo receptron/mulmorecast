@@ -2,12 +2,13 @@ import type { CommandRunner } from "../run_command.js";
 import {
   buildFfmpegClockArgs,
   buildFirstFramesArgs,
-  buildPacketPositionsArgs,
+  buildFfmpegDecodeArgs,
+  buildPacketTimesArgs,
   buildProbeArgs,
   buildVideoPacketCountArgs,
   buildVideoPacketTimesArgs,
 } from "./ffmpeg_args.js";
-import { parseFfmpegClock, parseFramePosition, parsePacketPositions, readsOnOwnClock, withFfmpegClock } from "./ffmpeg_clock.js";
+import { keepsRawTimes, parseFfmpegClock, readsOnOwnClock, withDecodedClock } from "./ffmpeg_clock.js";
 import {
   type FirstFrame,
   NO_FRAME,
@@ -56,37 +57,23 @@ const anchorVideo = async (run: CommandRunner, inputPath: string, probe: ProbeRe
 export const probeVideo = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> =>
   measureVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
 
-const readFirstFramePos = async (
-  run: CommandRunner,
-  inputPath: string,
-  stream: "a:0" | "v:0",
-  reaches: readonly (number | undefined)[],
-): Promise<number | undefined> =>
-  reaches.reduce<Promise<number | undefined>>(async (prior, reach) => {
-    const found = await prior;
-    return found ?? parseFramePosition(await run("ffprobe", buildFirstFramesArgs(inputPath, stream, reach, "pkt_pos")));
-  }, Promise.resolve(undefined));
-
-// Measures an MPEG-TS recording on the clock ffmpeg reads it by, which removes timestamp jumps and resets.
+// Measures an MPEG-TS recording by what ffmpeg decodes, where ffmpeg reads it on a clock other than ffprobe's: over a
+// timestamp jump, a reset or a gap between streams. A recording ffmpeg reads at its raw times keeps its measurement.
 const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: ProbeResult, listVideoPackets: () => Promise<string>): Promise<ProbeResult> => {
-  const videoPositions = parsePacketPositions(await listVideoPackets());
-  const audioPositions = probe.hasAudio ? parsePacketPositions(await run("ffprobe", buildPacketPositionsArgs(inputPath, "a:0"))) : [];
-  const video = {
-    positions: videoPositions,
-    firstFramePos: await readFirstFramePos(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]),
+  const raw = {
+    video_s: parsePacketTimes_s(await listVideoPackets()),
+    audio_s: probe.hasAudio ? parsePacketTimes_s(await run("ffprobe", buildPacketTimesArgs(inputPath, "a:0"))) : [],
   };
-  const audio = {
-    positions: audioPositions,
-    firstFramePos: probe.hasAudio ? await readFirstFramePos(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : undefined,
-  };
-  return withFfmpegClock(probe, video, audio, parseFfmpegClock(await run("ffmpeg", buildFfmpegClockArgs(inputPath))));
+  return keepsRawTimes(raw, parseFfmpegClock(await run("ffmpeg", buildFfmpegClockArgs(inputPath))))
+    ? probe
+    : withDecodedClock(probe, parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath))));
 };
 
-// One listing serves both the anchor and the clock; MPEG-TS asks for each packet's place in the file too.
-const videoPacketLister = (run: CommandRunner, inputPath: string, withPositions: boolean): (() => Promise<string>) => {
+// One listing serves both the anchor and the clock.
+const videoPacketLister = (run: CommandRunner, inputPath: string): (() => Promise<string>) => {
   let listing: Promise<string> | undefined;
   return () => {
-    listing ??= run("ffprobe", withPositions ? buildPacketPositionsArgs(inputPath, "v:0") : buildVideoPacketTimesArgs(inputPath));
+    listing ??= run("ffprobe", buildVideoPacketTimesArgs(inputPath));
     return listing;
   };
 };
@@ -94,9 +81,11 @@ const videoPacketLister = (run: CommandRunner, inputPath: string, withPositions:
 // probeVideo, anchored on the first decoded frames, for the passes that put the audio on the video's clock.
 export const probeRecording = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> => {
   const probed = parseProbe(await run("ffprobe", buildProbeArgs(inputPath)));
-  const listVideoPackets = videoPacketLister(run, inputPath, readsOnOwnClock(probed));
+  const listVideoPackets = videoPacketLister(run, inputPath);
   const anchored = await anchorVideo(run, inputPath, probed, listVideoPackets);
   const audio_s = anchored.hasAudio ? await readFirstFrame_s(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : undefined;
   const recorded = withFirstAudioFrame(anchored, audio_s);
-  return readsOnOwnClock(recorded) ? onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
+  // Without a decoded audio frame, ffmpeg cannot open the audio it would map.
+  const audioDecodes = !anchored.hasAudio || audio_s !== undefined;
+  return readsOnOwnClock(recorded) && audioDecodes ? onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
 };
