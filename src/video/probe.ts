@@ -5,7 +5,8 @@ import { unwrappedFrom_s } from "./timestamp_gap.js";
 
 export interface ProbeResult {
   videoDuration_s: number;
-  // false when the video stream reported none and the container's duration stands in (Matroska).
+  // false when the video stream reported none: the container's duration stands in (Matroska), or, from
+  // parseRecordingProbe, zero when nothing reported one, for the recording probe to measure.
   videoDurationFromStream: boolean;
   hasAudio: boolean;
   // undefined when there is no audio track; the container's duration stands in where streams report none.
@@ -165,6 +166,14 @@ export const parsePacketCount = (text: string, inputPath: string): number => {
     throw new Error(`ffprobe counted no video packets in ${inputPath}: "${text.trim()}"`);
   }
   return count;
+};
+
+// A recording left unmeasured, whose span could not be measured from its packets either, has no length to cut on.
+export const requireMeasuredVideo = (probe: ProbeResult, inputPath: string): ProbeResult => {
+  if (!Number.isFinite(probe.videoDuration_s) || probe.videoDuration_s <= 0) {
+    throw new Error(`could not measure the video's length in ${inputPath}`);
+  }
+  return probe;
 };
 
 // A longer audio track sets the container's duration, so where the stream gave none the video's own frames measure it.

@@ -28,6 +28,8 @@ import {
   parseRecordingProbe,
   type ProbeResult,
   parsePacketTimes_s,
+  parseProbe,
+  requireMeasuredVideo,
   withCountedVideoDuration,
   withFirstAudioFrame,
   withVideoSpan,
@@ -65,7 +67,7 @@ const anchorVideo = async (
     : withVideoSpan(probe, firstFrame_s, parsePacketTimes_s(await listVideoPackets()));
 
 export const probeVideo = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> =>
-  measureVideo(run, inputPath, parseRecordingProbe(await run("ffprobe", buildProbeArgs(inputPath))));
+  measureVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
 
 // Runs the pass with each window in turn until one finds the streams; a cancelled run, or the last window's failure, is
 // thrown.
@@ -122,5 +124,7 @@ export const probeRecording = async (run: CommandRunner, inputPath: string, cloc
   const recorded = withFirstAudioFrame(anchored, frameTime_s(audio));
   // Without a decoded frame of each stream it maps, ffmpeg cannot open the input; a frame with no time still decodes.
   const streamsDecode = video.decoded && (!anchored.hasAudio || audio.decoded);
-  return clock === "ffmpeg" && readsOnOwnClock(recorded) && streamsDecode ? onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
+  const measured =
+    clock === "ffmpeg" && readsOnOwnClock(recorded) && streamsDecode ? await onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
+  return requireMeasuredVideo(measured, inputPath);
 };

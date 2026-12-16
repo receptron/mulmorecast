@@ -13,9 +13,16 @@ Part of #142 (items 1 and 2).
 
 - `parseRecordingProbe` (used by `probeRecording`) leaves a video with no usable duration unmeasured: zero, not from
   its stream. The recording probe already measures such a video by its packet count. `parseProbe` still throws for
-  its other callers, which take an edited video and need a duration.
+  its other callers, which take an edited video and need a duration, and so does `probeVideo` (the thumbnail).
+- `requireMeasuredVideo` ends `probeRecording` on both clocks: a video whose length is still not positive after every
+  measurement (a moved first frame whose packets carry no times) is refused, naming the input, as it was before.
 - `parsePacketCount` reads every non-empty row and accepts them when all give the same positive count. Rows that
   disagree still throw.
+
+## Not changed here
+
+- `renderSegments` reads a recording on its raw clock and freezes the picture after a timestamp jump. This is on `main`
+  already for a jump the old parser accepted, and these two files now reach it the same way (#153).
 
 ## Tests
 

@@ -5,6 +5,7 @@ import {
   parsePacketTimes_s,
   parseProbe,
   parseRecordingProbe,
+  requireMeasuredVideo,
   toRenderTimeline,
   withCountedVideoDuration,
   withVideoSpan,
@@ -131,6 +132,18 @@ describe("parseProbe", () => {
 
   it("rejects malformed JSON", () => {
     expect(() => parseProbe("{")).toThrow(SyntaxError);
+  });
+});
+
+describe("requireMeasuredVideo", () => {
+  const probe = parseProbe(probeJson(VIDEO));
+
+  it("keeps a measured video", () => {
+    expect(requireMeasuredVideo(probe, "talk.ts")).toBe(probe);
+  });
+
+  it.each([0, -1, Number.NaN])("rejects a length of %s, naming the input", (videoDuration_s) => {
+    expect(() => requireMeasuredVideo({ ...probe, videoDuration_s }, "talk.ts")).toThrow(/could not measure the video's length in talk\.ts/);
   });
 });
 
