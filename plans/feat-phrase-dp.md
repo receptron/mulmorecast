@@ -19,20 +19,26 @@ variant tried had a counterexample of this kind.
   beats cutting the particle from its word), between two Latin words dearer still; a caption too short, or running on
   past a full phrase end, costs more than starting a new one. A character over the line and a second shown past
   `maxDuration_s` cost more than a particle cut and less than a cut inside a word; a caption across a long silence
-  costs the most. The time shown ends where the next caption starts if that is sooner than the last word's end. A
+  costs the most. The time shown runs to the last word's end, lengthened to `minDisplay_s`, and stops where the next caption starts. A
   caption ending a stretch (the last, or before a long silence) pays nothing for where it ends or for being short, but
   still pays for running over the line or past `maxDuration_s`.
-- `phrase_boundaries.ts`: a space between two Latin words, which the line breaker never breaks at, is a `"space"`
-  boundary for captions (between a Latin word and a number it stays `"none"`), and a pause there counts as a phrase end.
+- `phrase_boundaries.ts`: a space between two Latin words, which `boundaryAt` counts as `"none"`, is a `"space"`
+  boundary for captions (between a Latin word and a number it stays `"none"`); a pause there makes it a `"word"` gap,
+  so a hesitation inside a name that fits does not part it.
 - Caption lengths in constant time: `indexCueChars` keeps prefix sums of the word characters, the spaces after pauses and
   the spaces between Latin words; `cueCharsOf` subtracts them, leaving out a Latin space that joins the caption's first
   non-empty word to a word before it.
-- The search is exact. For each end it tries the nearest reached starts one by one, stopping once a lower bound on any
-  earlier start (characters, time and silences only grow as the start moves back) reaches the best found. A caption
-  that runs over the line and past `maxDuration_s`, past its first few words, costs a part fixed by its end plus a part
-  fixed by its start, so the best of those starts is kept as a running minimum and read in constant time; the starts
-  for which that holds form a prefix, found by binary search. The full phrase ends among a caption's first words are
-  found by searching outward from its start in doubling steps.
+- The search is exact. For each end, the starts fall into three ranges, each a prefix found by binary search:
+  - starts whose caption fits the line are tried one by one, nearest first, stopping once a lower bound on any earlier
+    start (characters, time and silences only grow as the start moves back) reaches the best found;
+  - a caption over the line, past its first few words, costs a part fixed by its end plus a part fixed by its start,
+    besides its time; the least start part over a range is read from a table of range minimums, a lower bound met by
+    any start whose caption is readable and within `maxDuration_s`, and the starts either side of one that is not are
+    searched in turn;
+  - shown past `maxDuration_s` too, its time splits the same way, so the best of those starts is kept as a running
+    minimum.
+    The full phrase ends among a caption's first words are found by searching outward from its start in doubling steps.
+    The last caption, which nothing follows, need not be readable.
 - `cues.ts` keeps everything around the grouping (fillers, boundaries, timing); the greedy grouping is removed.
 
 ## Deviation from the issue
@@ -48,11 +54,14 @@ as a test oracle would test the new code against the behaviour it replaces.
   long caption's cost against its cost read by hand; the grouping's total cost against a brute force over every split
   that builds each caption's shape from `cueText` directly, for the `phrase` options and narrow, brief, instant and
   patient variants (the last two exercise the time and `minChars` thresholds); a run that can only be cut inside its
-  words, kept whole past three lines; a long such run, which takes minutes if every start is tried and must finish
-  within the test's time limit; empty input.
+  words, kept whole past three lines; long runs (one that can only be cut inside its words, one of word gaps, words
+  crowded onto one moment and into one second), each of which takes minutes if every start is tried and must finish
+  within the test's time limit; a last caption too short to read is kept; empty input. Some generated words start
+  before the word ahead of them.
 - `test/test_phrase_captions.ts`: the #128 example now gives `本日は皆様に東京大学大学院教授` / `そして京都大学の先生から伺います`;
   a short caption ending at a heard pause beats cutting a particle from its word; an English sentence is cut between
-  its words; Windows 95 stays together while Claude / Code may be parted; a caption cut short by the next one is priced
+  its words; Windows 95 stays together while Claude / Code may be parted, but not at a hesitation when it fits; に stays
+  with its word where cutting it at a pause would save only a caption; a caption cut short by the next one is priced
   by the time it is shown. The existing generated-input properties (no word lost, readable, no shared start) still
   hold. Random words come from the seeded generator in `test/seeded_random.ts`, also used by
   `test/test_reference_transcript.ts`.
@@ -62,9 +71,14 @@ as a test oracle would test the new code against the behaviour it replaces.
 Mutations, each run against the phrase tests and reverted: zero `overlongPerSecond`, swap the paused and unpaused
 particle costs, take the first feasible start, bypass `staysReadable`, loosen the stop bound, leave the shown time
 uncapped, drop the Latin space boundary, drop the Latin separator from the character index or its correction, drop a
-term or a condition from the long-caption split, switch off the split (only the timing test fails). Each goes red,
-except keeping the earliest of two equally cheap starts, which changes no cost.
+term or a condition from the long-caption split, switch off the split (only the timing test fails), skip the range
+minimums, read the range table's first level from itself, stop splitting a range whose cheapest start is not readable,
+leave the shown time unlengthened, split by a start's own time instead of the latest before it, drop the last caption's
+exemption, restore the paused particle's old cost, end a phrase at a pause between Latin words. Each goes red, except
+keeping the earliest of two equally cheap starts, which changes no cost. Dropping either the bound check or the stop on
+a readable cheapest start leaves the range search fast, as the other prunes it; dropping both makes the crowded runs
+time out.
 
-Speed: time `groupPhraseWords` on generated runs (ordinary text, runs that can only be cut inside words, words sharing
-a start) at growing sizes; ordinary text and unbreakable runs grow about linearly. Words with empty text at spaced
-times still take quadratic time; `toTimedWords` never passes such words.
+Speed: time `groupPhraseWords` on generated runs at growing sizes (ordinary text, runs that can only be cut inside
+words, word gaps at ten a second, words sharing a start, words crowded into one second); each grows about linearly.
+Words with empty text at spaced times still take quadratic time; `toTimedWords` never passes such words.

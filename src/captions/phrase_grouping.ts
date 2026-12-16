@@ -15,7 +15,7 @@ const PHRASE_COSTS = {
   joined: 5,
   wordGap: 10,
   short: 20,
-  pausedParticle: 30,
+  pausedParticle: 32,
   particle: 60,
   latinSpace: 100,
   overflowPerChar: 200,
@@ -161,7 +161,8 @@ interface Ending {
   end: number;
   last: PhraseWord;
   nextStart_s: number;
-  shownEnd_s: number;
+  // Its last word's end, or the next caption's start if that is sooner: where it is taken down unless it is short.
+  cappedEnd_s: number;
   endsStretch: boolean;
 }
 
@@ -173,7 +174,13 @@ const endingAt = (search: Search, end: number): Ending | undefined => {
     return undefined;
   }
   const nextStart_s = next?.start_s ?? Number.POSITIVE_INFINITY;
-  return { end, last, nextStart_s, shownEnd_s: Math.min(last.end_s, nextStart_s), endsStretch: next === undefined || isLongSilence(last, next, options) };
+  return {
+    end,
+    last,
+    nextStart_s,
+    cappedEnd_s: Math.min(last.end_s, nextStart_s),
+    endsStretch: next === undefined || isLongSilence(last, next, options),
+  };
 };
 
 const shapeOf = (search: Search, start: number, ending: Ending): CaptionShape | undefined => {
@@ -187,50 +194,57 @@ const shapeOf = (search: Search, start: number, ending: Ending): CaptionShape | 
         chars: cueCharsOf(search.chars, start, end),
         fullPhraseEnds: sumBetween(search.phraseEnds, start, end - 1) - notFullBefore(search, start, end - 1),
         silences: sumBetween(search.silencesBefore, start + 1, end),
-        shownEnd_s: ending.shownEnd_s,
+        shownEnd_s: Math.min(Math.max(ending.last.end_s, first.start_s + search.options.minDisplay_s), ending.nextStart_s),
         endsStretch: ending.endsStretch,
       };
 };
 
-// A caption that runs over the line and past maxDuration_s, whose phrase ends past its first words are all full, costs
-// a part fixed by its end plus a part fixed by its start: endCost + startCost. It is readable, being shown that long.
-const endCost = (search: Search, ending: Ending): number => {
-  const { options } = search;
-  return (
-    PHRASE_COSTS.caption +
-    boundaryCost(ending.last, ending.endsStretch) +
-    PHRASE_COSTS.overflowPerChar * (cueCharsUpTo(search.chars, ending.end) - lineLimitOf(options)) +
-    PHRASE_COSTS.overlongPerSecond * (ending.shownEnd_s - options.maxDuration_s) +
-    PHRASE_COSTS.joined * (search.phraseEnds.at(ending.end - 1) ?? 0) +
-    PHRASE_COSTS.silence * (search.silencesBefore.at(ending.end) ?? 0)
-  );
-};
+// A caption that runs over the line, whose phrase ends past its first words are all full, costs a part fixed by its end
+// plus a part fixed by its start, besides its time: untimedEndCost + untimedStartCost. Shown past maxDuration_s, and
+// so readable, its time splits the same way: endCost + startCost.
+const untimedEndCost = (search: Search, ending: Ending): number =>
+  PHRASE_COSTS.caption +
+  boundaryCost(ending.last, ending.endsStretch) +
+  PHRASE_COSTS.overflowPerChar * (cueCharsUpTo(search.chars, ending.end) - lineLimitOf(search.options)) +
+  PHRASE_COSTS.joined * (search.phraseEnds.at(ending.end - 1) ?? 0) +
+  PHRASE_COSTS.silence * (search.silencesBefore.at(ending.end) ?? 0);
 
-const startCost = (search: Search, start: number): number => {
-  const { words } = search;
-  return -(
-    PHRASE_COSTS.overflowPerChar * cueCharsBefore(search.chars, start, words.length) +
-    PHRASE_COSTS.overlongPerSecond * (words.at(start)?.start_s ?? 0) +
-    PHRASE_COSTS.joined * ((search.phraseEnds.at(start) ?? 0) + notFullBefore(search, start, words.length)) +
+const untimedStartCost = (search: Search, start: number): number =>
+  -(
+    PHRASE_COSTS.overflowPerChar * cueCharsBefore(search.chars, start, search.words.length) +
+    PHRASE_COSTS.joined * ((search.phraseEnds.at(start) ?? 0) + notFullBefore(search, start, search.words.length)) +
     PHRASE_COSTS.silence * (search.silencesBefore.at(start + 1) ?? 0)
   );
-};
+
+const endCost = (search: Search, ending: Ending): number =>
+  untimedEndCost(search, ending) + PHRASE_COSTS.overlongPerSecond * (ending.cappedEnd_s - search.options.maxDuration_s);
+
+const startCost = (search: Search, start: number): number =>
+  untimedStartCost(search, start) - PHRASE_COSTS.overlongPerSecond * (search.words.at(start)?.start_s ?? 0);
 
 // The last start from which a caption to this end costs endCost + startCost; every earlier start does too, as each
-// condition only grows as the start moves back.
-const lastSplitStart = (search: Search, ending: Ending): number => {
+// condition only grows as the start moves back. Shown past minDisplay_s before it is capped, it is not lengthened.
+const lastUntimedSplitStart = (search: Search, ending: Ending): number => {
   const { options } = search;
   const { end } = ending;
-  if (options.maxDuration_s < MIN_READABLE_S) {
-    return -1;
-  }
   const highest = end - 2;
   return Math.min(
     lastWhere(highest, (start) => cueCharsOf(search.chars, start, end) > lineLimitOf(options)),
-    lastWhere(highest, (start) => ending.shownEnd_s - (search.latestStart_s.at(start + 1) ?? 0) - options.maxDuration_s > 0),
     lastWhere(highest, (start) => cueCharsOf(search.chars, start, end - 1) >= fullFromOf(options)),
     lastWhere(highest, (start) => (search.chars.firstNonEmptyFrom.at(start) ?? end) < end - 1),
   );
+};
+
+const lastSplitStart = (search: Search, ending: Ending, untimedFrom: number): number => {
+  const { options } = search;
+  if (options.maxDuration_s < MIN_READABLE_S) {
+    return -1;
+  }
+  const overlong = lastWhere(untimedFrom, (start) => {
+    const capped_s = ending.cappedEnd_s - (search.latestStart_s.at(start + 1) ?? 0);
+    return capped_s > options.maxDuration_s && capped_s >= options.minDisplay_s;
+  });
+  return Math.min(untimedFrom, overlong);
 };
 
 // endCost + startCost for a caption over words[start, end) whose start is at or before lastSplitStart, else undefined.
@@ -238,7 +252,9 @@ export const splitCaptionCost = (words: readonly PhraseWord[], options: CueOptio
   const search = searchOf(words, options);
   return (start, end) => {
     const ending = endingAt(search, end);
-    return ending === undefined || start > lastSplitStart(search, ending) ? undefined : endCost(search, ending) + startCost(search, start);
+    return ending === undefined || start > lastSplitStart(search, ending, lastUntimedSplitStart(search, ending))
+      ? undefined
+      : endCost(search, ending) + startCost(search, start);
   };
 };
 
@@ -248,7 +264,7 @@ const leastCostFrom = (search: Search, start: number, ending: Ending): number =>
   const { options } = search;
   const { end } = ending;
   const overChars = sumBetween(search.chars.wordChars, start, end) - lineLimitOf(options);
-  const overlong_s = ending.shownEnd_s - (search.latestStart_s.at(start + 1) ?? Number.POSITIVE_INFINITY) - options.maxDuration_s;
+  const overlong_s = ending.cappedEnd_s - (search.latestStart_s.at(start + 1) ?? Number.POSITIVE_INFINITY) - options.maxDuration_s;
   return (
     PHRASE_COSTS.caption +
     PHRASE_COSTS.overflowPerChar * Math.max(0, overChars) +
@@ -271,12 +287,42 @@ interface Settled {
   lastReached: number[];
   // At each index, the end at or before it from which choices + startCost is least (the latest on a tie), and that sum.
   cheapestStart: Choice[];
+  // At level k and each index, the end among the 2^k up to it from which choices + untimedStartCost is least.
+  cheapestUntimed: Choice[][];
 }
+
+const cheaperOf = (earlier: Choice, later: Choice): Choice => (later.cost <= earlier.cost ? later : earlier);
+
+// The cheaper of the two halves ending at index, each spanning half; none until the first full span.
+const cheapestOfPair = (below: readonly Choice[], index: number, half: number): Choice =>
+  index + 1 >= 2 * half ? cheaperOf(below.at(index - half) ?? NO_CHOICE, below.at(index) ?? NO_CHOICE) : NO_CHOICE;
+
+const addUntimed = (levels: Choice[][], choice: Choice): void => {
+  const index = levels.at(0)?.length ?? 0;
+  if (index + 1 >= 2 ** levels.length) {
+    levels.push(Array.from({ length: index }, () => NO_CHOICE));
+  }
+  levels.forEach((level, power) => {
+    level.push(power === 0 ? choice : cheapestOfPair(levels.at(power - 1) ?? [], index, 2 ** (power - 1)));
+  });
+};
+
+// The end in [low, high] from which choices + untimedStartCost is least, the latest on a tie.
+const cheapestUntimedIn = (settled: Settled, low: number, high: number): Choice => {
+  if (high < low) {
+    return NO_CHOICE;
+  }
+  const power = Math.floor(Math.log2(high - low + 1));
+  const level = settled.cheapestUntimed.at(power) ?? [];
+  return cheaperOf(level.at(low + 2 ** power - 1) ?? NO_CHOICE, level.at(high) ?? NO_CHOICE);
+};
 
 const costFrom = (search: Search, settled: Settled, start: number, ending: Ending): number => {
   const before = settled.choices.at(start) ?? NO_CHOICE;
   const first = search.words.at(start);
-  if (first === undefined || !staysReadable(first, ending.last, ending.nextStart_s, search.options.minDisplay_s)) {
+  const readable =
+    ending.end === search.words.length || (first !== undefined && staysReadable(first, ending.last, ending.nextStart_s, search.options.minDisplay_s));
+  if (first === undefined || !readable) {
     return Number.POSITIVE_INFINITY;
   }
   const shape = shapeOf(search, start, ending);
@@ -300,16 +346,45 @@ const nearestBest = (search: Search, settled: Settled, ending: Ending, lowest: n
   return found.best;
 };
 
+// Below this, two ways of summing one cost are taken as equal.
+const SUM_TOLERANCE = 1e-6;
+
+// The cheapest start in [low, high], given the best found so far. untimedEnd plus the least choices + untimedStartCost
+// there is a lower bound, met by any start whose caption is readable and within maxDuration_s; where the cheapest is
+// not, the starts either side of it are searched in turn.
+const cheapestBetween = (search: Search, settled: Settled, ending: Ending, span: { low: number; high: number }, nearest: Choice): Choice => {
+  const untimedEnd = untimedEndCost(search, ending);
+  const found = { best: nearest };
+  const pending = [span];
+  // A loop over the spans still to search, each skipped once nothing in it can beat the best.
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { high } = next;
+    const cheapest = cheapestUntimedIn(settled, next.low, high);
+    const bound = cheapest.cost + untimedEnd;
+    if (bound < found.best.cost - SUM_TOLERANCE) {
+      const cost = costFrom(search, settled, cheapest.start, ending);
+      found.best = cost < found.best.cost ? { cost, start: cheapest.start } : found.best;
+      if (cost > bound + SUM_TOLERANCE) {
+        pending.push({ low: next.low, high: cheapest.start - 1 }, { low: cheapest.start + 1, high });
+      }
+    }
+  }
+  return found.best;
+};
+
 // The cheapest way to show words[0, end) whose last caption is readable until the word after it starts. A caption that
 // is not readable is never chosen, except the one ending at the last word, which nothing follows; so a choice exists.
-// The result is exact: the nearest starts are tried one by one, and the best of the rest is read from cheapestStart.
+// The result is exact: the nearest starts are tried one by one, those over the line are read from cheapestUntimed, and
+// those past maxDuration_s too from cheapestStart.
 const bestEndingAt = (search: Search, settled: Settled, end: number): Choice => {
   const ending = endingAt(search, end);
   if (ending === undefined) {
     return NO_CHOICE;
   }
-  const lowest = lastSplitStart(search, ending);
-  const near = nearestBest(search, settled, ending, lowest);
+  const untimedFrom = lastUntimedSplitStart(search, ending);
+  const lowest = lastSplitStart(search, ending, untimedFrom);
+  const nearest = nearestBest(search, settled, ending, untimedFrom);
+  const near = cheapestBetween(search, settled, ending, { low: lowest + 1, high: untimedFrom }, nearest);
   const far = settled.cheapestStart.at(lowest) ?? NO_CHOICE;
   const farCost = lowest >= 0 ? far.cost + endCost(search, ending) : Number.POSITIVE_INFINITY;
   return farCost < near.cost ? { cost: farCost, start: far.start } : near;
@@ -319,7 +394,9 @@ const settle = (search: Search, settled: Settled, choice: Choice): void => {
   const index = settled.choices.length;
   settled.choices.push(choice);
   settled.lastReached.push(choice === NO_CHOICE ? (settled.lastReached.at(-1) ?? -1) : index);
-  const cost = choice === NO_CHOICE ? Number.POSITIVE_INFINITY : choice.cost + startCost(search, index);
+  const untimed = choice === NO_CHOICE ? Number.POSITIVE_INFINITY : choice.cost + untimedStartCost(search, index);
+  addUntimed(settled.cheapestUntimed, { cost: untimed, start: index });
+  const cost = untimed - PHRASE_COSTS.overlongPerSecond * (search.words.at(index)?.start_s ?? 0);
   const cheapest = settled.cheapestStart.at(-1) ?? NO_CHOICE;
   settled.cheapestStart.push(cost <= cheapest.cost ? { cost, start: index } : cheapest);
 };
@@ -341,7 +418,7 @@ const unwind = (words: readonly PhraseWord[], choices: readonly Choice[]): Phras
 // readable until the next starts: no word is lost, and no two captions share a start.
 export const groupPhraseWords = (words: readonly PhraseWord[], options: CueOptions): PhraseWord[][] => {
   const search = searchOf(words, options);
-  const settled: Settled = { choices: [], lastReached: [], cheapestStart: [] };
+  const settled: Settled = { choices: [], lastReached: [], cheapestStart: [], cheapestUntimed: [] };
   settle(search, settled, { cost: 0, start: 0 });
   words.forEach((_word, index) => {
     settle(search, settled, bestEndingAt(search, settled, index + 1));

@@ -2,7 +2,7 @@ import { joinWords } from "../transcript/join_words.js";
 import type { TimedWord } from "../video/filler_words.js";
 import { type Boundary, boundaryAt } from "./line_breaks.js";
 
-// "space": between two Latin words, where a line is never broken (Claude Code) but a caption may have to end.
+// "space": between two Latin words, which boundaryAt counts as "none" (Claude Code), where a caption may have to end.
 export type PhraseBoundary = Boundary | "space";
 
 export interface PhraseWord extends TimedWord {
@@ -23,7 +23,7 @@ const textOf = (words: readonly TimedWord[]): string => joinWords(words.map((wor
 // else (kanji, katakana, Latin, a digit). This also keeps some real word gaps (… / そして) from being cut at.
 const startsWithHiragana = (text: string): boolean => /^\p{Script=Hiragana}/u.test(text);
 
-// Beside a digit (Windows 95, 3.5) the words stay one.
+// Beside a digit (Windows 95, 3.5) the gap stays "none", the dearest place to end a caption.
 const LATIN_LETTER = /\p{Script=Latin}/u;
 
 const betweenLatinWords = (word: TimedWord, next: TimedWord): boolean => LATIN_LETTER.test(word.text.at(-1) ?? "") && LATIN_LETTER.test(next.text.at(0) ?? "");
@@ -43,10 +43,12 @@ const lexicalBoundaryAfter = (words: readonly TimedWord[], index: number): Phras
 
 // A pause counts only where the text also falls between words (Latin ones too) or phrases: there it is a phrase break,
 // and elsewhere (中 / 島, 皆さん / だけ) it is no pause at all, so it neither ends a caption nor puts a space in it.
+// Between two Latin words it makes only a word gap: a hesitation inside a name (Claude / Code) does not part it.
 const withBoundary = (words: readonly TimedWord[], index: number, word: TimedWord): PhraseWord => {
   const lexical = lexicalBoundaryAfter(words, index);
   const pauseCounts = word.pauseAfter && lexical !== "particle" && lexical !== "none";
-  return { ...word, pauseAfter: pauseCounts, pauseHeard: word.pauseAfter, breakAfter: pauseCounts ? "phrase" : lexical };
+  const atPause = lexical === "space" ? "word" : "phrase";
+  return { ...word, pauseAfter: pauseCounts, pauseHeard: word.pauseAfter, breakAfter: pauseCounts ? atPause : lexical };
 };
 
 export const withBoundaries = (words: readonly TimedWord[]): PhraseWord[] => words.map((word, index) => withBoundary(words, index, word));

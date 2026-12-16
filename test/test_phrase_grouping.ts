@@ -18,6 +18,8 @@ const narrowAndBrief: CueOptions = { ...narrow, maxDuration_s: 0.8 };
 const instant: CueOptions = { ...narrow, maxDuration_s: 0.2 };
 // A caption is not full until it holds more than ten characters.
 const patient: CueOptions = { ...phrase, minChars: 12, maxDuration_s: 0.8 };
+// Shorter than buildCues allows, as a direct call may pass: a caption shown 0.1 s is not readable, but the last is kept.
+const fleeting: CueOptions = { ...narrow, minDisplay_s: 0.1 };
 
 const pick = <T>(random: () => number, items: readonly T[]): T => {
   const item = items.at(Math.floor(random() * items.length));
@@ -38,7 +40,7 @@ const randomWords = (random: () => number, count: number): PhraseWord[] =>
     const pauseAfter = random() < 0.3;
     const next: PhraseWord = {
       text: pick(random, TEXTS),
-      start_s: Math.max(start_s, words.at(-1)?.start_s ?? 0),
+      start_s: random() < 0.2 ? start_s : Math.max(start_s, words.at(-1)?.start_s ?? 0),
       end_s,
       pauseBefore: words.at(-1)?.pauseAfter ?? false,
       pauseAfter,
@@ -55,6 +57,12 @@ const range = (from: number, through: number): number[] => Array.from({ length: 
 const isFullPhraseEnd = (word: PhraseWord, chars: number, options: CueOptions): boolean =>
   word.breakAfter === "phrase" && chars >= options.minChars && (word.pauseAfter || chars >= 10);
 
+// A caption is taken down at its last word's end, lengthened to minDisplay_s, but never after the next one starts.
+const shownUntil = (first: PhraseWord, last: PhraseWord, next: PhraseWord | undefined, minDisplay_s: number): number => {
+  const lengthened_s = Math.max(last.end_s, first.start_s + minDisplay_s);
+  return next === undefined ? lengthened_s : Math.min(lengthened_s, next.start_s);
+};
+
 // The shape of one caption read straight from its words, sharing nothing with the search's index.
 const shapeByHand = (words: readonly PhraseWord[], start: number, end: number, options: CueOptions): CaptionShape => {
   const group = words.slice(start, end);
@@ -65,21 +73,22 @@ const shapeByHand = (words: readonly PhraseWord[], start: number, end: number, o
   }
   const next = words.at(end);
   return {
+    shownEnd_s: shownUntil(first, last, next, options.minDisplay_s),
     first,
     last,
     chars: charCount(cueText(group)),
     fullPhraseEnds: group.slice(0, -1).filter((word, index) => isFullPhraseEnd(word, charCount(cueText(group.slice(0, index + 1))), options)).length,
     silences: group.slice(1).filter((word, index) => word.start_s - (group.at(index)?.end_s ?? 0) >= options.maxGap_s).length,
-    shownEnd_s: Math.min(last.end_s, next?.start_s ?? Number.POSITIVE_INFINITY),
     endsStretch: next === undefined || next.start_s - last.end_s >= options.maxGap_s,
   };
 };
 
+// Every caption but the last is shown 0.3 s or more, counting the lengthening to minDisplay_s.
 const readableBefore = (words: readonly PhraseWord[], start: number, end: number, options: CueOptions): boolean => {
   const next = words.at(end);
   const first = words.at(start);
   const last = words.at(end - 1);
-  return next === undefined || (first !== undefined && last !== undefined && staysReadable(first, last, next.start_s, options.minDisplay_s));
+  return next === undefined || (first !== undefined && last !== undefined && shownUntil(first, last, next, options.minDisplay_s) - first.start_s >= 0.3);
 };
 
 // Every way to split the words into captions whose every caption but the last stays readable until the next starts.
@@ -156,7 +165,7 @@ describe("captionCost", () => {
   it.each<[string, Partial<CaptionShape>, number]>([
     ["a full caption ending between phrases", {}, 1],
     ["one ending between words", { last: wordAt("東京", 0, 1, "word") }, 11],
-    ["one ending before a particle at a heard pause", { last: wordAt("東京", 0, 1, "particle", true) }, 31],
+    ["one ending before a particle at a heard pause", { last: wordAt("東京", 0, 1, "particle", true) }, 33],
     ["one ending before a particle", { last: wordAt("東京", 0, 1, "particle") }, 61],
     ["one ending between two Latin words", { last: wordAt("Claude", 0, 1, "space") }, 101],
     ["one ending inside a word", { last: wordAt("中", 0, 1, "none") }, 10_001],
@@ -194,6 +203,9 @@ describe("splitCaptionCost", () => {
   });
 });
 
+// Long enough that trying every start for every end overruns the test's time limit.
+const LONG_RUN = 20_000;
+
 describe("groupPhraseWords", () => {
   it.each([
     ["phrase", phrase],
@@ -201,6 +213,7 @@ describe("groupPhraseWords", () => {
     ["narrow and brief", narrowAndBrief],
     ["instant", instant],
     ["patient", patient],
+    ["fleeting", fleeting],
   ])(`is the cheapest split whose captions stay readable, keeping every word in order (%s lines, seed ${String(SEED)})`, (_name, options) => {
     const random = seededRandom(SEED);
     range(1, RUNS).forEach((run) => {
@@ -221,10 +234,20 @@ describe("groupPhraseWords", () => {
     expect(groupPhraseWords(words, phrase)).toEqual([words]);
   });
 
-  // Trying every start for every end takes minutes here; the search reads the starts of long captions from a running
-  // minimum instead, so this finishes well inside the test's time limit.
-  it("searches a long run that can only be cut inside its words in about linear time", () => {
-    const words = range(0, 9999).map((index) => wordAt("東", index * 0.5, index * 0.5 + 0.5, index === 9999 ? "phrase" : "none"));
+  it("keeps the last caption even when it cannot be read", () => {
+    const words = [wordAt("a", 0, 0.1, "phrase"), wordAt("b", 0.1, 0.2, "phrase")];
+    expect(groupPhraseWords(words, { ...phrase, minDisplay_s: 0.1 }).flat()).toEqual(words);
+  });
+
+  // Trying every start for every end takes minutes on each of these; the search skips starts too late to read and reads
+  // the best of the rest from range minimums, so each finishes well inside the test's time limit.
+  it.each([
+    ["only cut inside its words", (index: number) => wordAt("東", index * 0.5, index * 0.5 + 0.5, "none")],
+    ["of word gaps", (index: number) => wordAt("東京", index / 10, index / 10 + 0.1, "word")],
+    ["crowded onto one moment", (index: number) => (index === 0 ? wordAt("東", 0, 0.5, "none") : wordAt("東", 1, 1.5, "none"))],
+    ["crowded into one second", (index: number) => wordAt("東", index / LONG_RUN, index / LONG_RUN + 0.5, "none")],
+  ])("searches a long run %s in about linear time", (_name, wordAtIndex) => {
+    const words = range(0, LONG_RUN - 1).map(wordAtIndex);
     expect(groupPhraseWords(words, phrase).flat()).toHaveLength(words.length);
   });
 

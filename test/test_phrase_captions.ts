@@ -299,6 +299,33 @@ describe("joining a caption the next would leave unread", () => {
     expect(phraseCues(transcript)).toEqual(["お昼には", "からあげをよく食べていますよね"]);
   });
 
+  it("keeps a particle with its word where cutting before it at a pause would save only a caption", () => {
+    const transcript = wordsAt(
+      ["昨日の夜", "東京大学の大学院生", "に聞いた話を", "紹介します"],
+      [],
+      [
+        [0, 0.5],
+        [0.5, 1],
+        [1.2, 1.7],
+        [1.7, 2.2],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["昨日の夜", "東京大学の大学院生に聞いた話を", "紹介します"]);
+  });
+
+  it("keeps a name that fits together across a hesitation inside it", () => {
+    const transcript = wordsAt(
+      ["Claude", "Code", "を使います"],
+      [],
+      [
+        [0, 0.5],
+        [0.7, 1.2],
+        [1.2, 1.7],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["Claude Codeを使います"]);
+  });
+
   it("keeps a particle with its word when a short caption can end at the pause before it", () => {
     const transcript = wordsAt(
       ["お昼には", "からあげ定食", "をよく食べていますよね"],
