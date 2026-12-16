@@ -64,7 +64,7 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 - e2e (`test/test_probe_ts_jumps_e2e.ts`): captures built in the test and probed: jumps after and between the starts,
   resets, late and non-overlapping streams, B-frames, an open-GOP cut, a sparse video, streams found only after a reset,
   a 33-bit wrap, fine timestamp grids, an untimed first picture, late videos at 50 fps and at the 90 kHz fallback, and
-  59.94 fps; three are also edited and their frames counted. Each is measured by the frames
+  59.94 fps; three are also edited and their frames counted. Each capture in the parameterized test is measured by the frames
   ffmpeg decodes, the audio's lead equals the one ffmpeg's decode gives, and the WAV extracted for transcription is
   audible where the tone is.
 - Probe-level tests: no decode when ffmpeg agrees with ffprobe, a decode when it does not, and no ffmpeg pass when the

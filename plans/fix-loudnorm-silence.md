@@ -3,7 +3,7 @@
 ## Problem
 
 On a short input that is digital silence throughout (0.4–0.6 s here; 4 s and 15 s came out as zeros), `loudnorm` can
-output NaN samples. The AAC encoder refuses NaN, so the render fails. `renderSegments` (review page, public API) reaches this with any segment over a silent stretch.
+output NaN samples. The AAC encoder refuses NaN, so the render fails. `renderSegments` (review page, public API) reaches this when its joined audio is short and entirely silent.
 `editVideo` runs the same filter, and the podcast mix had its own copy of it.
 
 ## Approach
