@@ -21,17 +21,16 @@ when the hand-fixed wording is reused without the text model.
 - `review_page.ts`: a marked telop's box is read-only (grey, dashed) with a title naming the edits file, and a note
   under the telop heading says to change them there and press 書き出す（動画→字幕）: 字幕だけ書き出す runs `captions` on
   the placed list, which only `video` refreshes from the edits file. A read-only box keeps its words, so a save sends
-  them and the count of telops still matches the file.
-- `caption_fixes.ts`: a line sent as the file has it (after folding spaces) keeps its saved words exactly, so a save
-  does not rewrite a hand telop's full-width space or line break, which `shorts` and translations read straight from
-  the file. The render lock sets `disabled`, which is separate from `readOnly`, so a
-  render's end does not make a hand telop editable.
+  them and the count of telops still matches the file. The render lock sets `disabled`, which is separate from
+  `readOnly`, so a render's end does not make a hand telop editable.
+- `caption_fixes.ts`: a line sent as the file has it (after folding spaces) keeps its saved words exactly, and the page
+  shows a line break as a space, since a one-line input would drop it and join the words. So a save does not rewrite a
+  hand telop's full-width space or line break, which `shorts` and translations read straight from the file.
 
 ## Scope
 
 - The page only. The save endpoint does not refuse a changed hand telop: an older page or a library call can still
-  send one, and the next `captions` puts it back as before. Refusing it would mean the captions save reading the
-  edits file, which it does not today.
+  send one, and the next `captions` puts it back as before.
 
 ## Tests
 

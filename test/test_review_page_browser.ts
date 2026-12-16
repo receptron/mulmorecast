@@ -227,11 +227,11 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         cues: [{ start_s: 0, end_s: 1, text: "今日は晴れ" }],
         telops: [
           { start_s: 0.5, text: "天気" },
-          { start_s: 1, text: "本題\u3000です" },
+          { start_s: 1, text: "本題\nです" },
         ],
         topics: [],
         madeFrom: "abc",
-        handTelops: [{ start_s: 1, text: "本題\u3000です" }],
+        handTelops: [{ start_s: 1, text: "本題\nです" }],
       };
       writeFileSync(captionsPath, JSON.stringify(captions));
       const session = sessionIn(
@@ -240,7 +240,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
           lines: [],
           handCuts: [],
           corrections: [],
-          telops: [{ start_s: 1, text: "本題\u3000です" }],
+          telops: [{ start_s: 1, text: "本題\nです" }],
           renderCount: 0,
           captions: { ...captions, path: captionsPath },
           handTelopMarks: [false, true],
@@ -255,7 +255,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(page.locator("#telop-wording-note").textContent()).resolves.toContain("handtelop.edits.json");
         await telopInputs.nth(1).press("End");
         await telopInputs.nth(1).press("Backspace");
-        await expect(telopInputs.nth(1).inputValue()).resolves.toBe("本題\u3000です");
+        await expect(telopInputs.nth(1).inputValue()).resolves.toBe("本題 です");
         await expect(page.locator("#save-wording").isDisabled()).resolves.toBe(true);
         await telopInputs.nth(0).fill("晴れの話");
         await page.click("#save-wording");
@@ -265,7 +265,7 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
       expect(saved.handTelops).toStrictEqual(captions.handTelops);
       expect(saved.telops).toStrictEqual([
         { start_s: 0.5, text: "晴れの話" },
-        { start_s: 1, text: "本題\u3000です" },
+        { start_s: 1, text: "本題\nです" },
       ]);
     },
     BROWSER_TIMEOUT_MS,

@@ -208,8 +208,9 @@ const showPlaces = () => {
 };
 
 // Each caption line, telop and topic label as an input; a changed one is marked, a blank one is removed on save.
+// A one-line input drops line breaks, joining the words either side; a space keeps an untouched line equal to the file's.
 const wordingRow = (item, list, index, onChange = showWordingSave) => {
-  const text = item.text ?? item.title;
+  const text = (item.text ?? item.title).replace(/[\\r\\n]+/g, " ");
   const input = element("input", { type: "text", value: text, oninput: () => {
     input.className = input.value.trim() === "" ? "removing" : input.value === text ? "" : "changed";
     onChange();

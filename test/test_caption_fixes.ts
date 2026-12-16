@@ -294,7 +294,13 @@ describe("makeCaptions with a saved file", () => {
       writeFileSync(run.paths.dataPath, serializeCaptions(fixed));
       expect(parseCaptionsData(readFileSync(run.paths.dataPath, "utf8")).handTelops).toEqual(handTelops);
     };
-    const burned = async (): Promise<string[]> => (await run.make(false, handTelops)).telops.map((telop) => telop.text);
+    const burned = async (): Promise<string[]> => {
+      const { telops } = await run.make(false, handTelops);
+      const written = parseCaptionsData(readFileSync(run.paths.dataPath, "utf8"));
+      expect(written.handTelops).toEqual(handTelops);
+      expect(markHandTelops(written.telops, written.handTelops ?? [])).toEqual([false, true]);
+      return telops.map((telop) => telop.text);
+    };
     expect(await burned()).toEqual(["天気の話", "手のテロップ"]);
     fixTelops("天気の話", "直したつもり");
     expect(await burned()).toEqual(["天気の話", "手のテロップ"]);

@@ -864,6 +864,18 @@ describe("loadReviewSession", () => {
     expect(await marksWithPlaced("hand-telop-removed", "[]")).toEqual([false, true]);
   });
 
+  it("marks no telop when the captions file merged no hand telop, even if video placed one since", async () => {
+    const captions = { cues: [], telops: [{ start_s: 10, text: "自動" }], topics: [], madeFrom: "abc", handTelops: [] };
+    const dir = prepare("hand-telop-none-merged", {
+      "talk.edited.mp4": "x",
+      "talk.edited.map.json": serializeEditMap(MAP),
+      "talk.transcript.json": JSON.stringify({ language: "ja", segments: [] }),
+      "talk.edited.telops.json": '[{"start_s": 10, "text": "本題"}]',
+      "talk.edited.captions.json": JSON.stringify(captions),
+    });
+    expect((await (await loadReviewSession("talk.mp4", dir)).loadData()).handTelopMarks).toEqual([false]);
+  });
+
   it("shows the lines with the edits file's corrections applied, and lists them", async () => {
     const transcript = { language: "ja", segments: [{ start_s: 2.5, end_s: 3, text: "反省です", words: [] }] };
     const dir = prepare("corrected", {
