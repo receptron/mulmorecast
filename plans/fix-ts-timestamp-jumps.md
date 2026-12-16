@@ -29,7 +29,8 @@ which keeps the jump. Video frames are selected by index, so the length and the 
   gap, open-GOP leading pictures that do not decode). The decode is what the render reads, so there is nothing left to
   approximate.
 - The video keeps its raw start, because the segment render's `movie` source counts from raw timestamps.
-- Unchanged when the audio the probe found has no decoded frame (ffmpeg could not open it), or nothing decodes.
+- No ffmpeg pass when either stream the probe found has no decoded first frame (ffmpeg could not open it).
+  A failed ffmpeg pass is an error, as a failed ffprobe is.
 - The parser, the comparison and the correction (`src/video/ffmpeg_clock.ts`) are pure, tested both ways.
 - Cost, MPEG-TS only: one more `ffprobe` audio packet listing, the video listing (shared with the anchor, which on main
   lists only when the first frame is not the reported start) and one stream copy, none decoding. Only where ffmpeg moves
@@ -40,7 +41,8 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 - A damaged tail (packets that do not decode at the end) on a recording whose timestamps ffmpeg does not move:
   finding it needs a decode, which runs only where they move. The issue stays open for it.
 - Jumps ffmpeg keeps (smaller than its threshold, or containers it does not correct): the audio keeps the gap there
-  while the video frames do not. Not reproduced yet.
+  while the video frames do not. Reproduced: a 1.5 s gap cut from the video alone keeps the measured length at 6 s
+  where ffmpeg decodes 112 frames, because ffmpeg moves no timestamp and no decode runs.
 - The segment render (`renderSegments`) opens the file through the `movie` filter, which does not remove jumps.
 
 ## Verification

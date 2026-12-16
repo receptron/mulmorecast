@@ -151,12 +151,12 @@ describe("probeRecording on MPEG-TS", () => {
   // ffmpeg's decode: the audio first, then three video frames from 0.12.
   const DECODED = "#tb 0: 1/25\n#tb 1: 1/25\n1, 0, 0, 1, 1, 0x0\n0, 3, 3, 1, 1, 0x0\n0, 4, 4, 1, 1, 0x0\n0, 5, 5, 1, 1, 0x0\n";
 
-  const fakeTs = (audioFrames: string, rawAudioPackets: string) => {
+  const fakeTs = (audioFrames: string, rawAudioPackets: string, videoFrames = "1.400000\n") => {
     const commands: string[] = [];
     const answers: [(args: readonly string[]) => boolean, string, string][] = [
       [(args) => args.includes("wrapped_avframe"), "decode", DECODED],
       [(args) => args.includes("copy"), "copy", COPY],
-      [(args) => args.includes("frame=pts_time") && args.includes("v:0"), "ffprobe", "1.400000\n"],
+      [(args) => args.includes("frame=pts_time") && args.includes("v:0"), "ffprobe", videoFrames],
       [(args) => args.includes("frame=pts_time"), "ffprobe", audioFrames],
       [(args) => args.includes("packet=pts_time") && args.includes("v:0"), "ffprobe", "1.400000\n1.440000\n"],
       [(args) => args.includes("packet=pts_time"), "ffprobe", rawAudioPackets],
@@ -185,8 +185,11 @@ describe("probeRecording on MPEG-TS", () => {
     expect(probe.videoStart_s - (probe.audioStart_s ?? Number.NaN)).toBeCloseTo(0.12, 9);
   });
 
-  it("runs no ffmpeg pass when the audio it would map has no decoded frame", async () => {
-    const fake = fakeTs("", "");
+  it.each([
+    ["audio", "", "", "1.400000\n"],
+    ["video", "1.400000\n", "13.400000\n", ""],
+  ])("runs no ffmpeg pass when the %s it would map has no decoded frame", async (_stream, audioFrames, rawAudioPackets, videoFrames) => {
+    const fake = fakeTs(audioFrames, rawAudioPackets, videoFrames);
     await probeRecording(fake.run, "talk.ts");
     expect(fake.commands).not.toContain("copy");
     expect(fake.commands).not.toContain("decode");
