@@ -2,6 +2,7 @@ import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn
 import { type FrameRate, framesDuration_s } from "./frame_grid.js";
 import { buildAlignedAudioFilters, buildLoudnormFilter, fadeFilters, JOIN_FADE_S, OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
 import { atempoFactors, countOutputFrames, type PlannedSegment } from "./segment_plan.js";
+import { gridTimeBase } from "./grid_time_base.js";
 import { type MovieSource, movieVideoSource } from "./segment_seek.js";
 
 const QUIET_ARGS = ["-hide_banner", "-nostats", "-loglevel", "error", "-y"];
@@ -59,20 +60,7 @@ export interface SegmentOpening {
   seeks_s: readonly number[];
 }
 
-// ffmpeg keeps a time base as two 32-bit integers.
-const MAX_TIME_BASE_DENOMINATOR = 2 ** 31 - 1;
-// A frame of the grid lasts denominator / numerator seconds, so a time base of 1/(4 x numerator x k) makes it, its half
-// and its quarter whole numbers of ticks.
-const QUARTERS_PER_FRAME = 4;
-
-// The finest such time base that fits: trim's half-frame bounds and a speed's division then land exactly where the plan
-// puts them, ties included, and a source timestamp moves by under a tick, far less than any source's own resolution.
-// Microseconds only where even one quarter-frame tick per numerator unit cannot fit.
-export const gridTimeBase = (rate: FrameRate): string => {
-  const unit = rate.numerator * QUARTERS_PER_FRAME;
-  const multiple = Math.floor(MAX_TIME_BASE_DENOMINATOR / unit);
-  return Number.isSafeInteger(unit) && multiple >= 1 ? `1/${String(unit * multiple)}` : "AVTB";
-};
+const DIVISION_TOLERANCE_TICKS = 0.001;
 
 // Each segment opens the input itself, as the audio does, at its checked seek point; trim then keeps exactly its frames
 // by their own timestamps (half a frame early, so rounding cannot drop the first), whether the video starts late or
@@ -81,16 +69,17 @@ export const gridTimeBase = (rate: FrameRate): string => {
 // fps drops the last frame of a stream that ends at that frame's own time, as the file's end does; one clone of it from
 // tpad, which still has the source's rate here, keeps it, and eof_action=pass keeps it where a fast segment's retiming
 // leaves less than one slot. The cap at the end removes the clone where it is surplus. From the source up to fps, the
-// frames count in the grid's time base, and the speed's division is rounded to its nearest tick: in the source's own time
-// base, one of whole frames rounds trim's bounds and the clone's extension away, and a coarse one or a truncated division
-// moves a time across a slot's half.
+// frames count in the grid's time base (gridTimeBase): in the source's own, one of whole frames rounds trim's bounds and
+// the clone's extension away. The speed's division keeps each time on its side of a slot's half: floored, after a
+// thousandth of a tick that absorbs the division's floating-point error, so an exact tie stays one and a time just
+// before it stays before.
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
   const start_s = timeline.videoStart_s + segment.source.first * frame_s - frame_s / 2;
   const end_s = timeline.videoStart_s + (segment.source.last + 1) * frame_s - frame_s / 2;
-  const source = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},settb=${gridTimeBase(timeline.frameRate)}`;
+  const source = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},settb=${gridTimeBase(timeline.frameRate, timeline.videoTimeBase)}`;
   const opened = `${source},trim=start=${String(start_s)}:end=${String(end_s)},tpad=stop_mode=clone:stop=1`;
-  const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=round((PTS-STARTPTS)/${String(segment.speed)})`;
+  const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=floor((PTS-STARTPTS)/${String(segment.speed)}+${String(DIVISION_TOLERANCE_TICKS)})`;
   const grid = `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}:eof_action=pass`;
   return `${opened},${retime},${grid},tpad=stop_mode=clone:stop=-1,trim=end_frame=${String(segment.outputFrames)}[v${String(index)}];`;
 };

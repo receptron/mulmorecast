@@ -39,6 +39,15 @@ const oddRatePath = path.join(workDir, "odd-rate.mp4");
 const microsecondPath = path.join(workDir, "microsecond.mp4");
 const NUDGED_FRAME = 201;
 const NUDGE_US = 19_999;
+// 90 kHz timestamps with frame 202 four milliseconds late, which lands it on an exact tie at 0.6x.
+const late90kHzPath = path.join(workDir, "late-90khz.mp4");
+const LATE_FRAME = 202;
+const LATE_TICKS = 360;
+// A rate of 1000000007/33333554 on its own clock: the quarter frame only fits 32 bits once reduced.
+const primeClockPath = path.join(workDir, "prime-clock.mp4");
+const PRIME_CLOCK = 1_000_000_007;
+const PRIME_FRAME_TICKS = 33_333_554;
+const ninetyKhz25Path = path.join(workDir, "ninety-khz-25.mp4");
 const mutePath = path.join(workDir, "mute.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
@@ -121,6 +130,18 @@ beforeAll(async () => {
     ...["-f", "lavfi", "-i", "sine=r=48000:d=16", ...encode, "-c:a", "aac", "-enc_time_base", "1/1000000", "-fps_mode", "passthrough", microsecondPath],
   ]);
   // An audio track that is digital silence throughout.
+  const late = `settb=1/90000,setpts='PTS+if(eq(N\\,${String(LATE_FRAME)})\\,${String(LATE_TICKS)}\\,0)'`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `${NUMBERED_VIDEO.replace("r=25:d=2.4", "r=25:d=16").replace("lum='N*", "lum='mod(N\\,60)*")},${late}`],
+    ...["-f", "lavfi", "-i", "sine=r=48000:d=16", ...encode, "-c:a", "aac", "-enc_time_base", "1/90000", "-fps_mode", "passthrough"],
+    ...["-video_track_timescale", "90000", late90kHzPath],
+  ]);
+  const primeClock = `settb=1/${String(PRIME_CLOCK)},setpts=${String(PRIME_FRAME_TICKS)}*N`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `${NUMBERED_VIDEO.replace("r=25:d=2.4", "r=30:d=2")},${primeClock}`, ...encode],
+    ...["-enc_time_base", `1/${String(PRIME_CLOCK)}`, "-fps_mode", "passthrough", primeClockPath],
+  ]);
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, "-video_track_timescale", "90000", ninetyKhz25Path]);
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", ...encode, "-c:a", "aac", "-shortest", mutePath]);
   // The video stream starts after the audio and the container, so frame times are offset from the file's start.
   await ffmpeg([
@@ -369,6 +390,34 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       expect(await sourceFrameNumbers(path.join(workDir, "decimal-tie.mp4"))).toEqual([
         0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22,
       ]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "resolves an exact tie at 0.6x on the source's own 90 kHz ticks",
+    async () => {
+      await render("late-90khz", [{ start_s: 8, end_s: 8.24, speed: 0.6 }], late90kHzPath);
+      expect((await sourceFrameNumbers(path.join(workDir, "late-90khz.mp4"))).slice(0, 5)).toEqual([20, 20, 21, 21, 22]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps every second frame at 2x of a rate whose quarter frame fits only once reduced",
+    async () => {
+      await render("prime-clock", [{ start_s: 0, end_s: (60 * PRIME_FRAME_TICKS) / PRIME_CLOCK, speed: 2 }], primeClockPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "prime-clock.mp4"))).toEqual(range(0, 29).map((slot) => slot * 2));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  // Frame 1 at 2.00000001x lies a fraction of a tick before its slot's half, so like frame 3 it is not moved onto it.
+  it(
+    "keeps a time just before a slot's half on its side",
+    async () => {
+      await render("near-tie", [{ start_s: 0, end_s: 0.4, speed: 2.000_000_01 }], ninetyKhz25Path);
+      expect(await sourceFrameNumbers(path.join(workDir, "near-tie.mp4"))).toEqual([1, 3, 5, 7, 9]);
     },
     E2E_TIMEOUT_MS,
   );

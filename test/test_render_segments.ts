@@ -163,7 +163,7 @@ describe("renderSegments", () => {
     const videoScript = scripts.at(-1) ?? "";
     expect(videoScript).toContain(":seek_point=1.98:streams=v,settb=1/2147483600,trim=start=1.98:end=2.98,tpad=stop_mode=clone:stop=1,setpts=PTS-STARTPTS,");
     expect(videoScript).toContain(
-      ":seek_point=0:streams=v,settb=1/2147483600,trim=start=-0.02:end=0.98,tpad=stop_mode=clone:stop=1,setpts=round((PTS-STARTPTS)/2),",
+      ":seek_point=0:streams=v,settb=1/2147483600,trim=start=-0.02:end=0.98,tpad=stop_mode=clone:stop=1,setpts=floor((PTS-STARTPTS)/2+0.001),",
     );
     expect(videoScript.indexOf("trim=start=1.98")).toBeLessThan(videoScript.indexOf("trim=start=-0.02"));
     expect(scripts[0]).toContain("amovie=filename=");

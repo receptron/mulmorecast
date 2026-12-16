@@ -13,13 +13,15 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
   `trim=end_frame` cap removes it.
 - `eof_action=pass` on `fps`: a last-frame-only segment at 2.5x or faster is retimed into less than one slot, and `fps`
   emitted nothing; with it the frame is kept. Each change alone leaves cases failing.
-- From the source up to `fps`, the frames count in the grid's time base (`gridTimeBase`): the finest multiple of
-  4 x the rate's numerator that fits ffmpeg's 32-bit time base, so every frame, half frame and quarter frame of the
-  grid is a whole number of ticks, and a tick is far finer than any source's own resolution. The speed's division is
-  rounded to the nearest tick (`setpts=round(...)`). In the source's own time base, one of whole frames
-  (`-video_track_timescale 25`) rounded trim's half-frame bounds and the clone's extension away. Microseconds, or a
-  multiple too coarse for a microsecond source, moved times across a bound or a slot's half; truncating the division
-  moved exact ties at decimal speeds a tick early.
+- From the source up to `fps`, the frames count in the grid's time base (`gridTimeBase`, `src/video/grid_time_base.ts`):
+  the finest time base within ffmpeg's 32 bits in which every quarter frame of the grid is a whole number of ticks
+  (the quarter frame reduced by what the rate's denominator supplies) and, where both fit, so is every tick of the
+  source's own clock (ffprobe's `time_base`), so converting a timestamp loses nothing. The speed's division keeps each
+  time on its side of a slot's half: `floor(... + 0.001)`, where the thousandth of a tick absorbs the division's
+  floating-point error. In the source's own time base, one of whole frames (`-video_track_timescale 25`) rounded
+  trim's half-frame bounds and the clone's extension away. A time base the source's ticks do not divide moved a
+  frame across a bound or a slot's half; rounding the division moved a time just before a half onto it, and a plain
+  floor moved an exact tie a tick early.
 - The joined frames are retimed by index at the planned rate (`setpts=N*den/(num*TB)` after `concat`). Every segment
   already holds exactly its frames, and `concat` does not advance past a one-frame segment, so repeated one-frame
   segments collided and the output rate dropped them.
@@ -32,7 +34,8 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
   before `setpts`. No real input with a 1/0 link at this point was found.
 - Older defects found in review, not caused by this change: an AVI with B-frames whose final picture has no timestamp
   (#140), a VFR source whose held picture falls outside a one-frame segment's trim (#148), speed changes on a 30 fps
-  source timed in milliseconds (#149), and a VFR Matroska measured short by its packet count (#150).
+  source timed in milliseconds (#149), a VFR Matroska measured short by its packet count (#150), and trim's bounds at microsecond precision
+  dropping a picture inside the window (#151).
 
 ## Verification
 
@@ -49,6 +52,9 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
 - e2e: every second frame at 2x of a 299999/10000 source; a 1.12x exact tie on a 90 kHz clock resolving as 2x's
   does; a microsecond-timed frame one microsecond inside its window, joined, with the audio as long. The previous
   `numerator x 10000` rule fails the first and third; a truncated division fails the second.
+- e2e: an exact tie at 0.6x on a 90 kHz source with one frame 4 ms late; every second frame at 2x of a
+  1000000007/33333554 source; a time just before a slot's half at 2.00000001x. Ignoring the source's clock, not
+  reducing the quarter frame, and rounding the division each fail one of them.
 - Unit: `gridTimeBase` exact values, and for a range of rates: quarter frames are whole ticks, the time base fits
   32 bits and is the finest that does; the microsecond fallback only past that.
 - By hand: a 30 fps Matroska source's last frame renders one frame at 1x, 2x and 4x.
