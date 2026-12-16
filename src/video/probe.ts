@@ -12,7 +12,7 @@ export interface ProbeResult {
   audioDuration_s: number | undefined;
   frameRate: FrameRate;
   videoStart_s: number;
-  // When the first audio sample plays; undefined when there is no audio track.
+  // When the first audio sample plays, on the video's clock (see RenderTimeline); undefined when there is no audio track.
   audioStart_s: number | undefined;
   // Where the container's earliest stream starts, any track; absent when it reports none.
   containerStart_s?: number;

@@ -55,12 +55,16 @@ which keeps the jump. Video frames are selected by index, so the length and the 
   while the video frames do not. Reproduced: a 1.5 s gap cut from the video alone keeps the measured length at 6 s
   where ffmpeg decodes 112 frames, because ffmpeg moves no timestamp and no decode runs.
 - The segment render on ffmpeg's clock: it keeps main's raw measurement until its seek and trim move with it.
+- A video whose format changes mid-file (a capture joined to one at a larger size): the decode counts every frame, but
+  the render's filter graph reinitialises at the change, and an edit selecting frames past it comes out audio-only.
+  main does the same with the same cuts; the measurement assumes one video format throughout.
 
 ## Verification
 
-- e2e (`test/test_probe_ts_jumps_e2e.ts`): ten captures built in the test and probed. The issue's three; one with a
-  later gap in the audio; two resets (one under a second); a video that starts 20 s after the audio ends; a jump with
-  B-frames; a jump-free open-GOP cut; B-frames reordered across a gap in the video. Each is measured by the frames
+- e2e (`test/test_probe_ts_jumps_e2e.ts`): captures built in the test and probed: jumps after and between the starts,
+  resets, late and non-overlapping streams, B-frames, an open-GOP cut, a sparse video, streams found only after a reset,
+  a 33-bit wrap, fine timestamp grids, an untimed first picture, late videos at 50 fps and at the 90 kHz fallback, and
+  59.94 fps; three are also edited and their frames counted. Each capture in the parameterized test is measured by the frames
   ffmpeg decodes, the audio's lead equals the one ffmpeg's decode gives, and the WAV extracted for transcription is
   audible where the tone is.
 - Probe-level tests: no decode when ffmpeg agrees with ffprobe, a decode when it does not, and no ffmpeg pass when the

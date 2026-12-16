@@ -18,8 +18,9 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
-  // When the first decoded video frame and the first decoded audio sample play, in the file's timestamps; plans made
-  // before the audio's was read have none, and their video start is the stream's reported one.
+  // The first decoded video frame's time in the file, and when the first audio sample plays on that same clock (when the
+  // probe applies ffmpeg's decoded clock, the video's time less the lead ffmpeg decodes; raw-clock probes keep raw
+  // times). Plans made before the audio's was read have none, and their video start is the stream's reported one.
   audioStart_s?: number;
   videoDuration_s: number;
 }
