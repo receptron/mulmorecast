@@ -219,6 +219,17 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     E2E_TIMEOUT_MS,
   );
 
+  // Segments are cut on the recording's raw timestamps, which its seek and trim use: past the 12 s jump at 0.5 s, raw
+  // time 12.6 s is source frame 15. On ffmpeg's clock, which removes the jump, there is nothing that late.
+  it(
+    "renders a segment past an MPEG-TS's timestamp jump on its raw timestamps",
+    async () => {
+      await render("jump-ts", [{ start_s: JUMP_S + 0.6, end_s: JUMP_S + 1, speed: 1 }], jumpTsPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "jump-ts.mp4"))).toEqual(range(15, 24));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
   it(
     "keeps a segment's first frames where a seek in an MPEG-TS lands past them",
     async () => {
