@@ -6,8 +6,6 @@ import type { CommandRunner } from "../src/run_command.js";
 import { renderSegments, type SegmentRenderProgress, type SegmentRenderRequest } from "../src/video/render_segments.js";
 
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-segments-test-"));
-// The render reads the input's size when its video starts after its audio.
-writeFileSync(path.join(workDir, "talk.mp4"), "");
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
@@ -173,9 +171,15 @@ describe("renderSegments", () => {
 
   it("keeps each segment's frames by their own timestamps when the video starts late or before zero", async () => {
     const lastScript = (fake: FakeRun): string => fake.commands.filter((command) => command[0] === "script").at(-1)?.[1] ?? "";
+    // No file at the input path: the video starts after the audio, so the render would read its size, and goes on without.
     const late = fakeRun(true, undefined, "0.3");
     await renderSegments(request("late"), late.run);
     expect(lastScript(late)).toContain(":seek_point=1.98:streams=v,trim=start=2.28:end=3.28,");
+    // The check opens the same source the render does, the wider probe included.
+    const checked = late.commands.find((command) => checkedSeek_s(command) !== undefined) ?? [];
+    const checkedSource = checked.at(checked.indexOf("-i") + 1) ?? "";
+    expect(checkedSource).toContain(":format_opts=analyzeduration=");
+    expect(lastScript(late)).toContain(`${checkedSource},trim=start=2.28`);
     const early = fakeRun(true, undefined, "-0.5");
     await renderSegments(request("early-start"), early.run);
     expect(lastScript(early)).toContain(":seek_point=1.98:streams=v,trim=start=1.48:end=2.48,");

@@ -92,9 +92,18 @@ const renderInto = async (outputPath: string, render: (tempPath: string) => Prom
   }
 };
 
-// Only a video that starts after the audio needs a wider probe, and only it needs the file's size.
+// Only a video that starts after the audio needs a wider probe. Its size is best effort: an input ffmpeg can open is not
+// always a file here (a URL, or a runner that works elsewhere), and then the byte limit stays ffmpeg's own.
+const sizeOf_bytes = async (inputPath: string): Promise<number> => {
+  try {
+    return (await stat(inputPath)).size;
+  } catch {
+    return 0;
+  }
+};
+
 const probeFor = async (inputPath: string, timeline: RenderTimeline): Promise<MovieProbe | undefined> =>
-  videoStartsAfterAudio(timeline) ? movieProbe(timeline, (await stat(inputPath)).size) : undefined;
+  videoStartsAfterAudio(timeline) ? movieProbe(timeline, await sizeOf_bytes(inputPath)) : undefined;
 
 const renderVideo = async (render: SegmentRender, audioPath: string | undefined): Promise<void> => {
   const { request, planned, timeline, workDir, run } = render;
