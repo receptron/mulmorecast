@@ -242,7 +242,7 @@ const renderWording = () => {
     document.getElementById("wording-actions").style.display = "none";
     return;
   }
-  document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります。--style で話題ラベルを消していたなら、ボタンではなく同じ --caption-rules と --style を付けて captions を実行してください）";
+  document.getElementById("wording-note").textContent = data.captions.path + " を直します。空にした行は消えます。保存した文言は、次の captions で文章モデルに聞き直さずに使われます（カットや置き換えを変えると作り直しになります。--style で話題ラベルを消していたなら、ボタンではなく同じ --caption-rules と --style（--config を使っていればそれも）を付けて captions を実行してください）";
   document.getElementById("caption-wording").replaceChildren(...data.captions.cues.map((cue, index) => wordingRow(cue, "cues", index)));
   document.getElementById("telop-wording-note").textContent = data.handTelopMarks.includes(true)
     ? "灰色の点線のテロップは手で書いたもので、ここでは直せません。" + data.editsPath + " で直し、「書き出す（動画→字幕）」で反映してください（「字幕だけ書き出す」では前に置いたとおりに戻ります。足すときは上の「テロップを追加」）"
