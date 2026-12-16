@@ -1,3 +1,4 @@
+import { buildLoudnormFilters } from "../loudnorm_filter.js";
 import type { ChapterMark, JingleName, Piece, PodcastLayout } from "./layout.js";
 
 export interface PodcastTarget {
@@ -73,7 +74,7 @@ const jingleSplits = (pieces: readonly Piece[], gain: string): string[] =>
 export const buildPodcastFilterScript = (layout: PodcastLayout, target: PodcastTarget = DEFAULT_PODCAST_TARGET): string => {
   const gain = `,volume=${String(target.jingleGain_db)}dB`;
   const speechNames = namesWhere(layout.pieces, (piece) => piece.kind === "speech");
-  const loudnorm = `loudnorm=I=${String(target.loudness_lufs)}:TP=${String(target.truePeak_dbtp)}:LRA=${String(target.loudnessRange_lu)}`;
+  const loudnorm = buildLoudnormFilters(target.loudness_lufs, target.truePeak_dbtp, target.loudnessRange_lu);
   const concatInputs = layout.pieces.map((_piece, index) => bracket(nameOf(index))).join("");
   return [
     ...splitInput(SPEECH_INPUT, "speech", speechNames, ""),
