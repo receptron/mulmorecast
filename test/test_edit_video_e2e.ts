@@ -118,6 +118,51 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
     E2E_TIMEOUT_MS,
   );
 
+  // ffmpeg puts a B-frame AVI's pictures a decoder delay late; the AVI plays picture k at k frames in, with its sound.
+  it(
+    "keeps a B-frame AVI's sound on its pictures and every picture",
+    async () => {
+      const inputPath = path.join(workDir, "b-frames.avi");
+      const outputPath = path.join(workDir, "b-frames.out.mp4");
+      const flashVideo = "color=c=black:s=160x90:r=25:d=6,drawbox=enable='between(t,3,3.2)':x=0:y=0:w=160:h=90:color=white:t=fill";
+      const beepAtFlash = "aevalsrc=0.3*sin(2*PI*440*t)+between(t\\,3\\,3.2)*0.5*sin(2*PI*2000*t):s=48000:d=6";
+      await ffmpeg([
+        "-f",
+        "lavfi",
+        "-i",
+        flashVideo,
+        "-f",
+        "lavfi",
+        "-i",
+        beepAtFlash,
+        "-c:v",
+        "mpeg4",
+        "-bf",
+        "2",
+        "-q:v",
+        "2",
+        "-c:a",
+        "pcm_s16le",
+        inputPath,
+      ]);
+      const result = await editVideo(inputPath, outputPath);
+      expect(keptFrameCount(result)).toBe(150);
+      await expectRenderMatchesPlan(outputPath, result);
+      const flash_s = await firstMetadataValue(
+        outputPath,
+        ["-an", "-vf", "blackdetect=d=0.1:pix_th=0.5,metadata=mode=print:key=lavfi.black_end:file=-"],
+        "lavfi.black_end",
+      );
+      const beep_s = await firstMetadataValue(
+        outputPath,
+        ["-vn", "-af", "highpass=f=1500,highpass=f=1500,silencedetect=n=-30dB:d=0.5,ametadata=mode=print:key=lavfi.silence_end:file=-"],
+        "lavfi.silence_end",
+      );
+      expect(Math.abs(beep_s - flash_s)).toBeLessThan(AAC_FRAME_S / 2);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
   it(
     "keeps every frame when both tracks start later than zero",
     async () => {

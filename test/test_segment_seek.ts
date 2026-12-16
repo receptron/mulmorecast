@@ -97,11 +97,11 @@ describe("movieProbe", () => {
 });
 
 describe("movieVideoSource and buildSeekCheckArgs", () => {
-  it("opens the video at the seek point, probing further only when given a window", () => {
+  it("opens the video at the seek point, timing untimed frames, probing further only when given a window", () => {
     const plain = movieVideoSource({ inputPath: "/v/a b.ts", probe: undefined, pathStyle: "posix" }, 0.38);
-    expect(plain).toBe("movie=filename='/v/a b.ts':seek_point=0.38:streams=v");
+    expect(plain).toBe("movie=filename='/v/a b.ts':format_opts=fflags=+genpts:seek_point=0.38:streams=v");
     const widened = movieVideoSource({ inputPath: "/v/a.mkv", probe: { analyzeDuration_us: 11_021_000, probeSize_bytes: 9_000_000 }, pathStyle: "posix" }, 0);
-    expect(widened).toBe("movie=filename='/v/a.mkv':format_opts=analyzeduration=11021000\\\\:probesize=9000000:seek_point=0:streams=v");
+    expect(widened).toBe("movie=filename='/v/a.mkv':format_opts=fflags=+genpts\\\\:analyzeduration=11021000\\\\:probesize=9000000:seek_point=0:streams=v");
   });
 
   it("reads one frame of that source", () => {

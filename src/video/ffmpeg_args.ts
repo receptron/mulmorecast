@@ -8,7 +8,7 @@ const ANALYSIS_SAMPLE_RATE_HZ = 16_000;
 export const buildFirstFramesArgs = (inputPath: string, stream: "a:0" | "v:0", maxPackets?: number): string[] => [
   ...["-v", "error", "-select_streams", stream],
   ...(maxPackets === undefined ? [] : ["-read_intervals", `%+#${String(maxPackets)}`]),
-  ...["-show_entries", "frame=pts_time", "-of", "csv=p=0", inputPath],
+  ...["-show_entries", "frame=pts_time,best_effort_timestamp_time", "-of", "csv=p=0", inputPath],
 ];
 
 export const buildProbeArgs = (inputPath: string): string[] => [

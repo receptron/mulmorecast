@@ -2,7 +2,7 @@ import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn
 import { type FrameRate, framesDuration_s } from "./frame_grid.js";
 import { buildAlignedAudioFilters, buildLoudnormFilter, fadeFilters, JOIN_FADE_S, OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
 import { atempoFactors, countOutputFrames, type PlannedSegment } from "./segment_plan.js";
-import { type MovieSource, movieVideoSource } from "./segment_seek.js";
+import { type MovieSource, movieFramesFrom_s, movieVideoSource } from "./segment_seek.js";
 
 const QUIET_ARGS = ["-hide_banner", "-nostats", "-loglevel", "error", "-y"];
 const FLOAT_WAV_ARGS = ["-c:a", "pcm_f32le", "-rf64", "auto"];
@@ -65,8 +65,9 @@ export interface SegmentOpening {
 // made exactly the output frames long, holding the last frame if the source has fewer frames than the grid promises.
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
-  const start_s = timeline.videoStart_s + segment.source.first * frame_s - frame_s / 2;
-  const end_s = timeline.videoStart_s + (segment.source.last + 1) * frame_s - frame_s / 2;
+  const framesFrom_s = movieFramesFrom_s(timeline);
+  const start_s = framesFrom_s + segment.source.first * frame_s - frame_s / 2;
+  const end_s = framesFrom_s + (segment.source.last + 1) * frame_s - frame_s / 2;
   const opened = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},trim=start=${String(start_s)}:end=${String(end_s)}`;
   const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${String(segment.speed)}`;
   const grid = `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}`;

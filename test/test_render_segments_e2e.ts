@@ -54,6 +54,8 @@ const LATE_MKV_VIDEO_FRAMES = 150;
 const untimedAviPath = path.join(workDir, "untimed.avi");
 // MPEG-TS has no index, so a seek inside it lands a keyframe interval or more past its target.
 const numberedTsPath = path.join(workDir, "numbered.ts");
+// Numbered B-frame AVI: ffmpeg places its first picture a frame in, and its last has no timestamp at all.
+const numberedAviPath = path.join(workDir, "numbered.avi");
 // Numbered video starting past the probe's window, which the movie source must still find and seek in.
 const lateNumberedMkvPath = path.join(workDir, "late-numbered.mkv");
 // The same behind several megabytes of PCM, past the probe's byte limit as well as its time.
@@ -141,6 +143,10 @@ beforeAll(async () => {
   writeFileSync(midGopPath, readFileSync(midGopSource).subarray(MID_GOP_CUT_PACKETS * TS_PACKET_BYTES));
   await ffmpeg([...numberedWithBeep, numberedTsPath]);
   await ffmpeg([
+    ...["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND],
+    ...["-c:v", "mpeg4", "-bf", "2", "-q:v", "2", "-c:a", "pcm_s16le", numberedAviPath],
+  ]);
+  await ffmpeg([
     ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", NUMBERED_VIDEO],
     ...["-f", "lavfi", "-i", `sine=r=48000:d=${String(LATE_MKV_VIDEO_S + SOURCE_S + 1)}`, ...encode, "-c:a", "aac", lateNumberedMkvPath],
   ]);
@@ -215,6 +221,25 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
       // The beep at 0.6s of the source is 0.2s into the second segment, which starts 0.8s into the output.
       expect(Math.abs((await beepStart_s(outputPath)) - 1)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "renders a B-frame AVI's segments on the clock ffmpeg gives its frames, to its last frame",
+    async () => {
+      const result = await render("numbered-avi", [{ start_s: 0.4, end_s: 1, speed: 1 }], numberedAviPath);
+      const outputPath = path.join(workDir, "numbered-avi.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual(range(10, 24));
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+      // The AVI plays frame 10 at 0.4 s, with the beep at 0.6 s: ffmpeg's decoder delay must not move the sound.
+      expect(Math.abs((await beepStart_s(outputPath)) - 0.2)).toBeLessThan(AAC_FRAME_S / 2);
+      await render("numbered-avi-whole", [{ start_s: 0, end_s: SOURCE_S, speed: 1 }], numberedAviPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "numbered-avi-whole.mp4"))).toEqual(range(0, 59));
+      await render("numbered-avi-last", [{ start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed: 1 }], numberedAviPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "numbered-avi-last.mp4"))).toEqual([59]);
     },
     E2E_TIMEOUT_MS,
   );

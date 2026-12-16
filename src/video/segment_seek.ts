@@ -19,11 +19,14 @@ export interface SegmentSeek {
   lateFrom_s: number;
 }
 
+// Where the movie source puts the first video frame, from which its frames are counted.
+export const movieFramesFrom_s = (timeline: RenderTimeline): number => timeline.filterFramesFrom_s ?? timeline.videoStart_s;
+
 export const segmentSeek = (segment: PlannedSegment, timeline: RenderTimeline): SegmentSeek => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
   return {
     seek_s: Math.max(0, segment.source.first * frame_s - frame_s / 2),
-    lateFrom_s: timeline.videoStart_s + segment.source.first * frame_s + frame_s / 2,
+    lateFrom_s: movieFramesFrom_s(timeline) + segment.source.first * frame_s + frame_s / 2,
   };
 };
 
@@ -72,8 +75,11 @@ export interface MovieSource {
 }
 
 // The options are a dictionary inside one filter option, so their separator is escaped for both: the graph, then the filter.
+// genpts times the frames a demuxer leaves untimed (an AVI's last B-frame), which trim would otherwise drop.
 const formatOptions = (probe: MovieProbe | undefined): string =>
-  probe === undefined ? "" : `:format_opts=analyzeduration=${String(probe.analyzeDuration_us)}\\\\:probesize=${String(probe.probeSize_bytes)}`;
+  probe === undefined
+    ? ":format_opts=fflags=+genpts"
+    : `:format_opts=fflags=+genpts\\\\:analyzeduration=${String(probe.analyzeDuration_us)}\\\\:probesize=${String(probe.probeSize_bytes)}`;
 
 export const movieVideoSource = (source: MovieSource, seek_s: number): string => {
   const window = formatOptions(source.probe);

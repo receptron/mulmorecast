@@ -22,6 +22,9 @@ export interface RenderTimeline {
   // before the audio's was read have none, and their video start is the stream's reported one.
   audioStart_s?: number;
   videoDuration_s: number;
+  // Where ffmpeg's filters put the first video frame when it has no presentation time (an AVI with B-frames): its
+  // best-effort time, a decoder delay past the video start. Absent when the first frame has a time of its own.
+  filterFramesFrom_s?: number;
 }
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a
