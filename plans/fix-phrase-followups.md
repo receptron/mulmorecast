@@ -7,7 +7,8 @@ Follow-ups left by the review of #132.
 A space between two Latin words is a "space" boundary, and every such space cost the same. Avoiding a short caption
 could then win by parting a name with no pause (`I live in New / York and work`). A space between two Latin words that
 both start with a capital letter is now a "name" boundary, priced above a plain Latin space (`nameSpace` against
-`latinSpace` in `PHRASE_COSTS`), so a name stays together unless the line or a silence forces a cut. The pronoun "I"
+`latinSpace` in `PHRASE_COSTS`), so the search prefers to keep a name together; overflowing the line, running
+past the longest display time, or a silence can still part it. The pronoun "I"
 is capitalised anywhere, so it marks no name. Title-case text (Getting Started With Claude) reads as one long name and
 is cut less readily at its spaces; that is accepted, as such text is rare in speech transcripts. A pause between two
 Latin words still counts for nothing, so a name boundary is never cheapened by a hesitation.
