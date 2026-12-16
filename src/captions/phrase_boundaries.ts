@@ -43,12 +43,13 @@ const lexicalBoundaryAfter = (words: readonly TimedWord[], index: number): Phras
 
 // A pause counts only where the text also falls between words (Latin ones too) or phrases: there it is a phrase break,
 // and elsewhere (中 / 島, 皆さん / だけ) it is no pause at all, so it neither ends a caption nor puts a space in it.
-// Between two Latin words it makes only a word gap: a hesitation inside a name (Claude / Code) does not part it.
+// Between two Latin words it leaves the boundary as it is: a hesitation inside a name (Claude / Code) costs a cut there
+// no less than anywhere else in it.
 const withBoundary = (words: readonly TimedWord[], index: number, word: TimedWord): PhraseWord => {
   const lexical = lexicalBoundaryAfter(words, index);
   const pauseCounts = word.pauseAfter && lexical !== "particle" && lexical !== "none";
-  const atPause = lexical === "space" ? "word" : "phrase";
-  return { ...word, pauseAfter: pauseCounts, pauseHeard: word.pauseAfter, breakAfter: pauseCounts ? atPause : lexical };
+  const endsPhrase = pauseCounts && lexical !== "space";
+  return { ...word, pauseAfter: pauseCounts, pauseHeard: word.pauseAfter, breakAfter: endsPhrase ? "phrase" : lexical };
 };
 
 export const withBoundaries = (words: readonly TimedWord[]): PhraseWord[] => words.map((word, index) => withBoundary(words, index, word));

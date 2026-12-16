@@ -313,6 +313,35 @@ describe("joining a caption the next would leave unread", () => {
     expect(phraseCues(transcript)).toEqual(["昨日の夜", "東京大学の大学院生に聞いた話を", "紹介します"]);
   });
 
+  it("parts a sentence between other words than a name's, even at a hesitation inside the name", () => {
+    const transcript = wordsAt(
+      ["I", "like", "Claude", "Code", "today"],
+      [],
+      [
+        [0, 0.5],
+        [0.5, 1],
+        [1, 1.5],
+        [1.75, 2.25],
+        [2.25, 2.75],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["I like Claude Code", "today"]);
+  });
+
+  it("keeps a particle with its word over a short first caption and a second word gap", () => {
+    const transcript = wordsAt(
+      ["昨日の夜", "東京大学の大学院生", "に聞いたニュース", "本当に驚きました"],
+      [],
+      [
+        [0, 0.5],
+        [0.5, 1],
+        [1.2, 1.7],
+        [1.7, 2.2],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["昨日の夜", "東京大学の大学院生に聞いたニュース", "本当に驚きました"]);
+  });
+
   it("keeps a name that fits together across a hesitation inside it", () => {
     const transcript = wordsAt(
       ["Claude", "Code", "を使います"],

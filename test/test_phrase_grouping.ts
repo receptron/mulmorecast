@@ -165,8 +165,8 @@ describe("captionCost", () => {
   it.each<[string, Partial<CaptionShape>, number]>([
     ["a full caption ending between phrases", {}, 1],
     ["one ending between words", { last: wordAt("東京", 0, 1, "word") }, 11],
-    ["one ending before a particle at a heard pause", { last: wordAt("東京", 0, 1, "particle", true) }, 33],
-    ["one ending before a particle", { last: wordAt("東京", 0, 1, "particle") }, 61],
+    ["one ending before a particle at a heard pause", { last: wordAt("東京", 0, 1, "particle", true) }, 43],
+    ["one ending before a particle", { last: wordAt("東京", 0, 1, "particle") }, 65],
     ["one ending between two Latin words", { last: wordAt("Claude", 0, 1, "space") }, 101],
     ["one ending inside a word", { last: wordAt("中", 0, 1, "none") }, 10_001],
     ["a short one", { chars: 4 }, 21],
@@ -236,18 +236,26 @@ describe("groupPhraseWords", () => {
     expect(groupPhraseWords(words, phrase)).toEqual([words]);
   });
 
+  // 0.35 - 0.3 rounds to just under 0.05, so a start read off that subtraction would wrongly count as too late.
+  it("keeps a caption shown exactly long enough to read before the next", () => {
+    const words = [wordAt("東京大学大学院生", 0.05, 0.35, "phrase"), wordAt("大阪大学大学院生", 0.35, 1, "phrase")];
+    expect(groupPhraseWords(words, narrow)).toEqual([[words[0]], [words[1]]]);
+  });
+
   it("keeps the last caption even when it cannot be read", () => {
     const words = [wordAt("a", 0, 0.1, "phrase"), wordAt("b", 0.1, 0.2, "phrase")];
     expect(groupPhraseWords(words, { ...phrase, minDisplay_s: 0.1 }).flat()).toEqual(words);
   });
 
-  // Trying every start for every end takes minutes on each of these; the search reads the best of the starts over the
-  // line from range minimums instead.
+  // Trying every start for every end takes minutes on each of these; the search skips starts too late to be read and
+  // reads the best of the other starts over the line from range minimums.
   it.each([
     ["only cut inside its words", (index: number) => wordAt("東", index * 0.5, index * 0.5 + 0.5, "none")],
     ["of word gaps", (index: number) => wordAt("東京", index / 10, index / 10 + 0.1, "word")],
     ["crowded onto one moment", (index: number) => (index === 0 ? wordAt("東", 0, 0.5, "none") : wordAt("東", 1, 1.5, "none"))],
     ["crowded into one second", (index: number) => wordAt("東", index / LONG_RUN, index / LONG_RUN + 0.5, "none")],
+    ["of word gaps crowded onto one moment", (index: number) => (index === 0 ? wordAt("東京", 0, 0.5, "word") : wordAt("東京", 1, 1.5, "word"))],
+    ["of word gaps crowded into one second", (index: number) => wordAt("東京", index / LONG_RUN, index / LONG_RUN + 0.5, "word")],
   ])(
     "searches a long run %s in about linear time",
     (_name, wordAtIndex) => {

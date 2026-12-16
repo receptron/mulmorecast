@@ -15,8 +15,8 @@ const PHRASE_COSTS = {
   joined: 5,
   wordGap: 10,
   short: 20,
-  pausedParticle: 32,
-  particle: 60,
+  pausedParticle: 42,
+  particle: 64,
   latinSpace: 100,
   overflowPerChar: 200,
   overlongPerSecond: 200,
@@ -94,7 +94,30 @@ interface Search {
   silencesBefore: number[];
   // The latest start among the first i words: no caption starting among them starts later, even out of order.
   latestStart_s: number[];
+  // At level k, the earliest start among the 2^k words from each index: whole runs of late starts are skipped at once.
+  earliestStarts_s: number[][];
 }
+
+const earliestStartLevels = (words: readonly PhraseWord[]): number[][] => {
+  const levels = [words.map((word) => word.start_s)];
+  // A loop, as each level is built from the one before.
+  for (let size = 1; size * 2 <= words.length; size *= 2) {
+    const below = levels.at(-1) ?? [];
+    levels.push(below.slice(0, below.length - size).map((start_s, index) => Math.min(start_s, below.at(index + size) ?? start_s)));
+  }
+  return levels;
+};
+
+// The last index at or before highest whose word starts no later than limit_s, or -1.
+const lastStartingBy = (search: Search, highest: number, limit_s: number): number => {
+  const position = { end: highest + 1 };
+  search.earliestStarts_s.toReversed().forEach((earliest, index) => {
+    const size = 2 ** (search.earliestStarts_s.length - 1 - index);
+    const blockStart = position.end - size;
+    position.end = blockStart >= 0 && (earliest.at(blockStart) ?? Number.NEGATIVE_INFINITY) > limit_s ? blockStart : position.end;
+  });
+  return position.end - 1;
+};
 
 const searchOf = (words: readonly PhraseWord[], options: CueOptions): Search => ({
   words,
@@ -110,6 +133,7 @@ const searchOf = (words: readonly PhraseWord[], options: CueOptions): Search => 
     },
     [Number.NEGATIVE_INFINITY],
   ),
+  earliestStarts_s: earliestStartLevels(words),
 });
 
 const lineLimitOf = (options: CueOptions): number => options.maxLineChars * options.maxLines;
@@ -164,7 +188,15 @@ interface Ending {
   // Its last word's end, or the next caption's start if that is sooner: where it is taken down unless it is short.
   cappedEnd_s: number;
   endsStretch: boolean;
+  // A caption starting later than this cannot be read before the next starts; slightly late, so rounding skips none.
+  latestReadableStart_s: number;
 }
+
+// Rounding in a subtraction of seconds is far below this.
+const READABLE_MARGIN_S = 1e-9;
+
+const latestReadableStart = (nextStart_s: number, options: CueOptions): number =>
+  options.minDisplay_s >= MIN_READABLE_S ? nextStart_s - MIN_READABLE_S + READABLE_MARGIN_S : Number.POSITIVE_INFINITY;
 
 const endingAt = (search: Search, end: number): Ending | undefined => {
   const { words, options } = search;
@@ -180,6 +212,7 @@ const endingAt = (search: Search, end: number): Ending | undefined => {
     nextStart_s,
     cappedEnd_s: Math.min(last.end_s, nextStart_s),
     endsStretch: next === undefined || isLongSilence(last, next, options),
+    latestReadableStart_s: latestReadableStart(nextStart_s, options),
   };
 };
 
@@ -329,16 +362,29 @@ const costFrom = (search: Search, settled: Settled, start: number, ending: Endin
   return shape === undefined ? Number.POSITIVE_INFINITY : before.cost + captionCost(shape, search.options);
 };
 
-const reachedBefore = (settled: Settled, index: number): number => (index > 0 ? (settled.lastReached.at(index - 1) ?? -1) : -1);
+// The latest start before index that some split reaches and whose word starts in time to be read, or one at or
+// below lowest, or -1. Runs of starts too late to read are skipped whole, so words crowded onto one moment cost little.
+const candidateBefore = (search: Search, settled: Settled, ending: Ending, index: number, lowest: number): number => {
+  const probe = { index: index - 1 };
+  // A loop, as each step skips to the next start that may qualify and stops at the first that does.
+  for (;;) {
+    const reached = probe.index >= 0 ? (settled.lastReached.at(probe.index) ?? -1) : -1;
+    const starting = reached > lowest ? lastStartingBy(search, reached, ending.latestReadableStart_s) : reached;
+    if (starting === reached) {
+      return reached;
+    }
+    probe.index = starting;
+  }
+};
 
 // The cheapest reached start after lowest, tried nearest first; the search stops once no earlier start can cost less.
 const nearestBest = (search: Search, settled: Settled, ending: Ending, lowest: number): Choice => {
   const found = { best: NO_CHOICE };
   // A loop, so the search stops near the end instead of building every start.
   for (
-    let start = reachedBefore(settled, ending.end);
+    let start = candidateBefore(search, settled, ending, ending.end, lowest);
     start > lowest && leastCostFrom(search, start, ending) < found.best.cost;
-    start = reachedBefore(settled, start)
+    start = candidateBefore(search, settled, ending, start, lowest)
   ) {
     const cost = costFrom(search, settled, start, ending);
     found.best = cost < found.best.cost ? { cost, start } : found.best;
@@ -358,7 +404,7 @@ const cheapestBetween = (search: Search, settled: Settled, ending: Ending, span:
   const pending = [span];
   // A loop over the spans still to search, each skipped once nothing in it can beat the best.
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { high } = next;
+    const high = lastStartingBy(search, next.high, ending.latestReadableStart_s);
     const cheapest = cheapestUntimedIn(settled, next.low, high);
     const bound = cheapest.cost + untimedEnd;
     if (bound < found.best.cost - SUM_TOLERANCE) {
