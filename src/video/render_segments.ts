@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { renderFileAtomic } from "../atomic_write.js";
 import { runWithAbortSignal } from "../command_signal.js";
 import { runReportedStep, type StepControl, type StepProgress } from "../reported_step.js";
 import { type CommandRunner, runCommand } from "../run_command.js";
+import { hostPathStyle } from "../captions/burn_args.js";
+import { checkSeeks } from "./check_seeks.js";
 import { inPass } from "./edit_video.js";
 import { type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
 import { toRenderTimeline } from "./probe.js";
@@ -19,6 +21,7 @@ import {
   buildSegmentVideoScript,
 } from "./segment_filter.js";
 import { countOutputFrames, type PlannedSegment, type PlayedSegment, planSegments } from "./segment_plan.js";
+import { type MovieProbe, movieProbe, videoStartsLate } from "./segment_seek.js";
 
 export type SegmentRenderStep = "probe" | "audio" | "video";
 
@@ -44,6 +47,7 @@ interface SegmentRender {
   request: SegmentRenderRequest;
   planned: PlannedSegment[];
   timeline: RenderTimeline;
+  containerStart_s: number | undefined;
   workDir: string;
   run: CommandRunner;
 }
@@ -89,10 +93,27 @@ const renderInto = async (outputPath: string, render: (tempPath: string) => Prom
   }
 };
 
+// Only a video that starts after another track needs a wider probe. Its size is best effort: an input ffmpeg can open is not
+// always a file here (a URL, or a runner that works elsewhere), and then the byte limit stays ffmpeg's own.
+const sizeOf_bytes = async (inputPath: string): Promise<number> => {
+  try {
+    return (await stat(inputPath)).size;
+  } catch {
+    return 0;
+  }
+};
+
+const probeFor = async (render: SegmentRender): Promise<MovieProbe | undefined> => {
+  const { request, timeline, containerStart_s } = render;
+  return videoStartsLate(timeline, containerStart_s) ? movieProbe(timeline, containerStart_s, await sizeOf_bytes(request.inputPath)) : undefined;
+};
+
 const renderVideo = async (render: SegmentRender, audioPath: string | undefined): Promise<void> => {
   const { request, planned, timeline, workDir, run } = render;
   const scriptPath = path.join(workDir, "video-filter.txt");
-  await writeFile(scriptPath, buildSegmentVideoScript(planned, request.inputPath, timeline, audioPath !== undefined));
+  const source = { inputPath: request.inputPath, probe: await probeFor(render), pathStyle: hostPathStyle() };
+  const seeks_s = await checkSeeks(run, source, planned, timeline);
+  await writeFile(scriptPath, buildSegmentVideoScript(planned, { source, seeks_s }, timeline, audioPath !== undefined));
   await renderInto(request.outputPath, async (tempPath) =>
     inPass("video", run("ffmpeg", buildSegmentVideoArgs(scriptPath, audioPath, tempPath, timeline.frameRate))),
   );
@@ -112,7 +133,7 @@ const renderInWorkDir = async (request: SegmentRenderRequest, run: CommandRunner
   const planned = planSegments(request.segments, timeline.frameRate, timeline.videoDuration_s);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-segments-"));
   try {
-    return await renderPlanned({ request, planned, timeline, workDir, run }, probe.hasAudio);
+    return await renderPlanned({ request, planned, timeline, containerStart_s: probe.containerStart_s, workDir, run }, probe.hasAudio);
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }

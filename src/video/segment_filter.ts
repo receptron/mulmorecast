@@ -2,6 +2,7 @@ import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn
 import { type FrameRate, framesDuration_s } from "./frame_grid.js";
 import { buildAlignedAudioFilters, buildLoudnormFilter, fadeFilters, JOIN_FADE_S, OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
 import { atempoFactors, countOutputFrames, type PlannedSegment } from "./segment_plan.js";
+import { type MovieSource, movieVideoSource } from "./segment_seek.js";
 
 const QUIET_ARGS = ["-hide_banner", "-nostats", "-loglevel", "error", "-y"];
 const FLOAT_WAV_ARGS = ["-c:a", "pcm_f32le", "-rf64", "auto"];
@@ -52,17 +53,21 @@ export const buildLoudnessPassArgs = (joinedPath: string, audioPath: string): st
   ...["-i", joinedPath, "-af", `${buildLoudnormFilter()},aresample=${String(OUTPUT_SAMPLE_RATE_HZ)}`, ...FLOAT_WAV_ARGS, audioPath],
 ];
 
-// Each segment opens the input itself, as the audio does. The seek point counts from the container's start, which is
-// never after the video's, so it lands at or before the segment; trim then keeps exactly its frames by their own
-// timestamps (half a frame early, so rounding cannot drop the first), whether the video starts late or before zero.
-// The frames are retimed by the speed, put on the frame grid (which also gives tpad the rate it needs), and made exactly
-// the output frames long, holding the last frame if the source has fewer frames than the grid promises.
-const segmentVideoChain = (segment: PlannedSegment, index: number, inputPath: string, timeline: RenderTimeline, pathStyle: PathStyle): string => {
+// How each segment opens the input: the seek points were checked to land at or before each segment's first frame.
+export interface SegmentOpening {
+  source: MovieSource;
+  seeks_s: readonly number[];
+}
+
+// Each segment opens the input itself, as the audio does, at its checked seek point; trim then keeps exactly its frames
+// by their own timestamps (half a frame early, so rounding cannot drop the first), whether the video starts late or
+// before zero. The frames are retimed by the speed, put on the frame grid (which also gives tpad the rate it needs), and
+// made exactly the output frames long, holding the last frame if the source has fewer frames than the grid promises.
+const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
-  const seek_s = Math.max(0, segment.source.first * frame_s - frame_s / 2);
   const start_s = timeline.videoStart_s + segment.source.first * frame_s - frame_s / 2;
   const end_s = timeline.videoStart_s + (segment.source.last + 1) * frame_s - frame_s / 2;
-  const opened = `movie=filename=${quoteFilterPath(inputPath, pathStyle)}:seek_point=${String(seek_s)}:streams=v,trim=start=${String(start_s)}:end=${String(end_s)}`;
+  const opened = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},trim=start=${String(start_s)}:end=${String(end_s)}`;
   const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${String(segment.speed)}`;
   const grid = `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}`;
   return `${opened},${retime},${grid},tpad=stop_mode=clone:stop=-1,trim=end_frame=${String(segment.outputFrames)}[v${String(index)}];`;
@@ -70,18 +75,12 @@ const segmentVideoChain = (segment: PlannedSegment, index: number, inputPath: st
 
 // The audio, when there is one, is the only input and is made exactly as long as the frames: a fixed end lets the
 // render stop without -shortest's race, as the edit render does.
-export const buildSegmentVideoScript = (
-  planned: readonly PlannedSegment[],
-  inputPath: string,
-  timeline: RenderTimeline,
-  hasAudio: boolean,
-  pathStyle: PathStyle = hostPathStyle(),
-): string => {
+export const buildSegmentVideoScript = (planned: readonly PlannedSegment[], opening: SegmentOpening, timeline: RenderTimeline, hasAudio: boolean): string => {
   const labels = planned.map((_segment, index) => `[v${String(index)}]`).join("");
   const duration_s = String(framesDuration_s(countOutputFrames(planned), timeline.frameRate));
   const join = `${labels}concat=n=${String(planned.length)}:v=1:a=0[v]`;
   const audio = `[0:a:0]apad=whole_dur=${duration_s},atrim=duration=${duration_s}[a]`;
-  const chains = planned.map((segment, index) => segmentVideoChain(segment, index, inputPath, timeline, pathStyle));
+  const chains = planned.map((segment, index) => segmentVideoChain(segment, index, opening, timeline));
   return [...chains, ...(hasAudio ? [`${join};`, audio] : [join])].join("\n");
 };
 
