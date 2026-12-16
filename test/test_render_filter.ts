@@ -95,7 +95,7 @@ describe("buildAudioFilterScript", () => {
   });
 
   it("normalizes loudness and resamples back to 48 kHz", () => {
-    expect(script).toContain("loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]");
+    expect(script).toContain("loudnorm=I=-14:TP=-1.5:LRA=11,aeval=exprs='if(isnan(val(ch))+isinf(val(ch)),0,val(ch))':c=same,aresample=48000[a]");
   });
 
   it("uses a custom loudness target", () => {

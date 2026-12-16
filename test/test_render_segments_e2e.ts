@@ -24,6 +24,7 @@ const BEEP_AT_S = 0.6;
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-segments-e2e-"));
 const sourcePath = path.join(workDir, "numbered.mp4");
 const silentPath = path.join(workDir, "silent.mp4");
+const mutePath = path.join(workDir, "mute.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
 const sharedStartPath = path.join(workDir, "shared-start.mov");
@@ -80,6 +81,8 @@ beforeAll(async () => {
   const encode = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12"];
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", sourcePath]);
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, silentPath]);
+  // An audio track that is digital silence throughout.
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", ...encode, "-c:a", "aac", "-shortest", mutePath]);
   // The video stream starts after the audio and the container, so frame times are offset from the file's start.
   await ffmpeg([
     "-itsoffset",
@@ -382,6 +385,17 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       const probe = await probeRecording(runCommand, fixture());
       await runCommand("ffmpeg", buildExtractAudioArgs(fixture(), wavPath, toRenderTimeline(probe)));
       expect(Math.abs((await beepStart_s(wavPath)) - beep_s)).toBeLessThan(FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "renders a segment whose audio is silent throughout",
+    async () => {
+      const result = await render("mute", [{ start_s: 0.4, end_s: 1, speed: 1 }], mutePath);
+      expect(result.hasAudio).toBe(true);
+      expect(await sourceFrameNumbers(path.join(workDir, "mute.mp4"))).toEqual(range(10, 24));
+      expect(await streamDurations_s(path.join(workDir, "mute.mp4"))).toHaveLength(2);
     },
     E2E_TIMEOUT_MS,
   );

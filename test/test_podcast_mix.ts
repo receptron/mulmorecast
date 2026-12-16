@@ -37,7 +37,9 @@ describe("buildPodcastFilterScript", () => {
     const script = buildPodcastFilterScript(layout);
     expect(script).toContain("aevalsrc=0:channel_layout=stereo:sample_rate=48000:duration=0.500000,aformat=sample_fmts=fltp[piece1]");
     const labels = layout.pieces.map((_piece, index) => `[piece${String(index)}]`).join("");
-    expect(script.split(";\n").at(-1)).toBe(`${labels}concat=n=${String(layout.pieces.length)}:v=0:a=1,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100[out]`);
+    expect(script.split(";\n").at(-1)).toBe(
+      `${labels}concat=n=${String(layout.pieces.length)}:v=0:a=1,loudnorm=I=-16:TP=-1.5:LRA=11,aeval=exprs='if(isnan(val(ch))+isinf(val(ch)),0,val(ch))':c=same,aresample=44100[out]`,
+    );
   });
 
   it("links every label once: each is written by one filter and read by one other", () => {
