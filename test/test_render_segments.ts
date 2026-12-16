@@ -222,6 +222,15 @@ describe("renderSegments", () => {
     expect(fake.commands.some((command) => command.join(" ").includes("video-filter"))).toBe(false);
   });
 
+  it("steps back past a refused seek to one that lands in time", async () => {
+    const fake = fakeRun(true, undefined, "0", (seek_s) =>
+      seek_s > 1.5 ? Promise.reject(new Error("could not seek to position")) : Promise.resolve(`${String(seek_s)}\n`),
+    );
+    await renderSegments(request("refused-once", { segments: [{ start_s: 2, end_s: 2.4, speed: 1 }] }), fake.run);
+    const videoScript = fake.commands.filter((command) => command[0] === "script").at(-1)?.[1] ?? "";
+    expect(videoScript.match(/seek_point=[\d.]+/gu)).toEqual(["seek_point=0.98"]);
+  });
+
   it("opens a segment from the start when every seek is refused", async () => {
     const fake = fakeRun(true, undefined, "0", () => Promise.reject(new Error("could not seek to position")));
     await renderSegments(request("refused"), fake.run);

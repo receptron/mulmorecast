@@ -19,8 +19,9 @@ the seek lands at or before the segment. It does not always:
   #140's). Checks are cached by seek point. A cancel is not taken as a failed
   seek. The pure parts (the candidates, the in-time rule, the source text, the check's arguments) live in
   `src/video/segment_seek.ts`; the checks run in the video step.
-- When the video's first frame comes after the audio's, the `movie` source probes that much further in time than
-  ffmpeg's default, and through the whole file in bytes (`format_opts=analyzeduration=…\\:probesize=…`, the separator escaped once for the graph and once for the filter), so a stream
+- When the video's first frame comes after the audio's, or after the container's start (another track, such as a
+  second audio track, can start the file), the `movie` source probes that much further in time than ffmpeg's default
+  (from the earlier of the two), and through the whole file in bytes when its size can be read (`format_opts=analyzeduration=…\\:probesize=…`, the separator escaped once for the graph and once for the filter), so a stream
   that starts late is found even behind several megabytes of audio. Reading stops once every stream is found. The same source text is used
   for the check and the render.
 

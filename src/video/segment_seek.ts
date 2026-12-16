@@ -35,23 +35,35 @@ export const seekCandidates = (seek_s: number): number[] => (seek_s <= 0 ? [0] :
 // A first frame without a time cannot be placed, so it is not trusted.
 export const landsInTime = (frame: FirstFrame, seek: SegmentSeek): boolean => frame.decoded && frame.time_s !== undefined && frame.time_s < seek.lateFrom_s;
 
-export const videoStartsAfterAudio = (timeline: RenderTimeline): boolean =>
-  timeline.audioStart_s !== undefined && timeline.videoStart_s > timeline.audioStart_s;
+// The earliest point the movie source reads from before it reaches the video: the audio, or any other track the
+// container starts earlier (a second audio track counts though it is not used).
+const probeFrom_s = (timeline: RenderTimeline, containerStart_s: number | undefined): number | undefined => {
+  const starts_s = [timeline.audioStart_s, containerStart_s].filter((start_s) => start_s !== undefined);
+  return starts_s.length === 0 ? undefined : Math.min(...starts_s);
+};
+
+export const videoStartsLate = (timeline: RenderTimeline, containerStart_s: number | undefined): boolean => {
+  const from_s = probeFrom_s(timeline, containerStart_s);
+  return from_s !== undefined && timeline.videoStart_s > from_s;
+};
 
 export interface MovieProbe {
   analyzeDuration_us: number;
   probeSize_bytes: number;
 }
 
-// The movie source cannot set up a stream whose format it did not find, so where the video starts after the audio it
-// looks that much further in time, and through the whole file in bytes (reading stops once every stream is found).
-export const movieProbe = (timeline: RenderTimeline, fileSize_bytes: number): MovieProbe | undefined =>
-  videoStartsAfterAudio(timeline)
-    ? {
-        analyzeDuration_us: Math.ceil((timeline.videoStart_s - (timeline.audioStart_s ?? 0) + DEFAULT_ANALYZE_S) * MICROSECONDS_PER_S),
+// The movie source cannot set up a stream whose format it did not find, so where the video starts after another track
+// it looks that much further in time, and through the whole file in bytes when its size is known (reading stops once
+// every stream is found).
+export const movieProbe = (timeline: RenderTimeline, containerStart_s: number | undefined, fileSize_bytes: number): MovieProbe | undefined => {
+  const from_s = probeFrom_s(timeline, containerStart_s);
+  return from_s === undefined || timeline.videoStart_s <= from_s
+    ? undefined
+    : {
+        analyzeDuration_us: Math.ceil((timeline.videoStart_s - from_s + DEFAULT_ANALYZE_S) * MICROSECONDS_PER_S),
         probeSize_bytes: Math.max(DEFAULT_PROBE_BYTES, fileSize_bytes),
-      }
-    : undefined;
+      };
+};
 
 export interface MovieSource {
   inputPath: string;

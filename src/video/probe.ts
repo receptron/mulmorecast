@@ -14,6 +14,8 @@ export interface ProbeResult {
   videoStart_s: number;
   // When the first audio sample plays; undefined when there is no audio track.
   audioStart_s: number | undefined;
+  // Where the container's earliest stream starts, any track; absent when it reports none.
+  containerStart_s?: number;
 }
 
 const readPositive = (value: unknown): number | undefined => {
@@ -60,7 +62,12 @@ const readStart_s = (stream: Record<string, unknown>): number => {
   return Number.isFinite(start_s) ? start_s : 0;
 };
 
-// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,start_time,duration:format=duration -of json`.
+const readContainerStart = (format: unknown): { containerStart_s?: number } => {
+  const start_s = isRecord(format) ? Number(format["start_time"]) : Number.NaN;
+  return Number.isFinite(start_s) ? { containerStart_s: start_s } : {};
+};
+
+// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time -of json`.
 export const parseProbe = (json: string): ProbeResult => {
   const parsed: unknown = JSON.parse(json);
   if (!isRecord(parsed)) {
@@ -77,6 +84,7 @@ export const parseProbe = (json: string): ProbeResult => {
     frameRate: readFrameRate(videoStream),
     videoStart_s: readStart_s(videoStream),
     audioStart_s: audioStream === undefined ? undefined : readStart_s(audioStream),
+    ...readContainerStart(parsed["format"]),
   };
 };
 

@@ -53,7 +53,8 @@ with no frame, and a speed that is not a number above zero are refused, naming t
   fits. It seeks to where the segment starts and keeps its frames by their timestamps. Each seek is first tried on its
   own (one `ffprobe` reading a single frame): where it lands past the segment's first frame, as in MPEG-TS, or is
   refused, it seeks 1, 2, 4, … seconds earlier, and at worst reads the recording from the start. A video stream that
-  starts after the audio is looked for that much further into the file than ffmpeg's default.
+  starts after another track (the audio, or any track the file starts with) is looked for that much further into the
+  file than ffmpeg's default.
 - The edited transcript is not written. `remapTranscriptToSegments(transcript, result.segments, result.frameRate)`
   moves the recording's transcript onto the render's clock, so the steps that take the edited video (captions first)
   can read it: the segments in play order, a part played twice said twice, and each word timed by the frames the render

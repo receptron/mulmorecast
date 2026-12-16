@@ -58,6 +58,8 @@ const lateNumberedMkvPath = path.join(workDir, "late-numbered.mkv");
 // The same behind several megabytes of PCM, past the probe's byte limit as well as its time.
 const latePcmMkvPath = path.join(workDir, "late-pcm.mkv");
 const PCM_RATE_HZ = 192_000;
+// The same with two audio tracks: the one used starts a second before the video, the other at the start of the file.
+const twoAudioMkvPath = path.join(workDir, "two-audio.mkv");
 const UNTIMED_AVI_FRAMES = 150;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
@@ -144,6 +146,12 @@ beforeAll(async () => {
     ...["-f", "lavfi", "-i", `sine=r=${String(PCM_RATE_HZ)}:d=${String(LATE_MKV_VIDEO_S + SOURCE_S + 1)}`, "-ac", "2"],
     ...[...encode, "-c:a", "pcm_s24le", latePcmMkvPath],
   ]);
+  await ffmpeg([
+    ...["-itsoffset", String(LATE_MKV_VIDEO_S + 2), "-f", "lavfi", "-i", NUMBERED_VIDEO],
+    ...["-itsoffset", String(LATE_MKV_VIDEO_S + 1), "-f", "lavfi", "-i", `sine=r=48000:d=${String(SOURCE_S + 2)}`],
+    ...["-f", "lavfi", "-i", `sine=r=48000:d=${String(LATE_MKV_VIDEO_S + SOURCE_S + 3)}`, "-map", "0", "-map", "1", "-map", "2"],
+    ...[...encode, "-c:a", "aac", twoAudioMkvPath],
+  ]);
   await ffmpeg([...numberedWithBeep, "-vf", `setpts=${jump}`, "-af", `asetpts=${jump}`, "-fps_mode", "passthrough", "-mpegts_copyts", "1", jumpTsPath]);
 }, E2E_TIMEOUT_MS);
 
@@ -226,6 +234,7 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
   it.each([
     ["the probe's window", "late-numbered", () => lateNumberedMkvPath],
     ["the probe's window and byte limit", "late-pcm", () => latePcmMkvPath],
+    ["the probe's window behind a second audio track", "two-audio", () => twoAudioMkvPath],
   ])(
     "renders a segment of a Matroska video that starts past %s, where seeking near it is refused",
     async (_name, name, fixture) => {

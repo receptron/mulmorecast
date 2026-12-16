@@ -64,23 +64,35 @@ describe("landsInTime", () => {
 
 describe("movieProbe", () => {
   it.each([
-    ["no audio start", timeline(), 1000, undefined],
-    ["video before the audio", timeline({ videoStart_s: 0.2, audioStart_s: 0.3 }), 1000, undefined],
-    ["video with the audio", timeline({ videoStart_s: 0.3, audioStart_s: 0.3 }), 1000, undefined],
+    ["no audio or container start", timeline(), undefined, 1000, undefined],
+    ["video before the audio", timeline({ videoStart_s: 0.2, audioStart_s: 0.3 }), undefined, 1000, undefined],
+    ["video with the audio", timeline({ videoStart_s: 0.3, audioStart_s: 0.3 }), undefined, 1000, undefined],
+    ["video with the container", timeline({ videoStart_s: 1.4 }), 1.4, 1000, undefined],
     [
       "video 6 s after the audio in a small file",
       timeline({ videoStart_s: 6, audioStart_s: -0.021 }),
+      undefined,
       1000,
       { analyzeDuration_us: 11_021_000, probeSize_bytes: 5_000_000 },
     ],
     [
       "video 6 s after the audio in a large file",
       timeline({ videoStart_s: 6, audioStart_s: 0 }),
+      0,
       11_536_195,
       { analyzeDuration_us: 11_000_000, probeSize_bytes: 11_536_195 },
     ],
-  ])("with %s gives %j", (_name, given, size, expected) => {
-    expect(movieProbe(given, size)).toEqual(expected);
+    // A second audio track from the start of the file: the used one starts only a second before the video.
+    [
+      "video 1 s after the audio, 8 s after the container",
+      timeline({ videoStart_s: 8, audioStart_s: 6.979 }),
+      -0.021,
+      1000,
+      { analyzeDuration_us: 13_021_000, probeSize_bytes: 5_000_000 },
+    ],
+    ["video 2 s after the container, no audio", timeline({ videoStart_s: 2 }), 0, 1000, { analyzeDuration_us: 7_000_000, probeSize_bytes: 5_000_000 }],
+  ])("with %s gives %j", (_name, given, containerStart_s, size, expected) => {
+    expect(movieProbe(given, containerStart_s, size)).toEqual(expected);
   });
 });
 
