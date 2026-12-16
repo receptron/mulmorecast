@@ -65,23 +65,27 @@ export interface SegmentOpening {
 // made exactly the output frames long, holding the last frame if the source has fewer frames than the grid promises.
 // fps drops the last frame of a stream that ends at that frame's own time, as the file's end does; one clone of it from
 // tpad, which still has the source's rate here, keeps it, and eof_action=pass keeps it where a fast segment's retiming
-// leaves less than one slot. The cap at the end removes the clone where it is surplus.
+// leaves less than one slot. The cap at the end removes the clone where it is surplus. The clone extends the stream by
+// one source tick, which a time base of whole frames would round to nothing once divided by the speed, so the retime
+// counts in microseconds.
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
   const start_s = timeline.videoStart_s + segment.source.first * frame_s - frame_s / 2;
   const end_s = timeline.videoStart_s + (segment.source.last + 1) * frame_s - frame_s / 2;
-  const opened = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},trim=start=${String(start_s)}:end=${String(end_s)},tpad=stop_mode=clone:stop=1`;
+  const opened = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},trim=start=${String(start_s)}:end=${String(end_s)},tpad=stop_mode=clone:stop=1,settb=AVTB`;
   const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${String(segment.speed)}`;
   const grid = `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}:eof_action=pass`;
   return `${opened},${retime},${grid},tpad=stop_mode=clone:stop=-1,trim=end_frame=${String(segment.outputFrames)}[v${String(index)}];`;
 };
 
 // The audio, when there is one, is the only input and is made exactly as long as the frames: a fixed end lets the
-// render stop without -shortest's race, as the edit render does.
+// render stop without -shortest's race, as the edit render does. The joined frames are retimed by their index, as each
+// segment already holds exactly its frames: concat does not advance past a one-frame segment, so their times collide.
 export const buildSegmentVideoScript = (planned: readonly PlannedSegment[], opening: SegmentOpening, timeline: RenderTimeline, hasAudio: boolean): string => {
   const labels = planned.map((_segment, index) => `[v${String(index)}]`).join("");
   const duration_s = String(framesDuration_s(countOutputFrames(planned), timeline.frameRate));
-  const join = `${labels}concat=n=${String(planned.length)}:v=1:a=0[v]`;
+  const rate = timeline.frameRate;
+  const join = `${labels}concat=n=${String(planned.length)}:v=1:a=0,setpts=N*${String(rate.denominator)}/(${String(rate.numerator)}*TB)[v]`;
   const audio = `[0:a:0]apad=whole_dur=${duration_s},atrim=duration=${duration_s}[a]`;
   const chains = planned.map((segment, index) => segmentVideoChain(segment, index, opening, timeline));
   return [...chains, ...(hasAudio ? [`${join};`, audio] : [join])].join("\n");

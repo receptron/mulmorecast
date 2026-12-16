@@ -24,6 +24,8 @@ const BEEP_AT_S = 0.6;
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-segments-e2e-"));
 const sourcePath = path.join(workDir, "numbered.mp4");
 const silentPath = path.join(workDir, "silent.mp4");
+// Timestamps counted in whole frames (1/25 s): a frame's worth of time divided by a speed rounds to nothing.
+const coarsePath = path.join(workDir, "coarse.mp4");
 const mutePath = path.join(workDir, "mute.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
@@ -81,6 +83,7 @@ beforeAll(async () => {
   const encode = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12"];
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", sourcePath]);
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, silentPath]);
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", "-video_track_timescale", "25", coarsePath]);
   // An audio track that is digital silence throughout.
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", ...encode, "-c:a", "aac", "-shortest", mutePath]);
   // The video stream starts after the audio and the container, so frame times are offset from the file's start.
@@ -255,17 +258,48 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     E2E_TIMEOUT_MS,
   );
 
-  it.each([2.5, 4])(
-    "keeps the last frame alone at %fx, joined to other segments with the audio as long",
-    async (speed) => {
-      const name = `tail-fast-${String(speed)}`;
-      const result = await render(name, [
-        { start_s: 1.96, end_s: SOURCE_S, speed: 1 },
-        { start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed },
-        { start_s: 0, end_s: 0.4, speed: 1 },
-      ]);
+  it.each([
+    ["an MP4", 2.5, () => sourcePath],
+    ["an MP4", 4, () => sourcePath],
+    ["an MP4 timed in whole frames", 2, () => coarsePath],
+    ["an MP4 timed in whole frames", 4, () => coarsePath],
+  ])(
+    "keeps the last frame of %s alone at %fx, joined to other segments with the audio as long",
+    async (_name, speed, fixture) => {
+      const name = `tail-fast-${path.basename(fixture(), ".mp4")}-${String(speed)}`;
+      const result = await render(
+        name,
+        [
+          { start_s: 1.96, end_s: SOURCE_S, speed: 1 },
+          { start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed },
+          { start_s: 0, end_s: 0.4, speed: 1 },
+        ],
+        fixture(),
+      );
       const outputPath = path.join(workDir, `${name}.mp4`);
       expect(await sourceFrameNumbers(outputPath)).toEqual([...range(49, 59), 59, ...range(0, 9)]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  // Each one-frame segment starts at time zero, so the joined frames would share times and the output rate drop them.
+  it(
+    "keeps every copy of a one-frame segment repeated back to back",
+    async () => {
+      const lastFrame = { start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed: 4 };
+      const result = await render("tail-repeated", [
+        { start_s: 1.96, end_s: SOURCE_S, speed: 1 },
+        lastFrame,
+        lastFrame,
+        lastFrame,
+        lastFrame,
+        { start_s: 0, end_s: 0.4, speed: 1 },
+      ]);
+      const outputPath = path.join(workDir, "tail-repeated.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual([...range(49, 59), 59, 59, 59, 59, ...range(0, 9)]);
       const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
       expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
       expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);

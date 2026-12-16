@@ -161,8 +161,8 @@ describe("renderSegments", () => {
     await renderSegments(request("order", { segments }), fake.run);
     const scripts = fake.commands.filter((command) => command[0] === "script").map((command) => command[1] ?? "");
     const videoScript = scripts.at(-1) ?? "";
-    expect(videoScript).toContain(":seek_point=1.98:streams=v,trim=start=1.98:end=2.98,tpad=stop_mode=clone:stop=1,setpts=PTS-STARTPTS,");
-    expect(videoScript).toContain(":seek_point=0:streams=v,trim=start=-0.02:end=0.98,tpad=stop_mode=clone:stop=1,setpts=(PTS-STARTPTS)/2,");
+    expect(videoScript).toContain(":seek_point=1.98:streams=v,trim=start=1.98:end=2.98,tpad=stop_mode=clone:stop=1,settb=AVTB,setpts=PTS-STARTPTS,");
+    expect(videoScript).toContain(":seek_point=0:streams=v,trim=start=-0.02:end=0.98,tpad=stop_mode=clone:stop=1,settb=AVTB,setpts=(PTS-STARTPTS)/2,");
     expect(videoScript.indexOf("trim=start=1.98")).toBeLessThan(videoScript.indexOf("trim=start=-0.02"));
     expect(scripts[0]).toContain("amovie=filename=");
     const longest = Math.max(...fake.commands.filter((command) => command[0] === "ffmpeg").map((command) => command.join(" ").length));

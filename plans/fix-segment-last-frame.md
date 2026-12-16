@@ -13,6 +13,11 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
   `trim=end_frame` cap removes it.
 - `eof_action=pass` on `fps`: a last-frame-only segment at 2.5x or faster is retimed into less than one slot, and `fps`
   emitted nothing; with it the frame is kept. Each change alone leaves cases failing.
+- `settb=AVTB` before the retime: the clone extends the stream by one source tick, which a time base of whole frames
+  (`-video_track_timescale 25`) rounds to nothing once divided by the speed.
+- The joined frames are retimed by index at the planned rate (`setpts=N*den/(num*TB)` after `concat`). Every segment
+  already holds exactly its frames, and `concat` does not advance past a one-frame segment, so repeated one-frame
+  segments collided and the output rate dropped them.
 - Measured with `showinfo` on the 60-frame source: `trim` [1.94, 2.38) then `fps` emits frames 49–58; with the clone
   before `setpts` it emits 49–59.
 
@@ -21,7 +26,8 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
 - A link with no frame rate (1/0, as after `setpts`): `tpad`'s clone there extends no time, which is why the clone sits
   before `setpts`. No real input with a 1/0 link at this point was found.
 - Older defects found in review, not caused by this change: an AVI with B-frames whose final picture has no timestamp
-  (#140), and a VFR source whose held picture falls outside a one-frame segment's trim (#148).
+  (#140), a VFR source whose held picture falls outside a one-frame segment's trim (#148), speed changes on a 30 fps
+  source timed in milliseconds (#149), and a VFR Matroska measured short by its packet count (#150).
 
 ## Verification
 
@@ -30,4 +36,6 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
   three fail.
 - e2e: the last frame alone at 2.5x and 4x, joined between a tail segment and the file's start, keeps 49–59, 59, 0–9
   with the video and audio as long as planned. Without `eof_action=pass` both fail.
+- e2e: the same joined case on an MP4 timed in whole frames at 2x and 4x, and the last frame repeated four times at 4x
+  between the same segments. Without `settb` the first two fail; without the index retime the third does.
 - By hand: a 30 fps Matroska source's last frame renders one frame at 1x, 2x and 4x.
