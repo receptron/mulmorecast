@@ -13,11 +13,13 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
   `trim=end_frame` cap removes it.
 - `eof_action=pass` on `fps`: a last-frame-only segment at 2.5x or faster is retimed into less than one slot, and `fps`
   emitted nothing; with it the frame is kept. Each change alone leaves cases failing.
-- Everything after the source counts in the grid's time base (`gridTimeBase`: `1/(rate numerator x 10000)`, or
-  microseconds where that would overflow ffmpeg's 32-bit time base). In it every frame, half frame and quarter frame
-  of the grid is a whole number of ticks. In the source's own time base, a time base of whole frames
-  (`-video_track_timescale 25`) rounded trim's half-frame bounds and the clone's extension away. Microseconds moved a
-  2x time across a 30 fps slot's half, which changed the frames picked.
+- From the source up to `fps`, the frames count in the grid's time base (`gridTimeBase`): the finest multiple of
+  4 x the rate's numerator that fits ffmpeg's 32-bit time base, so every frame, half frame and quarter frame of the
+  grid is a whole number of ticks, and a tick is far finer than any source's own resolution. The speed's division is
+  rounded to the nearest tick (`setpts=round(...)`). In the source's own time base, one of whole frames
+  (`-video_track_timescale 25`) rounded trim's half-frame bounds and the clone's extension away. Microseconds, or a
+  multiple too coarse for a microsecond source, moved times across a bound or a slot's half; truncating the division
+  moved exact ties at decimal speeds a tick early.
 - The joined frames are retimed by index at the planned rate (`setpts=N*den/(num*TB)` after `concat`). Every segment
   already holds exactly its frames, and `concat` does not advance past a one-frame segment, so repeated one-frame
   segments collided and the output rate dropped them.
@@ -44,6 +46,9 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
   end; and on 25 and 30 fps sources timed in whole frames, overlapping three-frame cuts around the last frame
   repeated four times at 4x. Removing the clone, `eof_action=pass`, the grid time base (or using microseconds), or the
   index retime each fails some of these.
-- Unit: `gridTimeBase` at 25, 30, 24000/1001 and 30000/1001; ticks per frame, half frame and quarter frame are
-  integers; the microsecond fallback past the 32-bit bound.
+- e2e: every second frame at 2x of a 299999/10000 source; a 1.12x exact tie on a 90 kHz clock resolving as 2x's
+  does; a microsecond-timed frame one microsecond inside its window, joined, with the audio as long. The previous
+  `numerator x 10000` rule fails the first and third; a truncated division fails the second.
+- Unit: `gridTimeBase` exact values, and for a range of rates: quarter frames are whole ticks, the time base fits
+  32 bits and is the finest that does; the microsecond fallback only past that.
 - By hand: a 30 fps Matroska source's last frame renders one frame at 1x, 2x and 4x.

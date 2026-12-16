@@ -61,14 +61,17 @@ export interface SegmentOpening {
 
 // ffmpeg keeps a time base as two 32-bit integers.
 const MAX_TIME_BASE_DENOMINATOR = 2 ** 31 - 1;
-const TICKS_PER_RATE_UNIT = 10_000;
+// A frame of the grid lasts denominator / numerator seconds, so a time base of 1/(4 x numerator x k) makes it, its half
+// and its quarter whole numbers of ticks.
+const QUARTERS_PER_FRAME = 4;
 
-// A time base in which every frame of the grid, and every half and quarter of one, is a whole number of ticks, so trim's
-// half-frame bounds and a speed's division land exactly where the plan puts them, ties included; microseconds where the
-// rate's numerator is too large for that.
+// The finest such time base that fits: trim's half-frame bounds and a speed's division then land exactly where the plan
+// puts them, ties included, and a source timestamp moves by under a tick, far less than any source's own resolution.
+// Microseconds only where even one quarter-frame tick per numerator unit cannot fit.
 export const gridTimeBase = (rate: FrameRate): string => {
-  const denominator = rate.numerator * TICKS_PER_RATE_UNIT;
-  return Number.isSafeInteger(denominator) && denominator <= MAX_TIME_BASE_DENOMINATOR ? `1/${String(denominator)}` : "AVTB";
+  const unit = rate.numerator * QUARTERS_PER_FRAME;
+  const multiple = Math.floor(MAX_TIME_BASE_DENOMINATOR / unit);
+  return Number.isSafeInteger(unit) && multiple >= 1 ? `1/${String(unit * multiple)}` : "AVTB";
 };
 
 // Each segment opens the input itself, as the audio does, at its checked seek point; trim then keeps exactly its frames
@@ -77,16 +80,17 @@ export const gridTimeBase = (rate: FrameRate): string => {
 // made exactly the output frames long, holding the last frame if the source has fewer frames than the grid promises.
 // fps drops the last frame of a stream that ends at that frame's own time, as the file's end does; one clone of it from
 // tpad, which still has the source's rate here, keeps it, and eof_action=pass keeps it where a fast segment's retiming
-// leaves less than one slot. The cap at the end removes the clone where it is surplus. Everything after the source
-// counts in the grid's time base: in the source's own, a time base of whole frames rounds trim's bounds and the clone's
-// extension away, and a coarse one moves a divided time across a slot's half.
+// leaves less than one slot. The cap at the end removes the clone where it is surplus. From the source up to fps, the
+// frames count in the grid's time base, and the speed's division is rounded to its nearest tick: in the source's own time
+// base, one of whole frames rounds trim's bounds and the clone's extension away, and a coarse one or a truncated division
+// moves a time across a slot's half.
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
   const start_s = timeline.videoStart_s + segment.source.first * frame_s - frame_s / 2;
   const end_s = timeline.videoStart_s + (segment.source.last + 1) * frame_s - frame_s / 2;
   const source = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},settb=${gridTimeBase(timeline.frameRate)}`;
   const opened = `${source},trim=start=${String(start_s)}:end=${String(end_s)},tpad=stop_mode=clone:stop=1`;
-  const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${String(segment.speed)}`;
+  const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=round((PTS-STARTPTS)/${String(segment.speed)})`;
   const grid = `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}:eof_action=pass`;
   return `${opened},${retime},${grid},tpad=stop_mode=clone:stop=-1,trim=end_frame=${String(segment.outputFrames)}[v${String(index)}];`;
 };

@@ -30,6 +30,15 @@ const coarsePath = path.join(workDir, "coarse.mp4");
 const thirtyPath = path.join(workDir, "thirty.mp4");
 const coarseThirtyPath = path.join(workDir, "coarse-thirty.mp4");
 const THIRTY_FPS = 30;
+// 30 fps on a 90 kHz clock, where a decimal speed's exact ties are exact ticks.
+const ninetyKhzPath = path.join(workDir, "thirty-90khz.mp4");
+// A rate whose numerator leaves little room in a 32-bit time base.
+const ODD_RATE = { numerator: 299_999, denominator: 10_000 };
+const oddRatePath = path.join(workDir, "odd-rate.mp4");
+// Microsecond timestamps with frame 201 moved to a microsecond before its window's end.
+const microsecondPath = path.join(workDir, "microsecond.mp4");
+const NUDGED_FRAME = 201;
+const NUDGE_US = 19_999;
 const mutePath = path.join(workDir, "mute.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
@@ -103,6 +112,14 @@ beforeAll(async () => {
   ];
   await ffmpeg([...numberedThirty, thirtyPath]);
   await ffmpeg([...numberedThirty, "-video_track_timescale", "30", coarseThirtyPath]);
+  await ffmpeg([...numberedThirty, "-video_track_timescale", "90000", ninetyKhzPath]);
+  const oddRate = `${String(ODD_RATE.numerator)}/${String(ODD_RATE.denominator)}`;
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO.replace("r=25:d=2.4", `r=${oddRate}:d=2`), ...encode, oddRatePath]);
+  const nudged = `settb=1/1000000,setpts='PTS+if(eq(N\\,${String(NUDGED_FRAME)})\\,${String(NUDGE_US)}\\,0)'`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `${NUMBERED_VIDEO.replace("r=25:d=2.4", "r=25:d=16").replace("lum='N*", "lum='mod(N\\,60)*")},${nudged}`],
+    ...["-f", "lavfi", "-i", "sine=r=48000:d=16", ...encode, "-c:a", "aac", "-enc_time_base", "1/1000000", "-fps_mode", "passthrough", microsecondPath],
+  ]);
   // An audio track that is digital silence throughout.
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", ...encode, "-c:a", "aac", "-shortest", mutePath]);
   // The video stream starts after the audio and the container, so frame times are offset from the file's start.
@@ -326,6 +343,54 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       const name = `thirty-${path.basename(fixture(), ".mp4")}`;
       await render(name, [thirtyFrames(0, 11, 2), thirtyFrames(48, 59, 2)], fixture());
       expect(await sourceFrameNumbers(path.join(workDir, `${name}.mp4`))).toEqual([0, 2, 4, 6, 8, 10, 48, 50, 52, 54, 56, 58]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps every second frame at 2x of a source whose rate leaves little room in a 32-bit time base",
+    async () => {
+      const frames = (first: number, end: number): PlayedSegment => ({
+        start_s: (first * ODD_RATE.denominator) / ODD_RATE.numerator,
+        end_s: (end * ODD_RATE.denominator) / ODD_RATE.numerator,
+        speed: 2,
+      });
+      await render("odd-rate", [frames(0, 24), frames(48, 60)], oddRatePath);
+      expect(await sourceFrameNumbers(path.join(workDir, "odd-rate.mp4"))).toEqual([...range(0, 11).map((slot) => slot * 2), 48, 50, 52, 54, 56, 58]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  // Frame k plays at k / 1.12 slots: frame 14 falls exactly on 12.5 and, like frame 1 at 2x, does not take slot 13.
+  it(
+    "resolves a decimal speed's exact ties as it does 2x's",
+    async () => {
+      await render("decimal-tie", [{ start_s: 0, end_s: 0.8, speed: 1.12 }], ninetyKhzPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "decimal-tie.mp4"))).toEqual([
+        0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22,
+      ]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps a frame timed a microsecond inside its window, joined with the audio as long",
+    async () => {
+      const nudgedAt_s = (NUDGED_FRAME + 1) * FRAME_S;
+      const result = await render(
+        "microsecond",
+        [
+          { start_s: 0, end_s: 0.4, speed: 1 },
+          { start_s: nudgedAt_s - FRAME_S, end_s: nudgedAt_s, speed: 1 },
+          { start_s: 0.4, end_s: 0.8, speed: 1 },
+        ],
+        microsecondPath,
+      );
+      const outputPath = path.join(workDir, "microsecond.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual([...range(0, 9), NUDGED_FRAME % 60, ...range(10, 19)]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
     },
     E2E_TIMEOUT_MS,
   );
