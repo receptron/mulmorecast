@@ -17,6 +17,8 @@ export interface CaptionsData {
   madeFrom?: string;
   // True once the words were corrected by hand, so the next run burns them instead of wording again.
   handFixed?: boolean;
+  // The hand telops merged into telops, as placed then; absent in files written before it was kept.
+  handTelops?: Telop[];
 }
 
 export const serializeCaptions = (data: CaptionsData): string => `${JSON.stringify(data, null, 2)}\n`;
@@ -86,5 +88,6 @@ export const parseCaptionsData = (jsonText: string): CaptionsData => {
     topics: topicsUnder(rules, readOptionalList(record["topics"], "topics")),
     ...rules,
     ...readHandFixOrigin(record),
+    ...(record["handTelops"] === undefined ? {} : { handTelops: readOptionalList(record["handTelops"], "handTelops") }),
   };
 };

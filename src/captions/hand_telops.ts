@@ -28,6 +28,10 @@ export const mergeTelops = (generated: readonly Telop[], hand: readonly Telop[],
     (left, right) => left.start_s - right.start_s,
   );
 
+// Which of a captions file's telops are hand ones: a merge keeps no generated telop at a hand telop's start.
+export const markHandTelops = (telops: readonly Telop[], hand: readonly Telop[]): boolean[] =>
+  telops.map((telop) => hand.some((handTelop) => handTelop.start_s === telop.start_s));
+
 const isTelop = (value: unknown): value is Telop =>
   isRecord(value) &&
   typeof value["start_s"] === "number" &&
