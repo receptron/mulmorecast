@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { analyzeWindow_us, keepsRawTimes, parseFfmpegClock, parseStreamFrameRate, readsOnOwnClock, withDecodedClock } from "../src/video/ffmpeg_clock.js";
+import {
+  analyzeWindow_us,
+  keepsRawTimes,
+  parseFfmpegClock,
+  parseStreamFrameRate,
+  readsOnOwnClock,
+  UNLIMITED_WINDOW_US,
+  widenedWindows_us,
+  withDecodedClock,
+} from "../src/video/ffmpeg_clock.js";
 import type { ProbeResult } from "../src/video/probe.js";
 
 const FRAMECRC = [
@@ -125,6 +134,12 @@ describe("analyzeWindow_us", () => {
     ["no audio", 1.4, undefined, 5_000_000],
   ])("reads %s far enough to find both", (_name, videoStart_s, audioStart_s, expected) => {
     expect(analyzeWindow_us({ ...probe, videoStart_s, audioStart_s })).toBe(expected);
+  });
+});
+
+describe("widenedWindows_us", () => {
+  it("widens the first window by four three times, then lifts the limit", () => {
+    expect(widenedWindows_us(5_000_000)).toEqual([5_000_000, 20_000_000, 80_000_000, 320_000_000, UNLIMITED_WINDOW_US]);
   });
 });
 

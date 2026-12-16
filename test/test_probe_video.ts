@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { runWithAbortSignal } from "../src/command_signal.js";
 import type { CommandRunner } from "../src/run_command.js";
 import { probeRecording, probeVideo } from "../src/video/probe_video.js";
 
@@ -151,8 +152,10 @@ describe("probeRecording on MPEG-TS", () => {
   // ffmpeg's decode: the audio first, then three video frames from 0.12.
   const DECODED = "#tb 0: 1/25\n#tb 1: 1/25\n1, 0, 0, 1, 1, 0x0\n0, 3, 3, 1, 1, 0x0\n0, 4, 4, 1, 1, 0x0\n0, 5, 5, 1, 1, 0x0\n";
 
-  const fakeTs = (audioFrames: string, rawAudioPackets: string, videoFrames = "1.400000\n") => {
+  const fakeTs = (audioFrames: string, rawAudioPackets: string, videoFrames = "1.400000\n", failingCopies = 0) => {
     const commands: string[] = [];
+    const windows: string[] = [];
+    const copiesLeftToFail = { count: failingCopies };
     const answers: [(args: readonly string[]) => boolean, string, string][] = [
       [(args) => args.includes("wrapped_avframe"), "decode", DECODED],
       [(args) => args.includes("stream=r_frame_rate"), "rate", "\n25/1\n"],
@@ -165,9 +168,17 @@ describe("probeRecording on MPEG-TS", () => {
     const run: CommandRunner = (_command, args) => {
       const [, name, answer] = answers.find(([matches]) => matches(args)) ?? [undefined, "probe", MPEG_TS];
       commands.push(name);
+      const window = args.at(args.indexOf("-analyzeduration") + 1);
+      if (args.includes("-analyzeduration") && window !== undefined) {
+        windows.push(`${name} ${window}`);
+      }
+      if (name === "copy" && copiesLeftToFail.count > 0) {
+        copiesLeftToFail.count -= 1;
+        return Promise.reject(new Error("ffmpeg failed: dimensions not set"));
+      }
       return Promise.resolve(answer);
     };
-    return { run, commands };
+    return { run, commands, windows };
   };
 
   it("keeps the measurement, running no decode, when ffmpeg reads every packet at its raw time less the start", async () => {
@@ -184,6 +195,26 @@ describe("probeRecording on MPEG-TS", () => {
     expect(fake.commands).toContain("decode");
     expect(probe.videoDuration_s).toBeCloseTo(0.12, 9);
     expect(probe.videoStart_s - (probe.audioStart_s ?? Number.NaN)).toBeCloseTo(0.12, 9);
+  });
+
+  it("widens the window until the copy finds the streams, and decodes with the window that did", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 2);
+    await probeRecording(fake.run, "talk.ts");
+    expect(fake.windows).toEqual(["copy 5000000", "copy 20000000", "copy 80000000", "decode 80000000", "rate 80000000"]);
+  });
+
+  it("throws the last window's failure", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 5);
+    await expect(probeRecording(fake.run, "talk.ts")).rejects.toThrow(/dimensions not set/);
+    expect(fake.windows).toHaveLength(5);
+  });
+
+  it("does not widen a cancelled run", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fake = fakeTs("1.400000\n", "13.400000\n", "1.400000\n", 5);
+    await expect(runWithAbortSignal(controller.signal, async () => probeRecording(fake.run, "talk.ts"))).rejects.toThrow(/dimensions not set/);
+    expect(fake.windows).toEqual(["copy 5000000"]);
   });
 
   it("keeps the raw measurement, running no ffmpeg pass, for a caller that counts on raw timestamps", async () => {

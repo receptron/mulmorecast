@@ -1,3 +1,4 @@
+import { currentAbortSignal } from "../command_signal.js";
 import type { CommandRunner } from "../run_command.js";
 import {
   buildFfmpegClockArgs,
@@ -9,7 +10,16 @@ import {
   buildVideoPacketCountArgs,
   buildVideoPacketTimesArgs,
 } from "./ffmpeg_args.js";
-import { analyzeWindow_us, keepsRawTimes, parseFfmpegClock, parseStreamFrameRate, readsOnOwnClock, withDecodedClock } from "./ffmpeg_clock.js";
+import {
+  analyzeWindow_us,
+  keepsRawTimes,
+  parseFfmpegClock,
+  parseStreamFrameRate,
+  readsOnOwnClock,
+  UNLIMITED_WINDOW_US,
+  widenedWindows_us,
+  withDecodedClock,
+} from "./ffmpeg_clock.js";
 import {
   type FirstFrame,
   NO_FRAME,
@@ -62,6 +72,20 @@ const anchorVideo = async (
 export const probeVideo = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> =>
   measureVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
 
+// Runs the pass with each window in turn until one finds the streams; a cancelled run, or the last window's failure, is
+// thrown.
+const firstThatReads = async (pass: (window_us: number) => Promise<string>, windows_us: readonly number[]): Promise<{ output: string; window_us: number }> => {
+  const [window_us = UNLIMITED_WINDOW_US, ...wider_us] = windows_us;
+  try {
+    return { output: await pass(window_us), window_us };
+  } catch (error) {
+    if (wider_us.length === 0 || currentAbortSignal()?.aborted === true) {
+      throw error;
+    }
+    return firstThatReads(pass, wider_us);
+  }
+};
+
 // Measures an MPEG-TS recording by what ffmpeg decodes, where ffmpeg reads it on a clock other than ffprobe's: over a
 // timestamp jump, a reset or a gap between streams. A recording ffmpeg reads at its raw times keeps its measurement.
 const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: ProbeResult, listVideoPackets: () => Promise<string>): Promise<ProbeResult> => {
@@ -69,8 +93,11 @@ const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: Probe
     video_s: parsePacketTimes_s(await listVideoPackets()),
     audio_s: probe.hasAudio ? parsePacketTimes_s(await run("ffprobe", buildPacketTimesArgs(inputPath, "a:0"))) : [],
   };
-  const window_us = analyzeWindow_us(probe);
-  return keepsRawTimes(raw, parseFfmpegClock(await run("ffmpeg", buildFfmpegClockArgs(inputPath, window_us))))
+  const { output: copied, window_us } = await firstThatReads(
+    async (tried_us) => run("ffmpeg", buildFfmpegClockArgs(inputPath, tried_us)),
+    widenedWindows_us(analyzeWindow_us(probe)),
+  );
+  return keepsRawTimes(raw, parseFfmpegClock(copied))
     ? probe
     : withDecodedClock(
         probe,

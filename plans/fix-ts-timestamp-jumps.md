@@ -24,7 +24,10 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 -c:a pcm_s16le -f framecrc -`; decoded, nothing encoded): the video is its decoded frames, and the audio's start is
   moved so its distance from the first decoded frame is the one ffmpeg decodes. Both passes, and a re-read of the
   frame rate, read media time from the earlier stream's first frame to past the later one's (`analyzeWindow_us`), with
-  no byte limit before it: a late stream is found, and an ordinary recording is not read far past its start. The
+  no byte limit before it: an ordinary recording is not read far past its start. A stream can sit further into
+  the file than its first frame's time says (after a reset), so a copy that fails is retried with the window widened
+  by four, three times, then with no limit; the window that worked is used for the decode and the rate. A cancelled
+  run, or the last window's failure, is thrown. The
   decoded frames last at that re-read rate; the probe's frame rate is kept, being the one the render's filters read
   from the file too.
 - Why a decode rather than counting packets: earlier versions derived the frames from packets, and each round found

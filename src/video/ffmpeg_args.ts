@@ -1,3 +1,4 @@
+import { UNLIMITED_WINDOW_US } from "./ffmpeg_clock.js";
 import type { FrameRate } from "./frame_grid.js";
 import { buildAlignedAudioFilters, type RenderTimeline } from "./render_filter.js";
 
@@ -30,7 +31,7 @@ export const buildVideoPacketTimesArgs = (inputPath: string): string[] => buildP
 
 // How far ffmpeg reads to find the streams: analyzeWindow_us of media time, with no byte limit before it, so a stream
 // that starts late is found while an ordinary recording is not read far past its start.
-const UNLIMITED_PROBE_BYTES = "10000000000000";
+const UNLIMITED_PROBE_BYTES = String(UNLIMITED_WINDOW_US);
 const probeLimits = (analyzeWindow_us: number): string[] => ["-analyzeduration", String(analyzeWindow_us), "-probesize", UNLIMITED_PROBE_BYTES];
 
 const readWhole = (inputPath: string, analyzeWindow_us: number): string[] => [

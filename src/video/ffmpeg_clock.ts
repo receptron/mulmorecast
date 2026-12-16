@@ -75,6 +75,17 @@ export const analyzeWindow_us = (probe: ProbeResult): number => {
   return Math.round(Math.max(DEFAULT_ANALYZE_S, lead_s + ANALYZE_MARGIN_S) * MICROSECONDS_PER_S);
 };
 
+// A stream can sit further into the file than its first frame's time says (after a timestamp reset), so a window that
+// finds no stream is widened this many times, by this factor, and then left without a limit.
+const WIDENINGS = 3;
+const WIDENING_FACTOR = 4;
+export const UNLIMITED_WINDOW_US = 10_000_000_000_000;
+
+export const widenedWindows_us = (first_us: number): number[] => [
+  ...Array.from({ length: WIDENINGS + 1 }, (_unused, step) => first_us * WIDENING_FACTOR ** step),
+  UNLIMITED_WINDOW_US,
+];
+
 // The frame rate in `ffprobe -show_entries stream=r_frame_rate -of csv=p=0` output, which prints an empty row for a
 // program before the stream's own.
 export const parseStreamFrameRate = (text: string): FrameRate =>

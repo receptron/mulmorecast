@@ -85,6 +85,22 @@ const resetCapture = async (name: string, offset_s: number): Promise<string> => 
   return reset;
 };
 
+const TS_PACKET_BYTES = 188;
+const AUDIO_PID = 257;
+const pid = (packet: Buffer): number => ((packet.readUInt8(1) & 0x1f) << 8) | packet.readUInt8(2);
+
+// A capture whose first part lost its audio packets, followed by the whole capture with its timestamps started over:
+// the audio's first frame is in the second part, far further into the file than its time says.
+const audioLateAfterReset = async (name: string): Promise<string> => {
+  const whole = readFileSync(await encode("base.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S }));
+  const packets = Array.from({ length: Math.floor(whole.byteLength / TS_PACKET_BYTES) }, (_unused, index) =>
+    whole.subarray(index * TS_PACKET_BYTES, (index + 1) * TS_PACKET_BYTES),
+  );
+  const outputPath = path.join(workDir, name);
+  writeFileSync(outputPath, Buffer.concat([...packets.filter((packet) => pid(packet) !== AUDIO_PID), whole]));
+  return outputPath;
+};
+
 // What ffmpeg itself decodes: how far its first video frame comes after its first audio sample.
 const decodedLead_s = async (inputPath: string): Promise<number> => {
   const decoded = parseFfmpegClock(
@@ -114,6 +130,7 @@ beforeAll(async () => {
   files.set("sparse20.ts", await encode("sparse20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, ...sparse }));
   const lateJump = { videoFilter: "setpts=PTS+8/TB+12/TB*gte(T\\,4)", audioFilter: "asetpts=PTS+12/TB*gte(T\\,12)" };
   files.set("latejump.ts", await encode("latejump.ts", { duration_s: 8, audioDuration_s: 16, gopFrames: FRAMES_PER_S, ...lateJump }));
+  files.set("audiolate.ts", await audioLateAfterReset("audiolate.ts"));
   files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
 }, E2E_TIMEOUT_MS);
 
@@ -143,6 +160,8 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     ["reset3.3.ts", 150, all],
     // The video starts 20 s after the audio has ended, which ffmpeg removes.
     ["late20.ts", 150, 1],
+    // The audio starts only after a reset, further into the file than ffmpeg's first window reaches.
+    ["audiolate.ts", 300, 0],
     // The video starts 8 s into the audio, so a short probe reads the 90 kHz clock as its frame rate (#142); both jump.
     ["latejump.ts", 200, all],
     // B-frames, with which ffmpeg's packet times keep part of the jump; its decoded frames do not.
