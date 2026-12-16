@@ -1,0 +1,19 @@
+# Fix: loudnorm on silent audio (#144)
+
+## Problem
+
+`loudnorm` outputs NaN for every sample when its whole input is digital silence. The AAC encoder refuses NaN, so the
+render fails. `renderSegments` (review page, public API) reaches this with any segment over a silent stretch.
+`editVideo` runs the same filter, and the podcast mix had its own copy of it.
+
+## Approach
+
+- One builder, `buildLoudnormFilters` (`src/loudnorm_filter.ts`), writes `loudnorm` followed by an `aeval` that maps NaN
+  and Inf samples to 0. The video render (`buildLoudnormFilter`) and the podcast mix both use it.
+- Audio that is not silent is unchanged: on a tone the output is byte-identical with and without the `aeval`.
+
+## Verification
+
+- e2e: a segment of a recording whose audio track is digital silence renders, with its frames and an audio stream.
+  Without the `aeval` the same test fails with the encoder's NaN error.
+- Filter-string tests for the video and podcast paths include the `aeval`.

@@ -1,3 +1,4 @@
+import { buildLoudnormFilters } from "../loudnorm_filter.js";
 import { countFrames, type FrameRange, type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
 import { timestampGap_s } from "./timestamp_gap.js";
 
@@ -123,7 +124,7 @@ export const buildVideoFilterScript = (ranges: readonly FrameRange[], frameRate:
 };
 
 export const buildLoudnormFilter = (target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string =>
-  `loudnorm=I=${target.integratedLufs}:TP=${target.truePeakDb}:LRA=${target.loudnessRangeLu}`;
+  buildLoudnormFilters(target.integratedLufs, target.truePeakDb, target.loudnessRangeLu);
 
 // The audio is rendered in a pass of its own: in the video's graph, thousands of join filters stall a long render.
 export const buildAudioFilterScript = (ranges: readonly FrameRange[], timeline: RenderTimeline, target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string => {
