@@ -7,8 +7,10 @@ describe("nextStepsFor", () => {
   it.each(Object.entries(steps).filter(([, advice]) => advice.includes("mulmorecast captions")))(
     "asks %s to run captions with the same rules, style and config, which the hand fixes are kept under",
     (_name, advice) => {
-      expect(advice).toContain("out/talk.edited.mp4 out");
-      expect(["--caption-rules", "--style", "--config"].filter((flag) => !advice.includes(flag))).toEqual([]);
+      // Only the command's own flags count, not a mention of the button's config before it.
+      const command = advice.slice(advice.indexOf("mulmorecast captions"));
+      expect(command).toContain("out/talk.edited.mp4 out");
+      expect(["--caption-rules", "--style", "--config"].filter((flag) => !command.includes(flag))).toEqual([]);
     },
   );
 

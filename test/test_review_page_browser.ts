@@ -253,8 +253,8 @@ describe.skipIf(!browserReady)("review page in a browser (needs Playwright's bro
         await expect(telopInputs.nth(1).isEditable()).resolves.toBe(false);
         await expect(telopInputs.nth(1).getAttribute("title")).resolves.toContain("handtelop.edits.json");
         await expect(page.locator("#telop-wording-note").textContent()).resolves.toContain("handtelop.edits.json");
-        // Saved wording is kept only under the same config, which the button takes from review.
-        await expect(page.locator("#wording-note").textContent()).resolves.toContain("--config");
+        // The command to run instead of the button names the config too: its reference settings are one of the inputs.
+        await expect(page.locator("#wording-note").textContent()).resolves.toMatch(/ボタンではなく[^）]*--config[^）]*captions を実行/u);
         await telopInputs.nth(1).press("End");
         await telopInputs.nth(1).press("Backspace");
         await expect(telopInputs.nth(1).inputValue()).resolves.toBe("本題 です");
