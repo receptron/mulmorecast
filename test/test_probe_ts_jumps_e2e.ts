@@ -124,6 +124,30 @@ const onFineGrid = async (name: string, gridTicks: number): Promise<string> => {
   return outputPath;
 };
 
+const VIDEO_PID = 256;
+const PAYLOAD_UNIT_START = 0x40;
+const ADAPTATION_FIELD = 0x20;
+const PTS_DTS_FLAGS_CLEARED = 0x3f;
+const PTS_BYTES = 5;
+
+// The capture with its first video picture's PTS and DTS flags cleared, and the PTS overwritten as header stuffing: the
+// first frame decodes, with no time.
+const untimedFirstPicture = (name: string, capture: string): string => {
+  const bytes = Buffer.from(readFileSync(capture));
+  const start = Array.from({ length: Math.floor(bytes.byteLength / TS_PACKET_BYTES) }, (_unused, index) => index * TS_PACKET_BYTES).find(
+    (offset) => pid(bytes.subarray(offset)) === VIDEO_PID && (bytes.readUInt8(offset + 1) & PAYLOAD_UNIT_START) !== 0,
+  );
+  if (start === undefined) {
+    throw new Error(`no video picture starts in ${capture}`);
+  }
+  const pes = start + 4 + ((bytes.readUInt8(start + 3) & ADAPTATION_FIELD) === 0 ? 0 : 1 + bytes.readUInt8(start + 4));
+  bytes.writeUInt8(bytes.readUInt8(pes + 7) & PTS_DTS_FLAGS_CLEARED, pes + 7);
+  bytes.fill(0xff, pes + 9, pes + 9 + PTS_BYTES);
+  const outputPath = path.join(workDir, name);
+  writeFileSync(outputPath, bytes);
+  return outputPath;
+};
+
 // What ffmpeg itself decodes: how far its first video frame comes after its first audio sample.
 const decodedLead_s = async (inputPath: string): Promise<number> => {
   const decoded = parseFfmpegClock(
@@ -160,6 +184,8 @@ beforeAll(async () => {
   files.set("wrapped.ts", await looped("wrapped.ts", 3, beforeZero));
   const lateFifty = { videoFilter: "setpts=PTS+8/TB+12/TB*gte(T\\,0.12)", audioFilter: "asetpts=PTS+12/TB*gte(T\\,8.12)" };
   files.set("late50.ts", await encode("late50.ts", { duration_s: 8, audioDuration_s: 16, gopFrames: FRAMES_PER_S, ...lateFifty }));
+  const twoJumps = { videoFilter: "setpts=PTS+12/TB*gte(T\\,2)+13/TB*gte(T\\,4)", audioFilter: "asetpts=PTS+12/TB*gte(T\\,2)+13/TB*gte(T\\,4)" };
+  files.set("untimed.ts", untimedFirstPicture("untimed.ts", await encode("twojumps.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, ...twoJumps })));
   files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
 }, E2E_TIMEOUT_MS);
 
@@ -198,6 +224,8 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     ["audiolate18.ts", 600, 0],
     // The audio starts just before zero, so its time is just under the 33-bit wrap; the copy gives a 375 fps grid.
     ["wrapped.ts", 450, all],
+    // Two jumps, and the first video picture carries no time.
+    ["untimed.ts", 150, all],
     // B-frames, with which ffmpeg's packet times keep part of the jump; its decoded frames do not.
     ["jumpB3.ts", 150, all],
     // No jump; the cut starts on an open GOP whose leading pictures do not decode.

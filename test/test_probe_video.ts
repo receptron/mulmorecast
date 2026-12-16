@@ -237,6 +237,13 @@ describe("probeRecording on MPEG-TS", () => {
     expect(probe.videoDuration_s).toBe(6);
   });
 
+  it("corrects a capture whose first decoded video frame carries no time", async () => {
+    const fake = fakeTs("1.400000\n", "13.400000\n", "N/A,\n1.440000\n");
+    const probe = await probeRecording(fake.run, "talk.ts");
+    expect(fake.commands).toContain("decode");
+    expect(probe.videoDuration_s).toBeCloseTo(0.12, 9);
+  });
+
   it.each([
     ["audio", "", "", "1.400000\n"],
     ["video", "1.400000\n", "13.400000\n", ""],

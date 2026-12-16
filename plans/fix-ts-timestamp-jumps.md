@@ -26,7 +26,8 @@ which keeps the jump. Video frames are selected by index, so the length and the 
   the 33-bit wrap (`analyzeWindow_us`), with
   no byte limit before it: an ordinary recording is not read far past its start. A stream can sit further into
   the file than its first frame's time says (after a reset), so a copy that fails is retried with the window widened
-  by four, three times, then with no limit; the window that worked is used for the decode and the cadence. A cancelled
+  by four, three times, then with no limit; the window that worked is used for the decode. The cadence is
+  read with the render's own default limits, never the widened window (which can find a different rate). A cancelled
   run, or the last window's failure, is thrown. The decoded
   frames, and the edit's frame grid, run at the cadence the render's filters run the video at: one frame, read as the
   render reads the file, is encoded with ffmpeg's default time base, which is exactly one frame at that rate (60000/1001

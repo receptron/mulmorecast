@@ -38,18 +38,13 @@ import {
 const FIRST_FRAME_PACKETS = 64;
 const FIRST_VIDEO_FRAME_REACH_PACKETS = 2048;
 
-const readFirstFrame_s = async (
-  run: CommandRunner,
-  inputPath: string,
-  stream: "a:0" | "v:0",
-  reaches: readonly (number | undefined)[],
-): Promise<number | undefined> => {
-  const first = await reaches.reduce<Promise<FirstFrame>>(async (prior, reach) => {
+const readFirstFrame = async (run: CommandRunner, inputPath: string, stream: "a:0" | "v:0", reaches: readonly (number | undefined)[]): Promise<FirstFrame> =>
+  reaches.reduce<Promise<FirstFrame>>(async (prior, reach) => {
     const found = await prior;
     return found.decoded ? found : parseFirstFrame(await run("ffprobe", buildFirstFramesArgs(inputPath, stream, reach)));
   }, Promise.resolve(NO_FRAME));
-  return first.decoded ? first.time_s : undefined;
-};
+
+const frameTime_s = (frame: FirstFrame): number | undefined => (frame.decoded ? frame.time_s : undefined);
 
 // A longer audio track sets the container's duration; where the video stream reports none (Matroska), its packets measure it.
 const measureVideo = async (run: CommandRunner, inputPath: string, probe: ProbeResult): Promise<ProbeResult> =>
@@ -121,11 +116,11 @@ export type RecordingClock = "ffmpeg" | "raw";
 export const probeRecording = async (run: CommandRunner, inputPath: string, clock: RecordingClock = "ffmpeg"): Promise<ProbeResult> => {
   const probed = parseProbe(await run("ffprobe", buildProbeArgs(inputPath)));
   const listVideoPackets = videoPacketLister(run, inputPath);
-  const video_s = await readFirstFrame_s(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
-  const anchored = await anchorVideo(run, inputPath, probed, video_s, listVideoPackets);
-  const audio_s = anchored.hasAudio ? await readFirstFrame_s(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : undefined;
-  const recorded = withFirstAudioFrame(anchored, audio_s);
-  // Without a decoded frame of each stream it maps, ffmpeg cannot open the input.
-  const streamsDecode = video_s !== undefined && (!anchored.hasAudio || audio_s !== undefined);
+  const video = await readFirstFrame(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
+  const anchored = await anchorVideo(run, inputPath, probed, frameTime_s(video), listVideoPackets);
+  const audio = anchored.hasAudio ? await readFirstFrame(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : NO_FRAME;
+  const recorded = withFirstAudioFrame(anchored, frameTime_s(audio));
+  // Without a decoded frame of each stream it maps, ffmpeg cannot open the input; a frame with no time still decodes.
+  const streamsDecode = video.decoded && (!anchored.hasAudio || audio.decoded);
   return clock === "ffmpeg" && readsOnOwnClock(recorded) && streamsDecode ? onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
 };
