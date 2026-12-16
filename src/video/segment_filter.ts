@@ -70,9 +70,9 @@ const DIVISION_TOLERANCE_TICKS = 0.001;
 // tpad, which still has the source's rate here, keeps it, and eof_action=pass keeps it where a fast segment's retiming
 // leaves less than one slot. The cap at the end removes the clone where it is surplus. From the source up to fps, the
 // frames count in the grid's time base (gridTimeBase): in the source's own, one of whole frames rounds trim's bounds and
-// the clone's extension away. The speed's division keeps each time on its side of a slot's half: floored, after a
-// thousandth of a tick that absorbs the division's floating-point error, so an exact tie stays one and a time just
-// before it stays before.
+// the clone's extension away. fps puts each frame in its nearest slot, holds the previous frame in a slot none reaches,
+// and keeps the latest of several; which side an exact tie takes is promised only where the arithmetic is exact. The
+// division is floored after a thousandth of a tick, which absorbs its floating-point error there.
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
   const start_s = timeline.videoStart_s + segment.source.first * frame_s - frame_s / 2;

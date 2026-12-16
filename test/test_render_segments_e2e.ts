@@ -129,7 +129,6 @@ beforeAll(async () => {
     ...["-f", "lavfi", "-i", `${NUMBERED_VIDEO.replace("r=25:d=2.4", "r=25:d=16").replace("lum='N*", "lum='mod(N\\,60)*")},${nudged}`],
     ...["-f", "lavfi", "-i", "sine=r=48000:d=16", ...encode, "-c:a", "aac", "-enc_time_base", "1/1000000", "-fps_mode", "passthrough", microsecondPath],
   ]);
-  // An audio track that is digital silence throughout.
   const late = `settb=1/90000,setpts='PTS+if(eq(N\\,${String(LATE_FRAME)})\\,${String(LATE_TICKS)}\\,0)'`;
   await ffmpeg([
     ...["-f", "lavfi", "-i", `${NUMBERED_VIDEO.replace("r=25:d=2.4", "r=25:d=16").replace("lum='N*", "lum='mod(N\\,60)*")},${late}`],
@@ -142,6 +141,7 @@ beforeAll(async () => {
     ...["-enc_time_base", `1/${String(PRIME_CLOCK)}`, "-fps_mode", "passthrough", primeClockPath],
   ]);
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, "-video_track_timescale", "90000", ninetyKhz25Path]);
+  // An audio track that is digital silence throughout.
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", ...encode, "-c:a", "aac", "-shortest", mutePath]);
   // The video stream starts after the audio and the container, so frame times are offset from the file's start.
   await ffmpeg([

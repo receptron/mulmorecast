@@ -16,12 +16,19 @@ segment runs to the end of the file, the stream ends at the last frame's own tim
 - From the source up to `fps`, the frames count in the grid's time base (`gridTimeBase`, `src/video/grid_time_base.ts`):
   the finest time base within ffmpeg's 32 bits in which every quarter frame of the grid is a whole number of ticks
   (the quarter frame reduced by what the rate's denominator supplies) and, where both fit, so is every tick of the
-  source's own clock (ffprobe's `time_base`), so converting a timestamp loses nothing. The speed's division keeps each
-  time on its side of a slot's half: `floor(... + 0.001)`, where the thousandth of a tick absorbs the division's
-  floating-point error. In the source's own time base, one of whole frames (`-video_track_timescale 25`) rounded
+  source's own clock (ffprobe's `time_base`), so converting a timestamp loses nothing. The speed's division is
+  `floor(... + 0.001)`, where the thousandth of a tick absorbs the division's floating-point error. In the source's own time base, one of whole frames (`-video_track_timescale 25`) rounded
   trim's half-frame bounds and the clone's extension away. A time base the source's ticks do not divide moved a
   frame across a bound or a slot's half; rounding the division moved a time just before a half onto it, and a plain
   floor moved an exact tie a tick early.
+- Which frame fills a slot: `fps` puts each frame in its nearest slot, holds the previous frame in a slot no frame
+  reaches (slow motion), and keeps the latest of several. Which side an exact tie takes is promised only where the
+  arithmetic is exact: the source's ticks divide the grid time base, the speed's quotient is exact in a double, and
+  the times are short enough for the thousandth-of-a-tick bias to register. The e2e pins that for 2x, 1.12x and 0.6x
+  on 25 and 30 fps MP4, MPEG-TS and 90 kHz sources. Elsewhere a tie, or a time within floating-point error of one,
+  may take either neighbour. A rate whose quarter frame does not fit 32 bits, a nanosecond source, and hours-long
+  segments at decimal speeds are such cases. Exact tie-breaking for every rate, speed and length would need integer
+  arithmetic that `setpts` expressions (doubles) do not give.
 - The joined frames are retimed by index at the planned rate (`setpts=N*den/(num*TB)` after `concat`). Every segment
   already holds exactly its frames, and `concat` does not advance past a one-frame segment, so repeated one-frame
   segments collided and the output rate dropped them.
