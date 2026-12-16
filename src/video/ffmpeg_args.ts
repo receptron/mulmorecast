@@ -3,11 +3,11 @@ import { buildAlignedAudioFilters, type RenderTimeline } from "./render_filter.j
 
 const ANALYSIS_SAMPLE_RATE_HZ = 16_000;
 
-// The times of a stream's decoded frames, from at most maxPackets of its packets, or from all of them.
-export const buildFirstFramesArgs = (inputPath: string, stream: "a:0" | "v:0", maxPackets?: number): string[] => [
+// The times (or the file positions) of a stream's decoded frames, from at most maxPackets of its packets, or from all.
+export const buildFirstFramesArgs = (inputPath: string, stream: "a:0" | "v:0", maxPackets?: number, entry: "pkt_pos" | "pts_time" = "pts_time"): string[] => [
   ...["-v", "error", "-select_streams", stream],
   ...(maxPackets === undefined ? [] : ["-read_intervals", `%+#${String(maxPackets)}`]),
-  ...["-show_entries", "frame=pts_time", "-of", "csv=p=0", inputPath],
+  ...["-show_entries", `frame=${entry}`, "-of", "csv=p=0", inputPath],
 ];
 
 export const buildProbeArgs = (inputPath: string): string[] => [
@@ -22,15 +22,23 @@ export const buildProbeArgs = (inputPath: string): string[] => [
 
 // Matroska reports no per-stream duration; counting the video's packets measures it without decoding.
 // The presentation time of every packet of the first video track, read without decoding.
-export const buildVideoPacketTimesArgs = (inputPath: string, stream: "a:0" | "v:0" = "v:0"): string[] => [
-  ...["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
+export const buildVideoPacketTimesArgs = (inputPath: string): string[] => [
+  ...["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
 ];
+
+// Each packet's times and file position, in the order read; the time comes first, as in buildVideoPacketTimesArgs.
+export const buildPacketRowsArgs = (inputPath: string, stream: "a:0" | "v:0"): string[] => [
+  ...["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,dts_time,pos", "-of", "csv=p=0", inputPath],
+];
+
+// ffmpeg's largest probe limits: it reads until it has found every stream, however late the video starts.
+const WHOLE_PROBE = "2147483647";
 
 // The packets' times as ffmpeg reads them (stream 0 the video, 1 the audio), copied so nothing is decoded and every
 // packet kept.
 export const buildFfmpegClockArgs = (inputPath: string): string[] => [
-  ...["-hide_banner", "-nostats", "-loglevel", "error", "-i", inputPath, "-map", "0:v:0", "-map", "0:a:0?"],
-  ...["-c", "copy", "-copyinkf", "-f", "framecrc", "-"],
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-analyzeduration", WHOLE_PROBE, "-probesize", WHOLE_PROBE],
+  ...["-i", inputPath, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-copyinkf", "-f", "framecrc", "-"],
 ];
 
 export const buildVideoPacketCountArgs = (inputPath: string): string[] => [

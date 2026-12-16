@@ -15,21 +15,22 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 
 ## Approach
 
-- For MPEG-TS inputs only (the probe's `format_name`), read the video and audio packet times once more through ffmpeg
-  itself, stream-copied (`-map 0:v:0 -map 0:a:0? -c copy -copyinkf -f framecrc -`): nothing is decoded, every packet is
-  kept, and the times are the ones the render will see.
-- Map a raw time onto ffmpeg's clock through the packet at the same position in the stream (ffprobe's packet list and
-  ffmpeg's are in the same demux order): the first decoded video frame and the first decoded audio sample. The video
-  runs from its first decoded frame to the end of its latest packet on that clock.
-- The video keeps its raw start, because the segment render's `movie` source counts from raw timestamps. The audio's
-  start is moved so its distance from the video is the one ffmpeg reads; that distance is all the edit and the audio
-  extraction use. When the packet lists do not match (a packet without a time, a different count), the probe is left
-  as it was.
-- The mapping, the framecrc parser and the correction (`src/video/ffmpeg_clock.ts`) are pure, tested both ways
-  (normal input, and empty, malformed, mismatched lists, a time with no matching packet).
-- Cost, MPEG-TS only: two more `ffprobe` packet listings and one `ffmpeg` stream copy, each reading the whole file
-  without decoding.
-- Every other container keeps today's measurement, so their probes run no extra command.
+- For MPEG-TS inputs only (the probe's `format_name`), list each stream's packets with their decode time and file
+  position. When neither stream's decode times jump (a step of more than a second either way), the probe is left as it
+  was, at the cost of one audio listing (the video listing is the one the anchor already needed).
+- Otherwise read the packet times once more through ffmpeg itself, stream-copied (`-map 0:v:0 -map 0:a:0? -c copy
+-copyinkf -f framecrc -`, with ffmpeg's largest probe limits so a late first video frame is still found): nothing is
+  decoded, every packet is kept, and the times are the ones the render will see.
+- Find each stream's first decoded frame by its file position (`frame=pkt_pos`), which stays unique where a timestamp
+  reset makes raw times repeat, and take its packet's place in the stream; ffprobe's packet list and ffmpeg's are in
+  the same demux order. The video is the packets from there, counted as frames; the audio's start is moved so its
+  distance from the video is the one ffmpeg reads.
+- The video keeps its raw start, because the segment render's `movie` source counts from raw timestamps.
+- All or nothing: the probe is left as it was when a stream's lists do not match, its first frame is not found, or
+  ffmpeg's own clock still jumps. B-frames can keep a jump in ffmpeg's presentation times, and then ffmpeg's clock is
+  no reference either.
+- The parsers, the jump test and the correction (`src/video/ffmpeg_clock.ts`) are pure, tested both ways.
+- Every other container keeps today's measurement and runs no extra command.
 
 ## Left out
 
@@ -37,9 +38,12 @@ which keeps the jump. Video frames are selected by index, so the length and the 
 - Jumps ffmpeg keeps (smaller than its threshold, or containers it does not correct): the audio keeps the gap there
   while the video frames do not. Not reproduced yet.
 - The segment render (`renderSegments`) opens the file through the `movie` filter, which does not remove jumps.
+- B-frame captures whose jump ffmpeg leaves in its presentation times: measured as before.
 
 ## Verification
 
-- e2e (`test/test_probe_ts_jumps_e2e.ts`): the issue's three files built in the test and probed; the video lengths
-  are the frames ffmpeg reads, and the WAV extracted for transcription has the tone in every second.
-- Mutations: drop the mapping (raw clock), map by time instead of position, skip the MPEG-TS gate.
+- e2e (`test/test_probe_ts_jumps_e2e.ts`): the issue's three files and a reset capture, built in the test and probed.
+  Each video length is the frames ffmpeg reads, the audio's lead over the video is the one ffmpeg's own decode gives,
+  and the WAV extracted for transcription has the tone in every second.
+- Mutations, each red: audio start set to the video's, the first packet taken for the first decoded frame, no refusal
+  of a jumping ffmpeg clock, jump detection forward only.
