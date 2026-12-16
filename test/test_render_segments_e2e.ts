@@ -232,6 +232,27 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
   );
 
   it.each([
+    ["an MP4", "tail-mp4", () => sourcePath],
+    ["an MPEG-TS", "tail-ts", () => numberedTsPath],
+    ["an MPEG-TS starting under the wrap", "tail-wrap", () => wrapTsPath],
+  ])(
+    "keeps the last frame of %s in segments that run to its end",
+    async (_name, name, fixture) => {
+      await render(
+        name,
+        [
+          { start_s: 1.96, end_s: SOURCE_S, speed: 1 },
+          { start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed: 1 },
+          { start_s: SOURCE_S - 2 * FRAME_S, end_s: SOURCE_S, speed: 0.5 },
+        ],
+        fixture(),
+      );
+      expect(await sourceFrameNumbers(path.join(workDir, `${name}.mp4`))).toEqual([...range(49, 59), 59, 58, 58, 59, 59]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
     ["the probe's window", "late-numbered", () => lateNumberedMkvPath],
     ["the probe's window and byte limit", "late-pcm", () => latePcmMkvPath],
     ["the probe's window behind a second audio track", "two-audio", () => twoAudioMkvPath],

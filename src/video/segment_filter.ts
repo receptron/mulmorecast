@@ -63,11 +63,13 @@ export interface SegmentOpening {
 // by their own timestamps (half a frame early, so rounding cannot drop the first), whether the video starts late or
 // before zero. The frames are retimed by the speed, put on the frame grid (which also gives tpad the rate it needs), and
 // made exactly the output frames long, holding the last frame if the source has fewer frames than the grid promises.
+// fps drops the last frame of a stream that ends at that frame's own time, as the file's end does; one clone of it from
+// tpad, which still has the source's rate here, keeps it. The cap at the end removes the clone where it is surplus.
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
   const start_s = timeline.videoStart_s + segment.source.first * frame_s - frame_s / 2;
   const end_s = timeline.videoStart_s + (segment.source.last + 1) * frame_s - frame_s / 2;
-  const opened = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},trim=start=${String(start_s)}:end=${String(end_s)}`;
+  const opened = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},trim=start=${String(start_s)}:end=${String(end_s)},tpad=stop_mode=clone:stop=1`;
   const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${String(segment.speed)}`;
   const grid = `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}`;
   return `${opened},${retime},${grid},tpad=stop_mode=clone:stop=-1,trim=end_frame=${String(segment.outputFrames)}[v${String(index)}];`;
