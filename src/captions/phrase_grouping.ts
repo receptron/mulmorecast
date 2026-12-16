@@ -108,13 +108,15 @@ const earliestStartLevels = (words: readonly PhraseWord[]): number[][] => {
   return levels;
 };
 
-// The last index at or before highest whose word starts no later than limit_s, or -1.
-const lastStartingBy = (search: Search, highest: number, limit_s: number): number => {
+// The last index at or before highest whose word starts early enough to be read before nextStart_s, or -1. The
+// subtraction is the one staysReadable makes, so rounding skips no start it would take.
+const lastStartingBy = (search: Search, highest: number, nextStart_s: number): number => {
   const position = { end: highest + 1 };
   search.earliestStarts_s.toReversed().forEach((earliest, index) => {
     const size = 2 ** (search.earliestStarts_s.length - 1 - index);
     const blockStart = position.end - size;
-    position.end = blockStart >= 0 && (earliest.at(blockStart) ?? Number.NEGATIVE_INFINITY) > limit_s ? blockStart : position.end;
+    const tooLate = nextStart_s - (earliest.at(blockStart) ?? Number.NEGATIVE_INFINITY) < MIN_READABLE_S;
+    position.end = blockStart >= 0 && tooLate ? blockStart : position.end;
   });
   return position.end - 1;
 };
@@ -188,15 +190,7 @@ interface Ending {
   // Its last word's end, or the next caption's start if that is sooner: where it is taken down unless it is short.
   cappedEnd_s: number;
   endsStretch: boolean;
-  // A caption starting later than this cannot be read before the next starts; slightly late, so rounding skips none.
-  latestReadableStart_s: number;
 }
-
-// Rounding in a subtraction of seconds is far below this.
-const READABLE_MARGIN_S = 1e-9;
-
-const latestReadableStart = (nextStart_s: number, options: CueOptions): number =>
-  options.minDisplay_s >= MIN_READABLE_S ? nextStart_s - MIN_READABLE_S + READABLE_MARGIN_S : Number.POSITIVE_INFINITY;
 
 const endingAt = (search: Search, end: number): Ending | undefined => {
   const { words, options } = search;
@@ -212,7 +206,6 @@ const endingAt = (search: Search, end: number): Ending | undefined => {
     nextStart_s,
     cappedEnd_s: Math.min(last.end_s, nextStart_s),
     endsStretch: next === undefined || isLongSilence(last, next, options),
-    latestReadableStart_s: latestReadableStart(nextStart_s, options),
   };
 };
 
@@ -369,7 +362,7 @@ const candidateBefore = (search: Search, settled: Settled, ending: Ending, index
   // A loop, as each step skips to the next start that may qualify and stops at the first that does.
   for (;;) {
     const reached = probe.index >= 0 ? (settled.lastReached.at(probe.index) ?? -1) : -1;
-    const starting = reached > lowest ? lastStartingBy(search, reached, ending.latestReadableStart_s) : reached;
+    const starting = reached > lowest ? lastStartingBy(search, reached, ending.nextStart_s) : reached;
     if (starting === reached) {
       return reached;
     }
@@ -404,7 +397,7 @@ const cheapestBetween = (search: Search, settled: Settled, ending: Ending, span:
   const pending = [span];
   // A loop over the spans still to search, each skipped once nothing in it can beat the best.
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const high = lastStartingBy(search, next.high, ending.latestReadableStart_s);
+    const high = lastStartingBy(search, next.high, ending.nextStart_s);
     const cheapest = cheapestUntimedIn(settled, next.low, high);
     const bound = cheapest.cost + untimedEnd;
     if (bound < found.best.cost - SUM_TOLERANCE) {

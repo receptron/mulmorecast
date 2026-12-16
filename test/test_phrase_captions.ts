@@ -328,6 +328,18 @@ describe("joining a caption the next would leave unread", () => {
     expect(phraseCues(transcript)).toEqual(["I like Claude Code", "today"]);
   });
 
+  it.each([
+    ["without a hesitation", 0],
+    ["with a hesitation inside the name", 0.25],
+  ])("splits a sentence around a name the same %s", (_name, hesitation_s) => {
+    const texts = ["I", "saw", "New", "York", "today", "by", "helicopter"];
+    const times = texts.map((_text, index): [number, number] => {
+      const start_s = index * 0.5 + (index >= 3 ? hesitation_s : 0);
+      return [start_s, start_s + 0.5];
+    });
+    expect(phraseCues(wordsAt(texts, [], times))).toEqual(["I saw New York", "today by", "helicopter"]);
+  });
+
   it("keeps a particle with its word over a short first caption and a second word gap", () => {
     const transcript = wordsAt(
       ["昨日の夜", "東京大学の大学院生", "に聞いたニュース", "本当に驚きました"],

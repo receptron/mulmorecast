@@ -236,7 +236,8 @@ describe("groupPhraseWords", () => {
     expect(groupPhraseWords(words, phrase)).toEqual([words]);
   });
 
-  // 0.35 - 0.3 rounds to just under 0.05, so a start read off that subtraction would wrongly count as too late.
+  // 0.35 - 0.3 rounds to just under 0.05, so a start read off that subtraction would wrongly count as too late, and
+  // 2.3 - 2 to just under 0.3, so a start at 2 cannot be read before one at 2.3.
   it("keeps a caption shown exactly long enough to read before the next", () => {
     const words = [wordAt("東京大学大学院生", 0.05, 0.35, "phrase"), wordAt("大阪大学大学院生", 0.35, 1, "phrase")];
     expect(groupPhraseWords(words, narrow)).toEqual([[words[0]], [words[1]]]);
@@ -256,6 +257,16 @@ describe("groupPhraseWords", () => {
     ["crowded into one second", (index: number) => wordAt("東", index / LONG_RUN, index / LONG_RUN + 0.5, "none")],
     ["of word gaps crowded onto one moment", (index: number) => (index === 0 ? wordAt("東京", 0, 0.5, "word") : wordAt("東京", 1, 1.5, "word"))],
     ["of word gaps crowded into one second", (index: number) => wordAt("東京", index / LONG_RUN, index / LONG_RUN + 0.5, "word")],
+    [
+      "of word gaps just too close to read one before the next",
+      (index: number) => {
+        if (index === 0) {
+          return wordAt("東京", 0, 2, "word");
+        }
+        const start_s = index < LONG_RUN / 2 ? 2 : 2.3;
+        return wordAt("東京", start_s, start_s + 0.5, "word");
+      },
+    ],
   ])(
     "searches a long run %s in about linear time",
     (_name, wordAtIndex) => {
