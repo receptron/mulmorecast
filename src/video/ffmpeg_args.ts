@@ -49,7 +49,18 @@ export const buildFfmpegClockArgs = (inputPath: string, analyzeWindow_us: number
 // The video's frame rate, found with the probe limits the passes above use: a short probe of a video that starts late
 // can report the 90 kHz clock as its rate.
 export const buildStreamFrameRateArgs = (inputPath: string, analyzeWindow_us: number): string[] => [
-  ...["-v", "error", ...probeLimits(analyzeWindow_us), "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", inputPath],
+  ...[
+    "-v",
+    "error",
+    ...probeLimits(analyzeWindow_us),
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=r_frame_rate,avg_frame_rate",
+    "-of",
+    "csv=p=0",
+    inputPath,
+  ],
 ];
 
 // The times of every frame ffmpeg decodes, in the demuxer's time base, none dropped or repeated; nothing is encoded.

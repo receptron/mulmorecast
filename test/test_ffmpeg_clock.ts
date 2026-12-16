@@ -132,6 +132,7 @@ describe("analyzeWindow_us", () => {
     ["video 7.7 s late", 9.42, 1.72, 12_700_000],
     ["audio 2200 s late", 1.4, 2201.4, 2_205_000_000],
     ["no audio", 1.4, undefined, 5_000_000],
+    ["audio just before zero, read just under the wrap", 0, 95_443.696_356, 5_021_333],
   ])("reads %s far enough to find both", (_name, videoStart_s, audioStart_s, expected) => {
     expect(analyzeWindow_us({ ...probe, videoStart_s, audioStart_s })).toBe(expected);
   });
@@ -145,14 +146,22 @@ describe("widenedWindows_us", () => {
 
 describe("parseStreamFrameRate", () => {
   it.each([
+    ["25/1,25/1\n", 25],
+    ["\n25/1,25/1\n\n25/1,25/1\n", 25],
+    ["30000/1001,30000/1001\r\n", 30_000],
+    // A timestamp grid beside a real cadence: ffmpeg's filters run at the cadence.
+    ["375/1,25/1\n", 25],
+    ["90000/1,25/1\n", 25],
+    // Left as it is when the average is no cadence, or the raw rate no grid.
+    ["90000/1,0/0\n", 90_000],
+    ["90000/1,75/1\n", 90_000],
+    ["210/1,25/1\n", 210],
     ["25/1\n", 25],
-    ["\n25/1\n\n25/1\n", 25],
-    ["30000/1001,\r\n", 30_000],
-  ])("reads %j", (text, numerator) => {
+  ])("reads %j as %i", (text, numerator) => {
     expect(parseStreamFrameRate(text).numerator).toBe(numerator);
   });
 
-  it.each([[""], ["\n\n"], ["0/0\n"], ["N/A\n"]])("throws on %j", (text) => {
+  it.each([[""], ["\n\n"], ["0/0,25/1\n"], ["N/A,N/A\n"]])("throws on %j", (text) => {
     expect(() => parseStreamFrameRate(text)).toThrow(/unusable video frame rate/);
   });
 });

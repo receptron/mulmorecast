@@ -89,15 +89,24 @@ const TS_PACKET_BYTES = 188;
 const AUDIO_PID = 257;
 const pid = (packet: Buffer): number => ((packet.readUInt8(1) & 0x1f) << 8) | packet.readUInt8(2);
 
-// A capture whose first part lost its audio packets, followed by the whole capture with its timestamps started over:
+// The base capture played this many times over, so its timestamps advance past the base's.
+const looped = async (name: string, plays: number, outputArgs: readonly string[] = []): Promise<string> => {
+  const outputPath = path.join(workDir, name);
+  const base = await encode("base.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S });
+  await ffmpeg(["-stream_loop", String(plays - 1), "-i", base, "-c", "copy", ...outputArgs, outputPath]);
+  return outputPath;
+};
+
+// A capture whose first part lost its audio packets, followed by the base capture with its timestamps started over:
 // the audio's first frame is in the second part, far further into the file than its time says.
-const audioLateAfterReset = async (name: string): Promise<string> => {
-  const whole = readFileSync(await encode("base.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S }));
-  const packets = Array.from({ length: Math.floor(whole.byteLength / TS_PACKET_BYTES) }, (_unused, index) =>
-    whole.subarray(index * TS_PACKET_BYTES, (index + 1) * TS_PACKET_BYTES),
+const audioLateAfterReset = (name: string, head: string): string => {
+  const first = readFileSync(head);
+  const packets = Array.from({ length: Math.floor(first.byteLength / TS_PACKET_BYTES) }, (_unused, index) =>
+    first.subarray(index * TS_PACKET_BYTES, (index + 1) * TS_PACKET_BYTES),
   );
   const outputPath = path.join(workDir, name);
-  writeFileSync(outputPath, Buffer.concat([...packets.filter((packet) => pid(packet) !== AUDIO_PID), whole]));
+  const base = readFileSync(path.join(workDir, "base.ts"));
+  writeFileSync(outputPath, Buffer.concat([...packets.filter((packet) => pid(packet) !== AUDIO_PID), base]));
   return outputPath;
 };
 
@@ -130,7 +139,10 @@ beforeAll(async () => {
   files.set("sparse20.ts", await encode("sparse20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, ...sparse }));
   const lateJump = { videoFilter: "setpts=PTS+8/TB+12/TB*gte(T\\,4)", audioFilter: "asetpts=PTS+12/TB*gte(T\\,12)" };
   files.set("latejump.ts", await encode("latejump.ts", { duration_s: 8, audioDuration_s: 16, gopFrames: FRAMES_PER_S, ...lateJump }));
-  files.set("audiolate.ts", await audioLateAfterReset("audiolate.ts"));
+  files.set("audiolate.ts", audioLateAfterReset("audiolate.ts", await looped("once.ts", 1)));
+  files.set("audiolate18.ts", audioLateAfterReset("audiolate18.ts", await looped("loop3.ts", 3)));
+  const beforeZero = ["-output_ts_offset", "-0.021333", "-mpegts_copyts", "1", "-avoid_negative_ts", "disabled"];
+  files.set("wrapped.ts", await looped("wrapped.ts", 3, beforeZero));
   files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
 }, E2E_TIMEOUT_MS);
 
@@ -162,6 +174,10 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     ["late20.ts", 150, 1],
     // The audio starts only after a reset, further into the file than ffmpeg's first window reaches.
     ["audiolate.ts", 300, 0],
+    // As audiolate.ts after 18 s; the copy gives the video a 375 fps grid, while ffmpeg's filters run it at 25.
+    ["audiolate18.ts", 600, 0],
+    // The audio starts just before zero, so its time is just under the 33-bit wrap; the copy gives a 375 fps grid.
+    ["wrapped.ts", 450, all],
     // The video starts 8 s into the audio, so a short probe reads the 90 kHz clock as its frame rate (#142); both jump.
     ["latejump.ts", 200, all],
     // B-frames, with which ffmpeg's packet times keep part of the jump; its decoded frames do not.

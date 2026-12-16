@@ -1,3 +1,4 @@
+import { timestampGap_s } from "./timestamp_gap.js";
 import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
 import type { ProbeResult } from "./probe.js";
 
@@ -71,7 +72,7 @@ const MICROSECONDS_PER_S = 1_000_000;
 
 // How much media time ffmpeg reads to find both streams: from the earlier first frame to past the later one.
 export const analyzeWindow_us = (probe: ProbeResult): number => {
-  const lead_s = Math.abs(probe.videoStart_s - (probe.audioStart_s ?? probe.videoStart_s));
+  const lead_s = Math.abs(timestampGap_s(probe.videoStart_s, probe.audioStart_s ?? probe.videoStart_s));
   return Math.round(Math.max(DEFAULT_ANALYZE_S, lead_s + ANALYZE_MARGIN_S) * MICROSECONDS_PER_S);
 };
 
@@ -86,15 +87,30 @@ export const widenedWindows_us = (first_us: number): number[] => [
   UNLIMITED_WINDOW_US,
 ];
 
-// The frame rate in `ffprobe -show_entries stream=r_frame_rate -of csv=p=0` output, which prints an empty row for a
-// program before the stream's own.
-export const parseStreamFrameRate = (text: string): FrameRate =>
-  parseFrameRate(
-    text
-      .split(/\r?\n/u)
-      .map((line) => line.split(",")[0]?.trim() ?? "")
-      .find((field) => field !== "") ?? "",
-  );
+// ffmpeg's av_guess_frame_rate: a raw rate this high beside an average this low is a timestamp grid, not the cadence,
+// and the filters run at the average.
+const GRID_MIN_RAW_FPS = 210;
+const CADENCE_MAX_AVERAGE_FPS = 70;
+const framesPerSecond = (rate: FrameRate): number => rate.numerator / rate.denominator;
+
+const optionalFrameRate = (text: string): FrameRate | undefined => {
+  try {
+    return parseFrameRate(text);
+  } catch {
+    return undefined;
+  }
+};
+
+export const filterFrameRate = (raw: FrameRate, average: FrameRate | undefined): FrameRate =>
+  average !== undefined && framesPerSecond(raw) > GRID_MIN_RAW_FPS && framesPerSecond(average) < CADENCE_MAX_AVERAGE_FPS ? average : raw;
+
+// The rate ffmpeg's filters run the video at, from `ffprobe -show_entries stream=r_frame_rate,avg_frame_rate -of
+// csv=p=0` output, which prints an empty row for a program before the stream's own.
+export const parseStreamFrameRate = (text: string): FrameRate => {
+  const row = text.split(/\r?\n/u).find((line) => line.trim() !== "") ?? "";
+  const [raw = "", average = ""] = row.split(",");
+  return filterFrameRate(parseFrameRate(raw), optionalFrameRate(average));
+};
 
 // ffmpeg reads only MPEG-TS's timestamp jumps out; of the formats that allow them, it is the one recorders write.
 export const readsOnOwnClock = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").includes("mpegts");
