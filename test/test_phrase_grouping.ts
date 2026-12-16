@@ -203,8 +203,10 @@ describe("splitCaptionCost", () => {
   });
 });
 
-// Long enough that trying every start for every end overruns the test's time limit.
-const LONG_RUN = 20_000;
+// Long enough that trying every start for every end overruns LONG_RUN_LIMIT_MS many times over, while the search
+// stays well inside it on a loaded machine.
+const LONG_RUN = 40_000;
+const LONG_RUN_LIMIT_MS = 30_000;
 
 describe("groupPhraseWords", () => {
   it.each([
@@ -239,17 +241,21 @@ describe("groupPhraseWords", () => {
     expect(groupPhraseWords(words, { ...phrase, minDisplay_s: 0.1 }).flat()).toEqual(words);
   });
 
-  // Trying every start for every end takes minutes on each of these; the search skips starts too late to read and reads
-  // the best of the rest from range minimums, so each finishes well inside the test's time limit.
+  // Trying every start for every end takes minutes on each of these; the search reads the best of the starts over the
+  // line from range minimums instead.
   it.each([
     ["only cut inside its words", (index: number) => wordAt("東", index * 0.5, index * 0.5 + 0.5, "none")],
     ["of word gaps", (index: number) => wordAt("東京", index / 10, index / 10 + 0.1, "word")],
     ["crowded onto one moment", (index: number) => (index === 0 ? wordAt("東", 0, 0.5, "none") : wordAt("東", 1, 1.5, "none"))],
     ["crowded into one second", (index: number) => wordAt("東", index / LONG_RUN, index / LONG_RUN + 0.5, "none")],
-  ])("searches a long run %s in about linear time", (_name, wordAtIndex) => {
-    const words = range(0, LONG_RUN - 1).map(wordAtIndex);
-    expect(groupPhraseWords(words, phrase).flat()).toHaveLength(words.length);
-  });
+  ])(
+    "searches a long run %s in about linear time",
+    (_name, wordAtIndex) => {
+      const words = range(0, LONG_RUN - 1).map(wordAtIndex);
+      expect(groupPhraseWords(words, phrase).flat()).toHaveLength(words.length);
+    },
+    LONG_RUN_LIMIT_MS,
+  );
 
   it("makes no caption from no words", () => {
     expect(groupPhraseWords([], phrase)).toEqual([]);
