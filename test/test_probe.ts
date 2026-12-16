@@ -27,6 +27,12 @@ describe("parseProbe", () => {
     expect(toRenderTimeline(parseProbe(probeJson(VIDEO)))).not.toHaveProperty("audioStart_s");
   });
 
+  it("reads the container's format name, and none when it reports none", () => {
+    expect(parseProbe(probeJson(VIDEO, '{"duration":"6.000000","format_name":"mpegts"}')).formatName).toBe("mpegts");
+    expect(parseProbe(probeJson(VIDEO, '{"duration":"6.000000","format_name":""}'))).not.toHaveProperty("formatName");
+    expect(parseProbe(probeJson(VIDEO))).not.toHaveProperty("formatName");
+  });
+
   it("reads where the container starts, and none when it reports none", () => {
     expect(parseProbe(probeJson(VIDEO, '{"duration":"6.000000","start_time":"-0.021000"}')).containerStart_s).toBeCloseTo(-0.021, 9);
     expect(parseProbe(probeJson(VIDEO, '{"duration":"6.000000","start_time":"N/A"}'))).not.toHaveProperty("containerStart_s");

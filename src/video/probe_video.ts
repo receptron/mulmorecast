@@ -1,5 +1,6 @@
 import type { CommandRunner } from "../run_command.js";
-import { buildFirstFramesArgs, buildProbeArgs, buildVideoPacketCountArgs, buildVideoPacketTimesArgs } from "./ffmpeg_args.js";
+import { buildFfmpegClockArgs, buildFirstFramesArgs, buildProbeArgs, buildVideoPacketCountArgs, buildVideoPacketTimesArgs } from "./ffmpeg_args.js";
+import { parseFfmpegClock, readsOnOwnClock, withFfmpegClock } from "./ffmpeg_clock.js";
 import {
   type FirstFrame,
   NO_FRAME,
@@ -48,9 +49,17 @@ const anchorVideo = async (run: CommandRunner, inputPath: string, probe: ProbeRe
 export const probeVideo = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> =>
   measureVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
 
+// Measures an MPEG-TS recording on the clock ffmpeg reads it by, which removes a large timestamp jump.
+const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: ProbeResult): Promise<ProbeResult> => {
+  const video_s = parsePacketTimes_s(await run("ffprobe", buildVideoPacketTimesArgs(inputPath)));
+  const audio_s = probe.hasAudio ? parsePacketTimes_s(await run("ffprobe", buildVideoPacketTimesArgs(inputPath, "a:0"))) : [];
+  return withFfmpegClock(probe, { video_s, audio_s }, parseFfmpegClock(await run("ffmpeg", buildFfmpegClockArgs(inputPath))));
+};
+
 // probeVideo, anchored on the first decoded frames, for the passes that put the audio on the video's clock.
 export const probeRecording = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> => {
   const anchored = await anchorVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
   const audio_s = anchored.hasAudio ? await readFirstFrame_s(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : undefined;
-  return withFirstAudioFrame(anchored, audio_s);
+  const recorded = withFirstAudioFrame(anchored, audio_s);
+  return readsOnOwnClock(recorded) ? onFfmpegClock(run, inputPath, recorded) : recorded;
 };

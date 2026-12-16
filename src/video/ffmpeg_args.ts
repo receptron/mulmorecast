@@ -14,7 +14,7 @@ export const buildProbeArgs = (inputPath: string): string[] => [
   "-v",
   "error",
   "-show_entries",
-  "stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time",
+  "stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time,format_name",
   "-of",
   "json",
   inputPath,
@@ -22,8 +22,15 @@ export const buildProbeArgs = (inputPath: string): string[] => [
 
 // Matroska reports no per-stream duration; counting the video's packets measures it without decoding.
 // The presentation time of every packet of the first video track, read without decoding.
-export const buildVideoPacketTimesArgs = (inputPath: string): string[] => [
-  ...["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
+export const buildVideoPacketTimesArgs = (inputPath: string, stream: "a:0" | "v:0" = "v:0"): string[] => [
+  ...["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
+];
+
+// The packets' times as ffmpeg reads them (stream 0 the video, 1 the audio), copied so nothing is decoded and every
+// packet kept.
+export const buildFfmpegClockArgs = (inputPath: string): string[] => [
+  ...["-hide_banner", "-nostats", "-loglevel", "error", "-i", inputPath, "-map", "0:v:0", "-map", "0:a:0?"],
+  ...["-c", "copy", "-copyinkf", "-f", "framecrc", "-"],
 ];
 
 export const buildVideoPacketCountArgs = (inputPath: string): string[] => [
