@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { renderFileAtomic } from "../atomic_write.js";
@@ -21,7 +21,7 @@ import {
   buildSegmentVideoScript,
 } from "./segment_filter.js";
 import { countOutputFrames, type PlannedSegment, type PlayedSegment, planSegments } from "./segment_plan.js";
-import { movieProbeWindow_us } from "./segment_seek.js";
+import { type MovieProbe, movieProbe, videoStartsAfterAudio } from "./segment_seek.js";
 
 export type SegmentRenderStep = "probe" | "audio" | "video";
 
@@ -92,10 +92,14 @@ const renderInto = async (outputPath: string, render: (tempPath: string) => Prom
   }
 };
 
+// Only a video that starts after the audio needs a wider probe, and only it needs the file's size.
+const probeFor = async (inputPath: string, timeline: RenderTimeline): Promise<MovieProbe | undefined> =>
+  videoStartsAfterAudio(timeline) ? movieProbe(timeline, (await stat(inputPath)).size) : undefined;
+
 const renderVideo = async (render: SegmentRender, audioPath: string | undefined): Promise<void> => {
   const { request, planned, timeline, workDir, run } = render;
   const scriptPath = path.join(workDir, "video-filter.txt");
-  const source = { inputPath: request.inputPath, probeWindow_us: movieProbeWindow_us(timeline), pathStyle: hostPathStyle() };
+  const source = { inputPath: request.inputPath, probe: await probeFor(request.inputPath, timeline), pathStyle: hostPathStyle() };
   const seeks_s = await checkSeeks(run, source, planned, timeline);
   await writeFile(scriptPath, buildSegmentVideoScript(planned, { source, seeks_s }, timeline, audioPath !== undefined));
   await renderInto(request.outputPath, async (tempPath) =>

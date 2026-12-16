@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NO_FRAME } from "../src/video/probe.js";
 import type { RenderTimeline } from "../src/video/render_filter.js";
-import { buildSeekCheckArgs, landsInTime, movieProbeWindow_us, movieVideoSource, seekCandidates, segmentSeek } from "../src/video/segment_seek.js";
+import { buildSeekCheckArgs, landsInTime, movieProbe, movieVideoSource, seekCandidates, segmentSeek } from "../src/video/segment_seek.js";
 
 const timeline = (extra: Partial<RenderTimeline> = {}): RenderTimeline => ({
   frameRate: { numerator: 25, denominator: 1 },
@@ -62,23 +62,34 @@ describe("landsInTime", () => {
   });
 });
 
-describe("movieProbeWindow_us", () => {
+describe("movieProbe", () => {
   it.each([
-    ["no audio start", timeline(), undefined],
-    ["video before the audio", timeline({ videoStart_s: 0.2, audioStart_s: 0.3 }), undefined],
-    ["video with the audio", timeline({ videoStart_s: 0.3, audioStart_s: 0.3 }), undefined],
-    ["video 6 s after the audio", timeline({ videoStart_s: 6, audioStart_s: -0.021 }), 11_021_000],
-  ])("with %s gives %s", (_name, given, expected) => {
-    expect(movieProbeWindow_us(given)).toBe(expected);
+    ["no audio start", timeline(), 1000, undefined],
+    ["video before the audio", timeline({ videoStart_s: 0.2, audioStart_s: 0.3 }), 1000, undefined],
+    ["video with the audio", timeline({ videoStart_s: 0.3, audioStart_s: 0.3 }), 1000, undefined],
+    [
+      "video 6 s after the audio in a small file",
+      timeline({ videoStart_s: 6, audioStart_s: -0.021 }),
+      1000,
+      { analyzeDuration_us: 11_021_000, probeSize_bytes: 5_000_000 },
+    ],
+    [
+      "video 6 s after the audio in a large file",
+      timeline({ videoStart_s: 6, audioStart_s: 0 }),
+      11_536_195,
+      { analyzeDuration_us: 11_000_000, probeSize_bytes: 11_536_195 },
+    ],
+  ])("with %s gives %j", (_name, given, size, expected) => {
+    expect(movieProbe(given, size)).toEqual(expected);
   });
 });
 
 describe("movieVideoSource and buildSeekCheckArgs", () => {
   it("opens the video at the seek point, probing further only when given a window", () => {
-    const plain = movieVideoSource({ inputPath: "/v/a b.ts", probeWindow_us: undefined, pathStyle: "posix" }, 0.38);
+    const plain = movieVideoSource({ inputPath: "/v/a b.ts", probe: undefined, pathStyle: "posix" }, 0.38);
     expect(plain).toBe("movie=filename='/v/a b.ts':seek_point=0.38:streams=v");
-    const widened = movieVideoSource({ inputPath: "/v/a.mkv", probeWindow_us: 11_021_000, pathStyle: "posix" }, 0);
-    expect(widened).toBe("movie=filename='/v/a.mkv':format_opts=analyzeduration=11021000:seek_point=0:streams=v");
+    const widened = movieVideoSource({ inputPath: "/v/a.mkv", probe: { analyzeDuration_us: 11_021_000, probeSize_bytes: 9_000_000 }, pathStyle: "posix" }, 0);
+    expect(widened).toBe("movie=filename='/v/a.mkv':format_opts=analyzeduration=11021000\\\\:probesize=9000000:seek_point=0:streams=v");
   });
 
   it("reads one frame of that source", () => {

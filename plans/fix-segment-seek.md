@@ -15,11 +15,13 @@ the seek lands at or before the segment. It does not always:
 - Check each seek with the operation the render will use: `ffprobe -f lavfi -i "movie=…:seek_point=…:streams=v"` for one
   frame. A seek is kept when its first frame comes before the segment's second frame (the trim's own half-frame rule);
   otherwise, or when the seek fails, try 1, 2, 4, … seconds earlier, and finally no seek at all (seek point 0), which
-  decodes from the start and always lands in time. Checks are cached by seek point. A cancel is not taken as a failed
+  decodes from the start: the last thing left to try, not a guarantee (an input whose first frame has no time is
+  #140's). Checks are cached by seek point. A cancel is not taken as a failed
   seek. The pure parts (the candidates, the in-time rule, the source text, the check's arguments) live in
   `src/video/segment_seek.ts`; the checks run in the video step.
-- When the video's first frame comes after the audio's, the `movie` source probes that much further than ffmpeg's
-  default window (`format_opts=analyzeduration=…`), so a stream that starts late is found. The same source text is used
+- When the video's first frame comes after the audio's, the `movie` source probes that much further in time than
+  ffmpeg's default, and through the whole file in bytes (`format_opts=analyzeduration=…\:probesize=…`), so a stream
+  that starts late is found even behind several megabytes of audio. Reading stops once every stream is found. The same source text is used
   for the check and the render.
 
 ## Tests

@@ -32,7 +32,13 @@ const firstInTime = async (
   firstFrames: FirstFrames,
 ): Promise<number> => {
   const [candidate_s = 0, ...later] = candidates;
-  if (candidate_s === 0 || landsInTime(await firstFrameAt(run, source, candidate_s, firstFrames), seek)) {
+  if (candidate_s === 0) {
+    return 0;
+  }
+  const frame = await firstFrameAt(run, source, candidate_s, firstFrames);
+  // A runner that finishes a check after a cancel must not let the render go on.
+  currentAbortSignal()?.throwIfAborted();
+  if (landsInTime(frame, seek)) {
     return candidate_s;
   }
   return firstInTime(run, source, seek, later, firstFrames);
@@ -41,9 +47,11 @@ const firstInTime = async (
 // Each segment's seek point, checked in order, so segments sharing a seek point share its check.
 export const checkSeeks = async (run: CommandRunner, source: MovieSource, planned: readonly PlannedSegment[], timeline: RenderTimeline): Promise<number[]> => {
   const firstFrames: FirstFrames = new Map();
-  return planned.reduce<Promise<number[]>>(async (prior, segment) => {
-    const seeks_s = await prior;
+  const seeks_s: number[] = [];
+  await planned.reduce(async (prior, segment) => {
+    await prior;
     const seek = segmentSeek(segment, timeline);
-    return [...seeks_s, await firstInTime(run, source, seek, seekCandidates(seek.seek_s), firstFrames)];
-  }, Promise.resolve([]));
+    seeks_s.push(await firstInTime(run, source, seek, seekCandidates(seek.seek_s), firstFrames));
+  }, Promise.resolve());
+  return seeks_s;
 };

@@ -55,6 +55,9 @@ const untimedAviPath = path.join(workDir, "untimed.avi");
 const numberedTsPath = path.join(workDir, "numbered.ts");
 // Numbered video starting past the probe's window, which the movie source must still find and seek in.
 const lateNumberedMkvPath = path.join(workDir, "late-numbered.mkv");
+// The same behind several megabytes of PCM, past the probe's byte limit as well as its time.
+const latePcmMkvPath = path.join(workDir, "late-pcm.mkv");
+const PCM_RATE_HZ = 192_000;
 const UNTIMED_AVI_FRAMES = 150;
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
@@ -136,6 +139,11 @@ beforeAll(async () => {
     ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", NUMBERED_VIDEO],
     ...["-f", "lavfi", "-i", `sine=r=48000:d=${String(LATE_MKV_VIDEO_S + SOURCE_S + 1)}`, ...encode, "-c:a", "aac", lateNumberedMkvPath],
   ]);
+  await ffmpeg([
+    ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", NUMBERED_VIDEO],
+    ...["-f", "lavfi", "-i", `sine=r=${String(PCM_RATE_HZ)}:d=${String(LATE_MKV_VIDEO_S + SOURCE_S + 1)}`, "-ac", "2"],
+    ...[...encode, "-c:a", "pcm_s24le", latePcmMkvPath],
+  ]);
   await ffmpeg([...numberedWithBeep, "-vf", `setpts=${jump}`, "-af", `asetpts=${jump}`, "-fps_mode", "passthrough", "-mpegts_copyts", "1", jumpTsPath]);
 }, E2E_TIMEOUT_MS);
 
@@ -215,11 +223,14 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     E2E_TIMEOUT_MS,
   );
 
-  it(
-    "renders a segment of a Matroska video that starts past the probe's window, where seeking near it is refused",
-    async () => {
-      await render("late-numbered", [{ start_s: 0.4, end_s: 1.4, speed: 1 }], lateNumberedMkvPath);
-      expect(await sourceFrameNumbers(path.join(workDir, "late-numbered.mp4"))).toEqual(range(10, 34));
+  it.each([
+    ["the probe's window", "late-numbered", () => lateNumberedMkvPath],
+    ["the probe's window and byte limit", "late-pcm", () => latePcmMkvPath],
+  ])(
+    "renders a segment of a Matroska video that starts past %s, where seeking near it is refused",
+    async (_name, name, fixture) => {
+      await render(name, [{ start_s: 0.4, end_s: 1.4, speed: 1 }], fixture());
+      expect(await sourceFrameNumbers(path.join(workDir, `${name}.mp4`))).toEqual(range(10, 34));
     },
     E2E_TIMEOUT_MS,
   );

@@ -6,6 +6,8 @@ import type { CommandRunner } from "../src/run_command.js";
 import { renderSegments, type SegmentRenderProgress, type SegmentRenderRequest } from "../src/video/render_segments.js";
 
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-segments-test-"));
+// The render reads the input's size when its video starts after its audio.
+writeFileSync(path.join(workDir, "talk.mp4"), "");
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
@@ -187,6 +189,33 @@ describe("renderSegments", () => {
     expect(fake.commands.flatMap((command) => checkedSeek_s(command) ?? [])).toEqual([1.98, 0.98]);
     const videoScript = fake.commands.filter((command) => command[0] === "script").at(-1)?.[1] ?? "";
     expect(videoScript.match(/seek_point=[\d.]+/gu)).toEqual(["seek_point=0.98", "seek_point=0", "seek_point=0.98"]);
+  });
+
+  it("judges a shared seek point against each segment's own first frame", async () => {
+    // Half a second late: in time for the segment at 2 s from 0.98, too late for the one at 1 s.
+    const fake = fakeRun(true, undefined, "0", (seek_s) => Promise.resolve(`${String(seek_s + 0.5)}\n`));
+    await renderSegments(
+      request("shared", {
+        segments: [
+          { start_s: 2, end_s: 2.4, speed: 1 },
+          { start_s: 1, end_s: 1.4, speed: 1 },
+        ],
+      }),
+      fake.run,
+    );
+    expect(fake.commands.flatMap((command) => checkedSeek_s(command) ?? [])).toEqual([1.98, 0.98]);
+    const videoScript = fake.commands.filter((command) => command[0] === "script").at(-1)?.[1] ?? "";
+    expect(videoScript.match(/seek_point=[\d.]+/gu)).toEqual(["seek_point=0.98", "seek_point=0"]);
+  });
+
+  it("stops at a cancel even when the runner finishes the check", async () => {
+    const controller = new AbortController();
+    const fake = fakeRun(true, undefined, "0", (seek_s) => {
+      controller.abort();
+      return Promise.resolve(`${String(seek_s)}\n`);
+    });
+    await expect(renderSegments(request("cancel-done", { signal: controller.signal }), fake.run)).rejects.toThrow(/abort/iu);
+    expect(fake.commands.some((command) => command.join(" ").includes("video-filter"))).toBe(false);
   });
 
   it("opens a segment from the start when every seek is refused", async () => {
