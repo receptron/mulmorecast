@@ -8,14 +8,17 @@ import { DEFAULT_CAPTION_OPTIONS, makeCaptions } from "../src/captions/make_capt
 import type { Toolkit } from "../src/providers/types.js";
 import { buildCaptionPrompt, parseCaptionReply } from "../src/captions/caption_prompt.js";
 import { CAPTION_RULES, captionTextStyle, cueOptionsFor, findCaptionRules } from "../src/captions/caption_rules.js";
-import { buildCues, DEFAULT_CUE_OPTIONS, MIN_READABLE_S } from "../src/captions/cues.js";
+import { buildCues, DEFAULT_CUE_OPTIONS } from "../src/captions/cues.js";
+import { MIN_READABLE_S } from "../src/captions/cue_text.js";
 import { boundaryAt } from "../src/captions/line_breaks.js";
+import { withBoundaries } from "../src/captions/phrase_boundaries.js";
 import { DEFAULT_CAPTION_STYLE } from "../src/captions/style.js";
 import { buildAss } from "../src/captions/subtitle_files.js";
 import { readCorrectedTranscript } from "../src/transcript/read_transcript.js";
 import { dropStrayWords } from "../src/transcript/stray_words.js";
 import type { Transcript } from "../src/transcript/transcript.js";
 import { findFillerWordIndices, toTimedWords } from "../src/video/filler_words.js";
+import { seededRandom } from "./seeded_random.js";
 
 const phrase = CAPTION_RULES.phrase;
 const word = (text: string, start_s: number, end_s: number) => ({ text, start_s, end_s, probability: 1 });
@@ -296,6 +299,112 @@ describe("joining a caption the next would leave unread", () => {
     expect(phraseCues(transcript)).toEqual(["お昼には", "からあげをよく食べていますよね"]);
   });
 
+  it("keeps a particle with its word where cutting before it at a pause would save only a caption", () => {
+    const transcript = wordsAt(
+      ["昨日の夜", "東京大学の大学院生", "に聞いた話を", "紹介します"],
+      [],
+      [
+        [0, 0.5],
+        [0.5, 1],
+        [1.2, 1.7],
+        [1.7, 2.2],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["昨日の夜", "東京大学の大学院生に聞いた話を", "紹介します"]);
+  });
+
+  it("parts a sentence between other words than a name's, even at a hesitation inside the name", () => {
+    const transcript = wordsAt(
+      ["I", "like", "Claude", "Code", "today"],
+      [],
+      [
+        [0, 0.5],
+        [0.5, 1],
+        [1, 1.5],
+        [1.75, 2.25],
+        [2.25, 2.75],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["I like Claude Code", "today"]);
+  });
+
+  it.each([
+    ["without a hesitation", 0],
+    ["with a hesitation inside the name", 0.25],
+  ])("splits a sentence around a name the same %s", (_name, hesitation_s) => {
+    const texts = ["I", "saw", "New", "York", "today", "by", "helicopter"];
+    const times = texts.map((_text, index): [number, number] => {
+      const start_s = index * 0.5 + (index >= 3 ? hesitation_s : 0);
+      return [start_s, start_s + 0.5];
+    });
+    expect(phraseCues(wordsAt(texts, [], times))).toEqual(["I saw New York", "today by", "helicopter"]);
+  });
+
+  it("keeps a particle with its word over a short first caption and a second word gap", () => {
+    const transcript = wordsAt(
+      ["昨日の夜", "東京大学の大学院生", "に聞いたニュース", "本当に驚きました"],
+      [],
+      [
+        [0, 0.5],
+        [0.5, 1],
+        [1.2, 1.7],
+        [1.7, 2.2],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["昨日の夜", "東京大学の大学院生に聞いたニュース", "本当に驚きました"]);
+  });
+
+  it("keeps a name that fits together across a hesitation inside it", () => {
+    const transcript = wordsAt(
+      ["Claude", "Code", "を使います"],
+      [],
+      [
+        [0, 0.5],
+        [0.7, 1.2],
+        [1.2, 1.7],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["Claude Codeを使います"]);
+  });
+
+  it("keeps a particle with its word when a short caption can end at the pause before it", () => {
+    const transcript = wordsAt(
+      ["お昼には", "からあげ定食", "をよく食べていますよね"],
+      [],
+      [
+        [0, 0.7],
+        [1, 2],
+        [2, 3],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["お昼には", "からあげ定食をよく食べていますよね"]);
+  });
+
+  it("cuts an English sentence between its words rather than run it over the line", () => {
+    const texts = ["We", "should", "meet", "tomorrow", "morning", "before", "breakfast"];
+    const transcript: Transcript = { ...wordsAt(texts, texts.map((_text, index) => index * 1.5).concat(texts.length * 1.5)), language: "en" };
+    expect(phraseCues(transcript)).toEqual(["We should meet", "tomorrow morning", "before breakfast"]);
+  });
+
+  it("keeps a Latin name with its number, and lets a caption end between two Latin words", () => {
+    const boundaries = withBoundaries(
+      spoken(["Windows", "95", "と", "Claude", "Code"]).map((spokenWord) => ({ ...spokenWord, pauseBefore: false, pauseAfter: false })),
+    );
+    expect(boundaries.map((boundaryWord) => boundaryWord.breakAfter)).toEqual(["none", "particle", "phrase", "space", "phrase"]);
+  });
+
+  it("prices a caption by the time it is shown, which the next caption's start cuts short", () => {
+    const transcript = wordsAt(
+      ["今日は天気がいいので", "外に行く"],
+      [],
+      [
+        [0, 8],
+        [1, 2],
+      ],
+    );
+    expect(phraseCues(transcript)).toEqual(["今日は天気がいいので", "外に行く"]);
+  });
+
   it("ends a phrase spoken in under 0.3 s when the next word leaves it time to be read", () => {
     const tight = wordsAt(
       ["今日は天気が", "明日は雨です"],
@@ -410,6 +519,22 @@ describe("joining a caption the next would leave unread", () => {
     ]);
   });
 
+  it.each([2, 1])("chooses the boundaries of a stretch together, not one word ahead (the last phrase starting at %s s)", (last_s) => {
+    const spans: [number, number][] = [
+      [0, 0.5],
+      [0.5, 0.75],
+      [0.75, 0.8],
+      [0.96, last_s],
+      [last_s, 3],
+    ];
+    const transcript = wordsAt(["本日は皆様に", "東京大学", "大学院教授", "そして京都大学の先生", "から伺います"], [], spans);
+    // One word ahead, a cut taken early left 先生 / から parted, or the last caption over its line.
+    expect(buildCues(transcript, cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")])).toEqual([
+      [0, "本日は皆様に東京大学大学院教授"],
+      [0.96, "そして京都大学の先生から伺います"],
+    ]);
+  });
+
   it("parts a particle once rather than cutting a phrase first and the same particle after", () => {
     const transcript = wordsAt(["本日は皆様に", "東京大学大学院教授", "からお話を伺いますね"], [0, 0.5, 1.5, 2]);
     expect(buildCues(transcript, cueOptionsFor(phrase)).map((cue) => [cue.start_s, cue.text.replaceAll(" ", "")])).toEqual([
@@ -467,15 +592,6 @@ describe("conservation under phrase", () => {
   const SEED = 7;
   const RUNS = 500;
 
-  // A small deterministic generator, so a failure names the run that found it.
-  const generator = (seed: number): (() => number) => {
-    const state = { value: seed };
-    return () => {
-      state.value = (Math.imul(state.value, 1_103_515_245) + 12_345) & 0x7f_ff_ff_ff;
-      return state.value / 2_147_483_648;
-    };
-  };
-
   const gapAfter = (roll: number, size: number): number => {
     if (roll < 0.15) {
       return size * 1.5;
@@ -510,7 +626,7 @@ describe("conservation under phrase", () => {
   };
 
   it(`loses no word, shows every caption long enough to read, and one at a time (seed ${String(SEED)})`, () => {
-    const random = generator(SEED);
+    const random = seededRandom(SEED);
     Array.from({ length: RUNS }).forEach((_unused, run) => {
       const transcript = randomTalk(random);
       const said = spokenText(transcript);
