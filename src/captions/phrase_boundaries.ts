@@ -2,8 +2,9 @@ import { joinWords } from "../transcript/join_words.js";
 import type { TimedWord } from "../video/filler_words.js";
 import { type Boundary, boundaryAt } from "./line_breaks.js";
 
-// "space": between two Latin words, which boundaryAt counts as "none" (Claude Code), where a caption may have to end.
-export type PhraseBoundary = Boundary | "space";
+// "space": between two Latin words, which boundaryAt counts as "none" (live / in), where a caption may have to end.
+// "name": between two Latin words that both start with a capital (New York, Claude Code), most likely inside a name.
+export type PhraseBoundary = Boundary | "space" | "name";
 
 export interface PhraseWord extends TimedWord {
   // How the text may be split after this word.
@@ -28,6 +29,13 @@ const LATIN_LETTER = /\p{Script=Latin}/u;
 
 const betweenLatinWords = (word: TimedWord, next: TimedWord): boolean => LATIN_LETTER.test(word.text.at(-1) ?? "") && LATIN_LETTER.test(next.text.at(0) ?? "");
 
+const CAPITAL = /^\p{Lu}/u;
+
+// "I" is capitalised wherever it stands, so it marks no name (Yesterday I went).
+const startsName = (text: string): boolean => text !== "I" && CAPITAL.test(text);
+
+const latinBoundary = (word: TimedWord, next: TimedWord): PhraseBoundary => (startsName(word.text.trim()) && startsName(next.text.trim()) ? "name" : "space");
+
 const lexicalBoundaryAfter = (words: readonly TimedWord[], index: number): PhraseBoundary => {
   const next = words.at(index + 1);
   if (next === undefined) {
@@ -35,8 +43,9 @@ const lexicalBoundaryAfter = (words: readonly TimedWord[], index: number): Phras
   }
   const left = textOf(words.slice(Math.max(0, index - CONTEXT_WORDS + 1), index + 1));
   const lexical = boundaryAt(joinWords([left, textOf(words.slice(index + 1, index + 1 + CONTEXT_WORDS))]), Array.from(left).length);
-  if (lexical === "none" && betweenLatinWords(words.at(index) ?? next, next)) {
-    return "space";
+  const word = words.at(index) ?? next;
+  if (lexical === "none" && betweenLatinWords(word, next)) {
+    return latinBoundary(word, next);
   }
   return lexical === "word" && startsWithHiragana(next.text.trim()) ? "particle" : lexical;
 };
@@ -47,7 +56,7 @@ const lexicalBoundaryAfter = (words: readonly TimedWord[], index: number): Phras
 // New / York) makes no cheaper place to cut it.
 const withBoundary = (words: readonly TimedWord[], index: number, word: TimedWord): PhraseWord => {
   const lexical = lexicalBoundaryAfter(words, index);
-  const pauseCounts = word.pauseAfter && lexical !== "particle" && lexical !== "none" && lexical !== "space";
+  const pauseCounts = word.pauseAfter && (lexical === "phrase" || lexical === "word");
   return { ...word, pauseAfter: pauseCounts, pauseHeard: word.pauseAfter, breakAfter: pauseCounts ? "phrase" : lexical };
 };
 

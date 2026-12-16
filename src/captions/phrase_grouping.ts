@@ -5,8 +5,8 @@ import { prefixSums, sumBetween } from "./prefix_sums.js";
 
 // What each choice costs a reader, ranked as the line breaker ranks them: an end between phrases is free, between
 // words costs a little, before a particle more (less where the speaker paused there, so a short caption ending at a
-// heard pause beats cutting a particle from its word), and between two Latin words more again. A caption too short to
-// read as a phrase costs more than a word gap. Each character over the line costs more than any of these ends and less
+// heard pause beats cutting a particle from its word), between two Latin words more again, and between two capitalised
+// ones (most likely inside a name) more still. A caption too short to read as a phrase costs more than a word gap. Each character over the line costs more than any of these ends and less
 // than a cut inside a word, and a caption across a long silence costs the most. Running past a phrase where the caption
 // was already full costs more than a caption, so each shows one phrase.
 const PHRASE_COSTS = {
@@ -18,6 +18,7 @@ const PHRASE_COSTS = {
   pausedParticle: 42,
   particle: 64,
   latinSpace: 100,
+  nameSpace: 150,
   overflowPerChar: 200,
   overlongPerSecond: 200,
   inside: 10_000,
@@ -31,6 +32,7 @@ const BOUNDARY_COSTS = {
   phrase: 0,
   word: PHRASE_COSTS.wordGap,
   space: PHRASE_COSTS.latinSpace,
+  name: PHRASE_COSTS.nameSpace,
   none: PHRASE_COSTS.inside,
 } as const;
 

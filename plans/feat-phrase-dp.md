@@ -91,5 +91,7 @@ Speed: time `groupPhraseWords` on generated runs at growing sizes (ordinary text
 words, word gaps at ten a second, words sharing a start, words crowded into one second, each of the last two with word
 gaps); each grows about linearly.
 Words with empty text at spaced times still take quadratic time; `toTimedWords` never passes such words. The speed
-target is word starts in order, as a transcript gives them: crafted starts out of order (0, 2, 0, 2, …) can still make
+target is word starts in order, as a transcript gives them, under the preset timings (`minDisplay_s` 1, `maxDuration_s` 6):
+custom options with `minDisplay_s` above `maxDuration_s`, or a direct call with `minDisplay_s` under `MIN_READABLE_S`
+and ends before starts, can still be quadratic; and crafted starts out of order (0, 2, 0, 2, …) can still make
 the search quadratic, though never wrong.

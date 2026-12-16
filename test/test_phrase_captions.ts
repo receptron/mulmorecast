@@ -386,11 +386,32 @@ describe("joining a caption the next would leave unread", () => {
     expect(phraseCues(transcript)).toEqual(["We should meet", "tomorrow morning", "before breakfast"]);
   });
 
-  it("keeps a Latin name with its number, and lets a caption end between two Latin words", () => {
+  it("keeps a Latin name with its number, and lets a caption end between two Latin words, less readily inside a name", () => {
     const boundaries = withBoundaries(
-      spoken(["Windows", "95", "と", "Claude", "Code"]).map((spokenWord) => ({ ...spokenWord, pauseBefore: false, pauseAfter: false })),
+      spoken(["Windows", "95", "と", "Claude", "Code", "uses", "New", "York", "I", "Like"]).map((spokenWord) => ({
+        ...spokenWord,
+        pauseBefore: false,
+        pauseAfter: false,
+      })),
     );
-    expect(boundaries.map((boundaryWord) => boundaryWord.breakAfter)).toEqual(["none", "particle", "phrase", "space", "phrase"]);
+    expect(boundaries.map((boundaryWord) => boundaryWord.breakAfter)).toEqual([
+      "none",
+      "particle",
+      "phrase",
+      "name",
+      "space",
+      "space",
+      "name",
+      "space",
+      "space",
+      "phrase",
+    ]);
+  });
+
+  it("keeps a name together where a shorter caption would otherwise be avoided by cutting inside it", () => {
+    const texts = ["I", "live", "in", "New", "York", "and", "work", "internationally"];
+    const times = texts.map((_text, index): [number, number] => [index * 0.5, index * 0.5 + 0.5]);
+    expect(phraseCues(wordsAt(texts, [], times))).toEqual(["I live in New York", "and work", "internationally"]);
   });
 
   it("prices a caption by the time it is shown, which the next caption's start cuts short", () => {

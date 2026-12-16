@@ -9,7 +9,7 @@ import { seededRandom } from "./seeded_random.js";
 const SEED = 11;
 const RUNS = 400;
 const TEXTS = ["今日", "は", "東京", "大学", "AI", "GPU", "2026", "", "です", "から", "研究科", "x", "abcdefgh", "大学院情報学研究科"];
-const BOUNDARIES: readonly PhraseBoundary[] = ["phrase", "word", "particle", "space", "none"];
+const BOUNDARIES: readonly PhraseBoundary[] = ["phrase", "word", "particle", "space", "name", "none"];
 const phrase = cueOptionsFor(CAPTION_RULES.phrase);
 // Narrow lines, so most captions overflow; with a short limit in time most run over it too, and below 0.3 s a caption
 // over it is not taken to be readable.
@@ -168,6 +168,7 @@ describe("captionCost", () => {
     ["one ending before a particle at a heard pause", { last: wordAt("東京", 0, 1, "particle", true) }, 43],
     ["one ending before a particle", { last: wordAt("東京", 0, 1, "particle") }, 65],
     ["one ending between two Latin words", { last: wordAt("Claude", 0, 1, "space") }, 101],
+    ["one ending between two capitalised Latin words", { last: wordAt("Claude", 0, 1, "name") }, 151],
     ["one ending inside a word", { last: wordAt("中", 0, 1, "none") }, 10_001],
     ["a short one", { chars: 4 }, 21],
     ["a brief one", { chars: 8 }, 3],
