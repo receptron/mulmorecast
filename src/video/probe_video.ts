@@ -25,7 +25,7 @@ import {
   NO_FRAME,
   parseFirstFrame,
   parsePacketCount,
-  parseProbe,
+  parseRecordingProbe,
   type ProbeResult,
   parsePacketTimes_s,
   withCountedVideoDuration,
@@ -65,7 +65,7 @@ const anchorVideo = async (
     : withVideoSpan(probe, firstFrame_s, parsePacketTimes_s(await listVideoPackets()));
 
 export const probeVideo = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> =>
-  measureVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
+  measureVideo(run, inputPath, parseRecordingProbe(await run("ffprobe", buildProbeArgs(inputPath))));
 
 // Runs the pass with each window in turn until one finds the streams; a cancelled run, or the last window's failure, is
 // thrown.
@@ -114,7 +114,7 @@ export type RecordingClock = "ffmpeg" | "raw";
 
 // probeVideo, anchored on the first decoded frames, for the passes that put the audio on the video's clock.
 export const probeRecording = async (run: CommandRunner, inputPath: string, clock: RecordingClock = "ffmpeg"): Promise<ProbeResult> => {
-  const probed = parseProbe(await run("ffprobe", buildProbeArgs(inputPath)));
+  const probed = parseRecordingProbe(await run("ffprobe", buildProbeArgs(inputPath)));
   const listVideoPackets = videoPacketLister(run, inputPath);
   const video = await readFirstFrame(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
   const anchored = await anchorVideo(run, inputPath, probed, frameTime_s(video), listVideoPackets);
