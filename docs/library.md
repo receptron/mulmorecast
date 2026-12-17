@@ -64,7 +64,8 @@ with no frame, and a speed that is not a number above zero are refused, naming t
   longer the later its segments are.
 - An MPEG-TS whose timestamps ffmpeg moves (a jump across a recorder's pause, or a reset) is counted the same way,
   by the order its pictures decode, as `transcribe` and `video` measure it; a hold inside it is shortened to one
-  frame, as in the edit. Its segments, too, read the recording from the start.
+  frame, as in the edit. Segment times are on that clock, the transcript's, with the jump removed, not on the file's
+  raw timestamps. Its segments, too, read the recording from the start.
 - A limitation with a variable-frame-rate recording (a screen recording, or one that dropped repeated pictures): a
   segment that starts while the video holds a picture loses that picture. It starts at the next picture instead, and
   a segment lying wholly inside a hold renders no video. `renderPlan` (the `video` command) holds each picture as
