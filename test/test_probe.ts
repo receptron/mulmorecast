@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { MPEG_TS_WRAP_S } from "../src/video/timestamp_gap.js";
-import { parsePacketCount, parsePacketTimes_s, parseProbe, toRenderTimeline, withCountedVideoDuration, withVideoSpan } from "../src/video/probe.js";
+import {
+  parsePacketCount,
+  parsePacketTimes_s,
+  parseProbe,
+  parseRecordingProbe,
+  requireMeasuredVideo,
+  toRenderTimeline,
+  withCountedVideoDuration,
+  withVideoSpan,
+} from "../src/video/probe.js";
 
 const VIDEO = '{"codec_type":"video","r_frame_rate":"25/1","start_time":"0.000000"}';
 const AUDIO = '{"codec_type":"audio","r_frame_rate":"0/0"}';
@@ -107,6 +116,16 @@ describe("parseProbe", () => {
     expect(() => parseProbe(probeJson(VIDEO, format))).toThrow(/no usable duration/);
   });
 
+  it.each(["{}", '{"duration":"N/A"}', '{"duration":"0"}', '"6"'])("leaves a recording with no usable duration to be measured: %s", (format) => {
+    const probe = parseRecordingProbe(probeJson(VIDEO, format));
+    expect([probe.videoDuration_s, probe.videoDurationFromStream]).toEqual([0, false]);
+  });
+
+  it("reads a recording's reported duration as parseProbe does", () => {
+    const json = probeJson(VIDEO, '{"duration":"6.000000"}');
+    expect(parseRecordingProbe(json)).toEqual(parseProbe(json));
+  });
+
   it.each(["[]", "null", '"text"'])("rejects output that is not an object: %s", (json) => {
     expect(() => parseProbe(json)).toThrow(/not a JSON object/);
   });
@@ -116,15 +135,28 @@ describe("parseProbe", () => {
   });
 });
 
+describe("requireMeasuredVideo", () => {
+  const probe = parseProbe(probeJson(VIDEO));
+
+  it("keeps a measured video", () => {
+    expect(requireMeasuredVideo(probe, "talk.ts")).toBe(probe);
+  });
+
+  it.each([0, -1, Number.NaN])("rejects a length of %s, naming the input", (videoDuration_s) => {
+    expect(() => requireMeasuredVideo({ ...probe, videoDuration_s }, "talk.ts")).toThrow(/could not measure the video's length in talk\.ts/);
+  });
+});
+
 describe("parsePacketCount", () => {
   it.each([
     ["150\n", 150],
     [" 1 ", 1],
+    ["150\n\n150\n", 150],
   ])("reads %j", (text, count) => {
     expect(parsePacketCount(text, "talk.mkv")).toBe(count);
   });
 
-  it.each(["", "N/A", "0", "-3", "2.5", "12\n13"])("rejects %j", (text) => {
+  it.each(["", "\n\n", "N/A", "0", "-3", "2.5", "12\n13", "150\n\n151", "N/A\n\nN/A"])("rejects %j", (text) => {
     expect(() => parsePacketCount(text, "talk.mkv")).toThrow(/counted no video packets in talk\.mkv/);
   });
 });

@@ -25,9 +25,11 @@ import {
   NO_FRAME,
   parseFirstFrame,
   parsePacketCount,
-  parseProbe,
+  parseRecordingProbe,
   type ProbeResult,
   parsePacketTimes_s,
+  parseProbe,
+  requireMeasuredVideo,
   withCountedVideoDuration,
   withFirstAudioFrame,
   withVideoSpan,
@@ -114,7 +116,7 @@ export type RecordingClock = "ffmpeg" | "raw";
 
 // probeVideo, anchored on the first decoded frames, for the passes that put the audio on the video's clock.
 export const probeRecording = async (run: CommandRunner, inputPath: string, clock: RecordingClock = "ffmpeg"): Promise<ProbeResult> => {
-  const probed = parseProbe(await run("ffprobe", buildProbeArgs(inputPath)));
+  const probed = parseRecordingProbe(await run("ffprobe", buildProbeArgs(inputPath)));
   const listVideoPackets = videoPacketLister(run, inputPath);
   const video = await readFirstFrame(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
   const anchored = await anchorVideo(run, inputPath, probed, frameTime_s(video), listVideoPackets);
@@ -122,5 +124,7 @@ export const probeRecording = async (run: CommandRunner, inputPath: string, cloc
   const recorded = withFirstAudioFrame(anchored, frameTime_s(audio));
   // Without a decoded frame of each stream it maps, ffmpeg cannot open the input; a frame with no time still decodes.
   const streamsDecode = video.decoded && (!anchored.hasAudio || audio.decoded);
-  return clock === "ffmpeg" && readsOnOwnClock(recorded) && streamsDecode ? onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
+  const measured =
+    clock === "ffmpeg" && readsOnOwnClock(recorded) && streamsDecode ? await onFfmpegClock(run, inputPath, recorded, listVideoPackets) : recorded;
+  return requireMeasuredVideo(measured, inputPath);
 };

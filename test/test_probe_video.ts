@@ -40,6 +40,11 @@ describe("probeVideo", () => {
     await expect(probeVideo(fakeProbe(MATROSKA, "N/A").run, "talk.mkv")).rejects.toThrow(/counted no video packets in talk\.mkv/);
   });
 
+  it("rejects an edited video with no usable duration", async () => {
+    const durationless = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1" }], format: {} });
+    await expect(probeVideo(fakeProbe(durationless, "30\n").run, "talk.mp4")).rejects.toThrow(/no usable duration/);
+  });
+
   it("passes on a failed ffprobe", async () => {
     const run: CommandRunner = () => Promise.reject(new Error("ffprobe failed on talk.mkv"));
     await expect(probeVideo(run, "talk.mkv")).rejects.toThrow(/ffprobe failed on talk\.mkv/);
@@ -136,6 +141,20 @@ describe("probeRecording", () => {
     const fake = fakeFrames({ "v:0": ["0\n"], "a:0": [] }, silent);
     expect((await probeRecording(fake.run, "silent.mp4")).audioStart_s).toBeUndefined();
     expect(fake.framesOf("a:0")).toEqual([]);
+  });
+});
+
+describe("probeRecording with no reported duration", () => {
+  const DURATIONLESS = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1", start_time: "0" }, { codec_type: "audio" }], format: {} });
+
+  it.each(["ffmpeg", "raw"] as const)("rejects, on the %s clock, a moved video whose packets carry no times", async (clock) => {
+    const fake = fakeFrames({ "v:0": ["1.000000\n"], "a:0": ["1.000000\n"] }, DURATIONLESS, "N/A\n");
+    await expect(probeRecording(fake.run, "talk.mkv", clock)).rejects.toThrow(/could not measure the video's length in talk\.mkv/);
+  });
+
+  it("measures an unmoved video by its packet count", async () => {
+    const fake = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["0.000000\n"] }, DURATIONLESS, "50\n");
+    expect((await probeRecording(fake.run, "talk.mkv")).videoDuration_s).toBe(2);
   });
 });
 

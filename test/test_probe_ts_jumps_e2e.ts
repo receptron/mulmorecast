@@ -38,6 +38,8 @@ interface Encoding {
   audioFilter?: string;
   // x264 settings in place of no B-frames.
   bFrames?: string[];
+  // MPEG-TS muxer settings; a constant mux rate is what leaves ffprobe without durations.
+  muxArgs?: string[];
 }
 
 const encode = async (name: string, encoding: Encoding): Promise<string> => {
@@ -57,7 +59,7 @@ const encode = async (name: string, encoding: Encoding): Promise<string> => {
     ...(encoding.videoFilter === undefined ? [] : ["-vf", encoding.videoFilter]),
     ...(encoding.audioFilter === undefined ? [] : ["-af", encoding.audioFilter]),
     ...["-fps_mode", "passthrough", "-c:v", "libx264", ...(encoding.bFrames ?? ["-bf", "0"]), "-g", String(encoding.gopFrames)],
-    ...["-sc_threshold", "0", "-c:a", "aac", outputPath],
+    ...["-sc_threshold", "0", "-c:a", "aac", ...(encoding.muxArgs ?? []), outputPath],
   ]);
   return outputPath;
 };
@@ -187,6 +189,13 @@ beforeAll(async () => {
   const twoJumps = { videoFilter: "setpts=PTS+12/TB*gte(T\\,2)+13/TB*gte(T\\,4)", audioFilter: "asetpts=PTS+12/TB*gte(T\\,2)+13/TB*gte(T\\,4)" };
   files.set("untimed.ts", untimedFirstPicture("untimed.ts", await encode("twojumps.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, ...twoJumps })));
   files.set("late20.ts", await encode("late20.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, videoFilter: "setpts=PTS+20/TB" }));
+  const offset = await encode("offset12.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, muxArgs: ["-output_ts_offset", String(JUMP_S)] });
+  const muxed = await encode("muxed.ts", { duration_s: SOURCE_S, gopFrames: FRAMES_PER_S, muxArgs: ["-muxrate", "10000000"] });
+  const durationless = path.join(workDir, "durationless.ts");
+  writeFileSync(durationless, Buffer.concat([readFileSync(offset), readFileSync(muxed)]));
+  files.set("durationless.ts", durationless);
+  const twoRows = { ...jumpingAt(3), audioDuration_s: 20, muxArgs: ["-muxrate", "5000000"] };
+  files.set("tworows.ts", await encode("tworows.ts", twoRows));
 }, E2E_TIMEOUT_MS);
 
 // The RMS of each whole second of a mono 16-bit WAV.
@@ -232,6 +241,10 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     ["opengopcut.ts", 126, all],
     // B-frames reordered across a 1.5 s gap in the video, which also starts 20 s after the audio.
     ["sparse20.ts", 112, 1],
+    // Two captures joined, the second's timestamps starting over, and no duration reported anywhere.
+    ["durationless.ts", 300, all],
+    // The video reports no duration, and its packet count prints twice (under its program and on its own).
+    ["tworows.ts", 150, all],
   ])(
     "measures %s by the %i frames ffmpeg reads, and keeps its sound on them (%s seconds audible)",
     async (name, frames, audibleSeconds) => {
