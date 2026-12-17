@@ -31,6 +31,10 @@ const LONG_GOP_SOURCE_S = 92;
 const TRIM_SOURCE_S = 100;
 const TRIM_AT_S = 90;
 const TRIM_GOP_FRAMES = 2300;
+// The encoded pictures of the right source frames score well above this against them on average; one frame off, about 24 dB.
+const MATCHING_PSNR_DB = 30;
+// An identical picture scores infinity; it counts as this much in the average.
+const CAPPED_PSNR_DB = 100;
 // A segment from inside a capture, across its jumps.
 const MIDDLE_START_S = 1.6;
 const MIDDLE_END_S = 4.4;
@@ -335,6 +339,18 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
       .filter((line) => line !== "" && !line.startsWith("#"))
       .map((line) => line.split(",").at(-1));
 
+  // Each output picture's PSNR against the source picture at its place, from source picture first on, both counted in
+  // the order ffmpeg decodes them.
+  const psnrAgainstSource_db = async (outputPath: string, sourcePath: string, first: number, count: number): Promise<number[]> => {
+    const filter = [
+      `[1:v]select='between(n\\,${String(first)}\\,${String(first + count - 1)})',setpts=N/${String(FRAMES_PER_S)}/TB[source]`,
+      `[0:v]setpts=N/${String(FRAMES_PER_S)}/TB[output]`,
+      "[output][source]psnr=stats_file=-",
+    ].join(";");
+    const stats = await runCommand("ffmpeg", ["-v", "error", "-i", outputPath, "-i", sourcePath, "-filter_complex", filter, "-f", "null", "-"]);
+    return Array.from(stats.matchAll(/psnr_avg:([\d.]+|inf)/gu), (match) => Number(match[1] === "inf" ? Number.POSITIVE_INFINITY : match[1]));
+  };
+
   const countVideoFrames = async (videoPath: string): Promise<number> =>
     Number(
       (
@@ -370,14 +386,20 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
       expect((await renderSegments({ inputPath: files.get(name) ?? "", outputPath, segments })).frameCount).toBe(frames);
       const pictures = await pictureHashes(outputPath);
       expect([pictures.length, new Set(pictures).size]).toEqual([frames, frames]);
-      // A segment from inside the recording, across the jump, keeps its own pictures too.
+      const wavPath = path.join(workDir, `${name}.segments.wav`);
+      await runCommand("ffmpeg", ["-v", "error", "-y", "-i", outputPath, "-ac", "1", "-ar", String(WAV_RATE_HZ), "-c:a", "pcm_s16le", wavPath]);
+      const rms = secondsRms(wavPath);
+      expect(rms).toHaveLength(Math.floor(frames * FRAME_S));
+      expect(rms.filter((level) => level < AUDIBLE_RMS)).toEqual([]);
+      // A segment from inside the recording, across the jump, holds the source pictures ffmpeg decodes there, in order.
       const middlePath = path.join(workDir, `${name}.middle.mp4`);
       const middle = [{ start_s: MIDDLE_START_S, end_s: MIDDLE_END_S, speed: 1 }];
       await renderSegments({ inputPath: files.get(name) ?? "", outputPath: middlePath, segments: middle });
-      expect(new Set(await pictureHashes(middlePath)).size).toBe(Math.round((MIDDLE_END_S - MIDDLE_START_S) * FRAMES_PER_S));
-      const wavPath = path.join(workDir, `${name}.segments.wav`);
-      await runCommand("ffmpeg", ["-v", "error", "-y", "-i", outputPath, "-ac", "1", "-ar", String(WAV_RATE_HZ), "-c:a", "pcm_s16le", wavPath]);
-      expect(secondsRms(wavPath).filter((level) => level < AUDIBLE_RMS)).toEqual([]);
+      const middleFrames = Math.round((MIDDLE_END_S - MIDDLE_START_S) * FRAMES_PER_S);
+      expect(await countVideoFrames(middlePath)).toBe(middleFrames);
+      const psnr_db = await psnrAgainstSource_db(middlePath, files.get(name) ?? "", Math.round(MIDDLE_START_S * FRAMES_PER_S), middleFrames);
+      expect(psnr_db).toHaveLength(middleFrames);
+      expect(psnr_db.reduce((sum, value) => sum + Math.min(value, CAPPED_PSNR_DB), 0) / psnr_db.length).toBeGreaterThan(MATCHING_PSNR_DB);
     },
     E2E_TIMEOUT_MS,
   );
