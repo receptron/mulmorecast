@@ -49,6 +49,7 @@ const pictureBrightness = async (filePath: string): Promise<number[]> =>
 
 // Encoding noise between two renders of the same picture, in mean luma.
 const SAME_PICTURE_LUMA = 1;
+const WHITE_LUMA = 200;
 
 const keptFrameCount = (result: EditVideoResult): number =>
   toFrameRanges(result.plan.keep, result.timeline.frameRate).reduce((count, range) => count + range.last - range.first + 1, 0);
@@ -228,6 +229,27 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
       const [steady, rendered] = [await pictureBrightness(steadyPath), await pictureBrightness(outputPath)];
       const largestGap = steady.reduce((largest, luma, index) => Math.max(largest, Math.abs(luma - (rendered.at(index) ?? Number.NaN))), 0);
       expect(largestGap).toBeLessThan(SAME_PICTURE_LUMA);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "edits joined MPEG-TS recordings, the first thinned of repeated pictures, by the frames ffmpeg reads, through the last",
+    async () => {
+      const [thinnedPath, endingPath] = [path.join(workDir, "thinned.ts"), path.join(workDir, "ending.ts")];
+      const [joinedPath, outputPath] = [path.join(workDir, "joined.ts"), path.join(workDir, "joined.out.mp4")];
+      await encode(["testsrc2=s=160x90:r=25:d=15", "sine=f=440:r=48000:d=15"], thinnedPath, [
+        "-vf",
+        "drawbox=t=fill:enable='between(t,6,8)',mpdecimate",
+        "-fps_mode",
+        "vfr",
+      ]);
+      await encode(["testsrc2=s=160x90:r=25:d=4", "sine=f=440:r=48000:d=4"], endingPath, ["-vf", "drawbox=t=fill:color=white:enable='gte(t,3)'"]);
+      writeFileSync(joinedPath, Buffer.concat([readFileSync(thinnedPath), readFileSync(endingPath)]));
+      const result = await editVideo(joinedPath, outputPath);
+      expect(keptFrameCount(result)).toBe(425);
+      await expectRenderMatchesPlan(outputPath, result);
+      expect((await pictureBrightness(outputPath)).at(-1)).toBeGreaterThan(WHITE_LUMA);
     },
     E2E_TIMEOUT_MS,
   );

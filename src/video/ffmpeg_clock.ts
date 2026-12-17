@@ -120,6 +120,7 @@ export const withDecodedClock = (probe: ProbeResult, decoded: FfmpegClock, caden
   return {
     ...probe,
     frameRate: cadence,
+    framesCounted: true,
     videoDuration_s: framesDuration_s(decoded.video_s.length, cadence),
     videoDurationFromStream: true,
     audioStart_s: probe.audioStart_s === undefined || audioFirst_s === undefined ? undefined : probe.videoStart_s - (videoFirst_s - audioFirst_s),

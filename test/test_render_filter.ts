@@ -59,6 +59,7 @@ describe("buildVideoFilterScript", () => {
 
   it("counts pictures that carry no times in their order, without the grid", () => {
     expect(buildVideoFilterScript([{ first: 25, last: 49 }], { ...AT_ZERO, framesUntimed: true })).toMatch(/^\[0:v:0\]select=/u);
+    expect(buildVideoFilterScript([{ first: 25, last: 49 }], { ...AT_ZERO, framesCounted: true })).toMatch(/^\[0:v:0\]select=/u);
   });
 
   it("ends the audio on the last kept frame at 30000/1001, across every range", () => {

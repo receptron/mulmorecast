@@ -221,6 +221,10 @@ describe("withLatestPicture", () => {
     expect(withLatestPicture(reported("mov,mp4,m4a,3gp,3g2,mj2", "2.12"), [1.92, 3.92, 3.96]).videoDuration_s).toBeCloseTo(4, 12);
   });
 
+  it("takes a tail past an MPEG-TS wrap as it is, since an MP4's times never wrap", () => {
+    expect(withLatestPicture(reported("mov,mp4,m4a,3gp,3g2,mj2", "50303"), [50243, 50398, 50399]).videoDuration_s).toBeCloseTo(50399.04, 6);
+  });
+
   it("keeps the reported length when the last picture is within it, as a picture held to the end", () => {
     const held = reported("mov,mp4,m4a,3gp,3g2,mj2", "4");
     expect(withLatestPicture(held, [1.96, 2])).toBe(held);

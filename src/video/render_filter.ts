@@ -28,6 +28,8 @@ export interface RenderTimeline {
   videoTimeBase?: TimeBase;
   // The first decoded picture has no time: the segment render counts pictures by their index, from the file's start.
   framesUntimed?: true;
+  // The recording is the frames ffmpeg decodes, one per slot (their times keep a jump the plan does not count).
+  framesCounted?: true;
 }
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a
@@ -124,9 +126,11 @@ const requireRanges = (ranges: readonly FrameRange[]): void => {
 // The plan counts frame slots of time from the first picture, so a variable-rate video is first put on that grid (a
 // picture held across the slots it covers) and index n is slot n. The grid counts from the first picture: rounding the
 // input clock instead would, with a start offset near half a frame, repeat and drop pictures of a constant-rate video.
-// Pictures that carry no times are already counted in order.
+// Pictures that carry no times, and frames ffmpeg's clock measured by their count, are already counted in order.
 const onFrameGrid = (timeline: RenderTimeline): string =>
-  timeline.framesUntimed === true ? "" : `setpts=PTS-STARTPTS,fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)},`;
+  timeline.framesUntimed === true || timeline.framesCounted === true
+    ? ""
+    : `setpts=PTS-STARTPTS,fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)},`;
 
 // The rendered audio (input 1) is made exactly as long as the kept frames: at 30000/1001 the kept samples end a
 // fraction of a sample before the last frame, and a fixed end lets the render stop without -shortest's race.

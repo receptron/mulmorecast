@@ -93,6 +93,7 @@ describe("withDecodedClock", () => {
     const measured = withDecodedClock(probe, decoded, RATE);
     expect(measured.videoDuration_s).toBeCloseTo(0.2, 9);
     expect(measured.videoStart_s).toBeCloseTo(14.42, 9);
+    expect(measured.framesCounted).toBe(true);
     expect(measured.videoStart_s - (measured.audioStart_s ?? Number.NaN)).toBeCloseTo(0.72, 9);
     expect(measured.videoDurationFromStream).toBe(true);
   });

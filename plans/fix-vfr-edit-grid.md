@@ -26,8 +26,17 @@ The grid fills slots only up to the planned length, so a variable-rate video mea
 - An MP4 or MOV can report its video as long as its pictures at one frame each (an mpdecimate export), ending before
   its last picture. `measureVideo` reads the packet times near the end (`-read_intervals <from>%`, a seek, so a long
   file is not read whole) and runs to the last picture plus one frame when that is later than the reported length.
-  The reported length stays when it is longer (a picture held to the end) and for a stream-copy `-t` cut, whose last
-  picture plus one frame is within it.
+  The reported length stays when it is longer (a picture held to the end). A stream-copy `-t` cut keeps it only when
+  its last decoded picture plus one frame is within it; where a cut keeps a later decodable picture, the video runs to
+  that picture, as the grid rule says. The tail is read from a seek and taken as it is (MP4 times never wrap).
+- An MPEG-TS that ffmpeg reads on its own clock (a timestamp jump or reset, such as joined recordings) is measured by
+  the frames ffmpeg decodes, one per slot (`withDecodedClock`, unchanged). Those frames' times keep a jump the plan does
+  not count, so the grid would hold a picture across the jump and drop the frames after it. The probe marks such a
+  recording (`framesCounted`) and the render counts its frames in order, as main does; a variable-rate stretch inside
+  one is played as main plays it.
+
+Not covered: a last picture shown for longer than one frame (an MP4 joined from clips at different rates with
+`-c copy`) ends one frame after that picture starts. Main ends such a file earlier and out of sync with its audio.
 
 ## Known limitation: `renderSegments`
 
