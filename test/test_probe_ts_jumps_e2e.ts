@@ -31,10 +31,8 @@ const LONG_GOP_SOURCE_S = 92;
 const TRIM_SOURCE_S = 100;
 const TRIM_AT_S = 90;
 const TRIM_GOP_FRAMES = 2300;
-// The encoded pictures of the right source frames score well above this against them on average; one frame off, about 24 dB.
+// Each encoded picture scores above this against its own source frame, and below it against the next one.
 const MATCHING_PSNR_DB = 30;
-// An identical picture scores infinity; it counts as this much in the average.
-const CAPPED_PSNR_DB = 100;
 // A segment from inside a capture, across its jumps.
 const MIDDLE_START_S = 1.6;
 const MIDDLE_END_S = 4.4;
@@ -340,11 +338,11 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
       .map((line) => line.split(",").at(-1));
 
   // Each output picture's PSNR against the source picture at its place, from source picture first on, both counted in
-  // the order ffmpeg decodes them.
+  // the order ffmpeg decodes them and paired by index on one frame clock.
   const psnrAgainstSource_db = async (outputPath: string, sourcePath: string, first: number, count: number): Promise<number[]> => {
     const filter = [
-      `[1:v]select='between(n\\,${String(first)}\\,${String(first + count - 1)})',setpts=N/${String(FRAMES_PER_S)}/TB[source]`,
-      `[0:v]setpts=N/${String(FRAMES_PER_S)}/TB[output]`,
+      `[1:v]select='between(n\\,${String(first)}\\,${String(first + count - 1)})',settb=1/${String(FRAMES_PER_S)},setpts=N[source]`,
+      `[0:v]settb=1/${String(FRAMES_PER_S)},setpts=N[output]`,
       "[output][source]psnr=stats_file=-",
     ].join(";");
     const stats = await runCommand("ffmpeg", ["-v", "error", "-i", outputPath, "-i", sourcePath, "-filter_complex", filter, "-f", "null", "-"]);
@@ -399,7 +397,7 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
       expect(await countVideoFrames(middlePath)).toBe(middleFrames);
       const psnr_db = await psnrAgainstSource_db(middlePath, files.get(name) ?? "", Math.round(MIDDLE_START_S * FRAMES_PER_S), middleFrames);
       expect(psnr_db).toHaveLength(middleFrames);
-      expect(psnr_db.reduce((sum, value) => sum + Math.min(value, CAPPED_PSNR_DB), 0) / psnr_db.length).toBeGreaterThan(MATCHING_PSNR_DB);
+      expect(psnr_db.filter((value) => value <= MATCHING_PSNR_DB)).toEqual([]);
     },
     E2E_TIMEOUT_MS,
   );
