@@ -70,6 +70,11 @@ const VIDEO_AT = (start: string, duration = "1"): string =>
     streams: [{ codec_type: "video", r_frame_rate: "25/1", start_time: start, duration }, { codec_type: "audio" }],
     format: { duration: "2" },
   });
+const VIDEO_IN = (formatName: string, start: string, duration: string): string =>
+  JSON.stringify({
+    streams: [{ codec_type: "video", r_frame_rate: "25/1", start_time: start, duration }, { codec_type: "audio" }],
+    format: { duration, format_name: formatName },
+  });
 
 describe("probeRecording", () => {
   it("starts the audio at its first decoded frame, read from the track's first packets", async () => {
@@ -120,11 +125,16 @@ describe("probeRecording", () => {
     expect((await probeRecording(fake.run, "capture.ts")).videoStart_s).toBeCloseTo(2.336, 9);
     expect(fake.framesOf("v:0").map((args) => args.at(args.indexOf("-read_intervals") + 1))).toEqual(["%+#64", "%+#2048"]);
     // Past that, a cut capture's first decodable picture is a keyframe, which a keyframes-only read finds much further on.
-    const farKey = fakeFrames({ "v:0": ["", "", "37.421333\n"], "a:0": ["1.4\n"] }, VIDEO_AT("1.296", "42"), "1.296\n37.421333\n43.4\n");
+    const capture = VIDEO_IN("mpegts", "1.296", "42");
+    const farKey = fakeFrames({ "v:0": ["", "", "37.421333\n"], "a:0": ["1.4\n"] }, capture, "1.296\n37.421333\n43.4\n");
     expect((await probeRecording(farKey.run, "capture.ts")).videoStart_s).toBeCloseTo(37.421333, 9);
     const reads = farKey.framesOf("v:0");
     expect(reads.map((args) => args.at(args.indexOf("-read_intervals") + 1))).toEqual(["%+#64", "%+#2048", "%+#65536"]);
     expect(reads.map((args) => args.includes("nokey"))).toEqual([false, false, true]);
+    // Another container keeps its reported start: an MP4 edit list can hide preroll packets before a visible picture.
+    const trimmed = fakeFrames({ "v:0": ["", "", "1.000000\n"], "a:0": ["0\n"] }, VIDEO_IN("mov,mp4,m4a,3gp,3g2,mj2", "0", "7"));
+    expect((await probeRecording(trimmed.run, "short.mp4")).videoStart_s).toBe(0);
+    expect(trimmed.framesOf("v:0").some((args) => args.includes("nokey"))).toBe(false);
     const none = fakeFrames({ "v:0": ["", "", ""], "a:0": ["", ""] }, VIDEO_AT("1.296"));
     const probe = await probeRecording(none.run, "capture.ts");
     expect([probe.videoStart_s, probe.audioStart_s]).toEqual([1.296, 0]);
