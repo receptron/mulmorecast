@@ -350,7 +350,9 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
   it(
     "refuses a B-frame AVI whose pictures do not fill its frames, and writes nothing",
     async () => {
-      await expect(render("dropped-avi", [{ start_s: 1, end_s: 1.2, speed: 1 }], droppedAviPath)).rejects.toThrow("has 55 decodable pictures for 60 frames");
+      await expect(render("dropped-avi", [{ start_s: 1, end_s: 1.2, speed: 1 }], droppedAviPath)).rejects.toThrow(
+        "cannot be cut by picture order (55 decodable pictures for 60 frames)",
+      );
       expect(existsSync(path.join(workDir, "dropped-avi.mp4"))).toBe(false);
     },
     E2E_TIMEOUT_MS,

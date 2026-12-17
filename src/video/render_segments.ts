@@ -8,10 +8,10 @@ import { type CommandRunner, runCommand } from "../run_command.js";
 import { hostPathStyle } from "../captions/burn_args.js";
 import { checkSeeks } from "./check_seeks.js";
 import { inPass } from "./edit_video.js";
-import { buildDecodedPictureCountArgs } from "./ffmpeg_args.js";
+import { buildPictureEvidenceArgs } from "./ffmpeg_args.js";
 import { type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
-import { type ProbeResult, readStreamCount, toRenderTimeline } from "./probe.js";
-import { pictureSlotsError } from "./picture_slots.js";
+import { type ProbeResult, toRenderTimeline } from "./probe.js";
+import { parsePictureEvidence, pictureSlotsError } from "./picture_slots.js";
 import { probeRecording } from "./probe_video.js";
 import { OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
 import {
@@ -133,7 +133,7 @@ const requirePicturePerSlot = async (run: CommandRunner, inputPath: string, time
   if (timeline.framesUntimed !== true) {
     return;
   }
-  const error = pictureSlotsError(inputPath, readStreamCount(await run("ffprobe", buildDecodedPictureCountArgs(inputPath))), timeline);
+  const error = pictureSlotsError(inputPath, parsePictureEvidence(await run("ffprobe", buildPictureEvidenceArgs(inputPath))), timeline);
   if (error !== undefined) {
     throw new Error(error);
   }

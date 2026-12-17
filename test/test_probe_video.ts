@@ -122,6 +122,10 @@ describe("probeRecording", () => {
     expect(toRenderTimeline(await probeRecording(avi.run, "talk.avi")).framesUntimed).toBe(true);
     const undecoded = fakeFrames({ "v:0": ["", ""], "a:0": ["0\n"] }, AVI_AT("0", "6"));
     expect(toRenderTimeline(await probeRecording(undecoded.run, "talk.avi")).framesUntimed).toBeUndefined();
+    const timedAvi = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["0\n"] }, AVI_AT("0", "6"));
+    expect(toRenderTimeline(await probeRecording(timedAvi.run, "talk.avi")).framesUntimed).toBeUndefined();
+    const listed = fakeFrames({ "v:0": ["N/A\n"], "a:0": ["0\n"] }, VIDEO_AT("0", "6", "other,avi"));
+    expect(toRenderTimeline(await probeRecording(listed.run, "talk.avi")).framesUntimed).toBe(true);
   });
 
   it("reaches further for a video's first frame, but never decodes the whole video", async () => {
