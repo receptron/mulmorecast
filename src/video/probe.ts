@@ -22,6 +22,8 @@ export interface ProbeResult {
   formatName?: string;
   // The video stream's own clock ("1/90000"); absent when ffprobe reports none.
   videoTimeBase?: TimeBase;
+  // An AVI whose first decoded picture has no time (with B-frames, for example): its clock may be the picture's index.
+  framesUntimed?: true;
 }
 
 const readPositive = (value: unknown): number | undefined => {
@@ -127,12 +129,20 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   ...(probe.audioStart_s === undefined ? {} : { audioStart_s: probe.audioStart_s }),
   videoDuration_s: probe.videoDuration_s,
   ...(probe.videoTimeBase === undefined ? {} : { videoTimeBase: probe.videoTimeBase }),
+  ...(probe.framesUntimed === true ? { framesUntimed: true } : {}),
 });
 
 // A first decoded frame can carry no time (B-frames in AVI): the stream's reported start then stands, as it did before.
 export type FirstFrame = { decoded: false } | { decoded: true; time_s: number | undefined };
 
 export const NO_FRAME: FirstFrame = { decoded: false };
+
+const isAvi = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").includes("avi");
+
+// AVI can play its pictures one per frame slot in order; where its first picture has no time, the segment render checks
+// that it does before taking that order as its clock.
+export const withFirstVideoFrame = (probe: ProbeResult, frame: FirstFrame): ProbeResult =>
+  frame.decoded && frame.time_s === undefined && isAvi(probe) ? { ...probe, framesUntimed: true } : probe;
 
 // The first row of `ffprobe -show_entries frame=pts_time -of csv=p=0`: each row is one decoded frame.
 export const parseFirstFrame = (text: string): FirstFrame => {

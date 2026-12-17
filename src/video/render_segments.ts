@@ -8,8 +8,10 @@ import { type CommandRunner, runCommand } from "../run_command.js";
 import { hostPathStyle } from "../captions/burn_args.js";
 import { checkSeeks } from "./check_seeks.js";
 import { inPass } from "./edit_video.js";
+import { buildPictureEvidenceArgs } from "./ffmpeg_args.js";
 import { type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
-import { toRenderTimeline } from "./probe.js";
+import { type ProbeResult, toRenderTimeline } from "./probe.js";
+import { parsePictureEvidence, pictureSlotsError } from "./picture_slots.js";
 import { probeRecording } from "./probe_video.js";
 import { OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
 import {
@@ -127,9 +129,25 @@ const renderPlanned = async (render: SegmentRender, hasAudio: boolean): Promise<
   return { segments: render.planned, frameRate, frameCount, duration_s: framesDuration_s(frameCount, frameRate), hasAudio };
 };
 
-const renderInWorkDir = async (request: SegmentRenderRequest, run: CommandRunner): Promise<SegmentRenderResult> => {
-  const probe = await runReportedStep(request, "probe", async () => probeRecording(run, request.inputPath, "raw"));
+const requirePicturePerSlot = async (run: CommandRunner, inputPath: string, timeline: RenderTimeline): Promise<void> => {
+  if (timeline.framesUntimed !== true) {
+    return;
+  }
+  const error = pictureSlotsError(inputPath, parsePictureEvidence(await run("ffprobe", buildPictureEvidenceArgs(inputPath))), timeline);
+  if (error !== undefined) {
+    throw new Error(error);
+  }
+};
+
+const probeTimeline = async (run: CommandRunner, inputPath: string): Promise<{ probe: ProbeResult; timeline: RenderTimeline }> => {
+  const probe = await probeRecording(run, inputPath, "raw");
   const timeline = toRenderTimeline(probe);
+  await requirePicturePerSlot(run, inputPath, timeline);
+  return { probe, timeline };
+};
+
+const renderInWorkDir = async (request: SegmentRenderRequest, run: CommandRunner): Promise<SegmentRenderResult> => {
+  const { probe, timeline } = await runReportedStep(request, "probe", async () => probeTimeline(run, request.inputPath));
   const planned = planSegments(request.segments, timeline.frameRate, timeline.videoDuration_s);
   const workDir = await mkdtemp(path.join(tmpdir(), "mulmorecast-segments-"));
   try {

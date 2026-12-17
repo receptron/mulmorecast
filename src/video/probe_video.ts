@@ -32,6 +32,7 @@ import {
   requireMeasuredVideo,
   withCountedVideoDuration,
   withFirstAudioFrame,
+  withFirstVideoFrame,
   withVideoSpan,
 } from "./probe.js";
 
@@ -119,7 +120,7 @@ export const probeRecording = async (run: CommandRunner, inputPath: string, cloc
   const probed = parseRecordingProbe(await run("ffprobe", buildProbeArgs(inputPath)));
   const listVideoPackets = videoPacketLister(run, inputPath);
   const video = await readFirstFrame(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
-  const anchored = await anchorVideo(run, inputPath, probed, frameTime_s(video), listVideoPackets);
+  const anchored = withFirstVideoFrame(await anchorVideo(run, inputPath, probed, frameTime_s(video), listVideoPackets), video);
   const audio = anchored.hasAudio ? await readFirstFrame(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : NO_FRAME;
   const recorded = withFirstAudioFrame(anchored, frameTime_s(audio));
   // Without a decoded frame of each stream it maps, ffmpeg cannot open the input; a frame with no time still decodes.
