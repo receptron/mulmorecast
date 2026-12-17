@@ -335,7 +335,7 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     );
 
   it.each(["jump3.ts", "jumpB3.ts", "untimed.ts"])(
-    "edits %s with every picture once, in order, across its jumps",
+    "edits %s to all its pictures, each distinct, none held across its jumps",
     async (name) => {
       const outputPath = path.join(workDir, `${name}.whole.mp4`);
       await editVideo(files.get(name) ?? "", outputPath);

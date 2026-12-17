@@ -255,6 +255,38 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
   );
 
   it(
+    "renders the planned slot of a last picture shorter than half a frame, with the audio as long",
+    async () => {
+      const inputPath = path.join(workDir, "fast-end.mp4");
+      const [outputPath, lastPath] = [path.join(workDir, "fast-end.out.mp4"), path.join(workDir, "fast-end.last.mp4")];
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=3", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=60:d=3", "-f", "lavfi", "-i", "sine=r=48000:d=6"],
+        ...[
+          "-filter_complex",
+          "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+          "-map",
+          "[v]",
+          "-map",
+          "2:a",
+          "-fps_mode",
+          "vfr",
+          "-c:v",
+          "libx264",
+          "-c:a",
+          "aac",
+          inputPath,
+        ],
+      ]);
+      await expectRenderMatchesPlan(outputPath, await editVideo(inputPath, outputPath));
+      await editVideo(inputPath, lastPath, DEFAULT_CUT_OPTIONS, undefined, [{ start_s: 0, end_s: 6 }]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(lastPath);
+      expect(video_s).toBeCloseTo(FRAME_S, 3);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
     "puts a variable-rate video on the frame grid, holding each picture until the next",
     async () => {
       const steadyPath = path.join(workDir, "steady.mp4");

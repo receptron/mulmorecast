@@ -53,7 +53,7 @@ describe("buildAlignedAudioFilters", () => {
 describe("buildVideoFilterScript", () => {
   it("puts the video on the frame grid, selects the kept frames, renumbers them, and makes the audio exactly as long", () => {
     expect(buildVideoFilterScript([{ first: 25, last: 49 }], AT_ZERO)).toBe(
-      "[0:v:0]setpts=PTS-STARTPTS,fps=25/1,select='between(n,25,49)',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=whole_dur=1,atrim=duration=1[a]",
+      "[0:v:0]setpts=PTS-STARTPTS,fps=25/1,tpad=stop_mode=clone:stop=1,select='between(n,25,49)',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=whole_dur=1,atrim=duration=1[a]",
     );
   });
 
