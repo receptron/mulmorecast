@@ -62,7 +62,7 @@ export const renderInPasses = async (
     const videoScriptPath = path.join(workDir, "video-filter.txt");
     const audioPath = path.join(workDir, "audio.wav");
     await writeFile(audioScriptPath, buildAudioFilterScript(frameRanges, timeline));
-    await writeFile(videoScriptPath, buildVideoFilterScript(frameRanges, timeline.frameRate));
+    await writeFile(videoScriptPath, buildVideoFilterScript(frameRanges, timeline));
     await inPass("audio", run("ffmpeg", buildAudioRenderArgs(inputPath, audioScriptPath, audioPath)));
     await mkdir(path.dirname(outputPath), { recursive: true });
     await inPass("video", run("ffmpeg", buildVideoRenderArgs(inputPath, videoScriptPath, audioPath, outputPath, timeline.frameRate)));

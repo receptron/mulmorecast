@@ -121,12 +121,18 @@ const requireRanges = (ranges: readonly FrameRange[]): void => {
   }
 };
 
+// The plan counts frame slots of time, so a variable-rate video is first put on the frame grid (a picture held across
+// the slots it covers) and index n is slot n. Pictures that carry no times are already counted in order.
+const onFrameGrid = (timeline: RenderTimeline): string =>
+  timeline.framesUntimed === true ? "" : `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)},`;
+
 // The rendered audio (input 1) is made exactly as long as the kept frames: at 30000/1001 the kept samples end a
 // fraction of a sample before the last frame, and a fixed end lets the render stop without -shortest's race.
-export const buildVideoFilterScript = (ranges: readonly FrameRange[], frameRate: FrameRate): string => {
+export const buildVideoFilterScript = (ranges: readonly FrameRange[], timeline: RenderTimeline): string => {
   requireRanges(ranges);
-  const duration_s = framesDuration_s(countFrames(ranges), frameRate);
-  return `[0:v:0]select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=whole_dur=${String(duration_s)},atrim=duration=${String(duration_s)}[a]`;
+  const duration_s = framesDuration_s(countFrames(ranges), timeline.frameRate);
+  const video = `[0:v:0]${onFrameGrid(timeline)}select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v]`;
+  return `${video};\n[1:a:0]apad=whole_dur=${String(duration_s)},atrim=duration=${String(duration_s)}[a]`;
 };
 
 export const buildLoudnormFilter = (target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string =>

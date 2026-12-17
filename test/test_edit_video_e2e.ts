@@ -41,6 +41,15 @@ const firstMetadataValue = async (filePath: string, streamArgs: readonly string[
 const encode = (inputs: readonly string[], outputPath: string, extraArgs: readonly string[] = []): Promise<string> =>
   ffmpeg([...inputs.flatMap((input) => ["-f", "lavfi", "-i", input]), ...extraArgs, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", outputPath]);
 
+const pictureBrightness = async (filePath: string): Promise<number[]> =>
+  (await ffmpeg(["-nostats", "-i", filePath, "-an", "-vf", "signalstats,metadata=mode=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-"]))
+    .split(/\r?\n/u)
+    .filter((line) => line.startsWith("lavfi.signalstats.YAVG="))
+    .map((line) => Number(line.split("=")[1]));
+
+// Encoding noise between two renders of the same picture, in mean luma.
+const SAME_PICTURE_LUMA = 1;
+
 const keptFrameCount = (result: EditVideoResult): number =>
   toFrameRanges(result.plan.keep, result.timeline.frameRate).reduce((count, range) => count + range.last - range.first + 1, 0);
 
@@ -198,6 +207,26 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
       const outputPath = path.join(workDir, "partial-frame.out.mp4");
       await encode(["testsrc2=s=160x90:r=25:d=1.03", "sine=f=440:r=48000:d=1.03"], inputPath);
       await expectRenderMatchesPlan(outputPath, await editVideo(inputPath, outputPath));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "puts a variable-rate video on the frame grid, holding each picture until the next",
+    async () => {
+      const steadyPath = path.join(workDir, "steady.mp4");
+      const inputPath = path.join(workDir, "thinned.mp4");
+      const outputPath = path.join(workDir, "thinned.out.mp4");
+      await encode(["testsrc2=s=160x90:r=25:d=4", "sine=f=440:r=48000:d=4"], steadyPath, ["-vf", "drawbox=t=fill:enable='between(t,2,3.6)'"]);
+      // A screen recording thinned of its repeated pictures: 60 pictures over 4 s.
+      await ffmpeg(["-i", steadyPath, "-vf", "mpdecimate", "-fps_mode", "vfr", "-c:v", "libx264", "-c:a", "copy", inputPath]);
+      const result = await editVideo(inputPath, outputPath);
+      expect(keptFrameCount(result)).toBe(100);
+      await expectRenderMatchesPlan(outputPath, result);
+      const [steady, rendered] = [await pictureBrightness(steadyPath), await pictureBrightness(outputPath)];
+      expect(rendered).toHaveLength(steady.length);
+      const largestGap = steady.reduce((largest, luma, index) => Math.max(largest, Math.abs(luma - (rendered.at(index) ?? Number.NaN))), 0);
+      expect(largestGap).toBeLessThan(SAME_PICTURE_LUMA);
     },
     E2E_TIMEOUT_MS,
   );
