@@ -56,7 +56,7 @@ const fakeRunner = (whisperReplies: string[]): Fake => {
   const run: CommandRunner = (command, args) => {
     calls.push({ command, args });
     if (command === "ffprobe") {
-      return Promise.resolve(args.includes("frame=pts_time,best_effort_timestamp_time") ? "0.000000\n" : PROBE_JSON);
+      return Promise.resolve(args.includes("frame=pts_time") ? "0.000000\n" : PROBE_JSON);
     }
     if (command === "ffmpeg" && args.join(" ").includes("astats")) {
       return Promise.resolve(loudnessStdout());

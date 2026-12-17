@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runWithAbortSignal } from "../src/command_signal.js";
 import type { CommandRunner } from "../src/run_command.js";
+import { toRenderTimeline } from "../src/video/probe.js";
 import { probeRecording, probeVideo } from "../src/video/probe_video.js";
 
 const WITH_STREAM_DURATION = JSON.stringify({
@@ -52,13 +53,12 @@ const fakeFrames = (replies: { "v:0": string[]; "a:0": string[] }, probeJson = W
   const run: CommandRunner = (_command, args) => {
     calls.push(args);
     const queue = args.includes("v:0") ? replies["v:0"] : replies["a:0"];
-    if (args.includes("frame=pts_time,best_effort_timestamp_time")) {
+    if (args.includes("frame=pts_time")) {
       return Promise.resolve(queue.shift() ?? "");
     }
     return Promise.resolve(args.includes("-count_packets") || args.includes("packet=pts_time") ? packets : probeJson);
   };
-  const framesOf = (stream: string): (readonly string[])[] =>
-    calls.filter((args) => args.includes("frame=pts_time,best_effort_timestamp_time") && args.includes(stream));
+  const framesOf = (stream: string): (readonly string[])[] => calls.filter((args) => args.includes("frame=pts_time") && args.includes(stream));
   return { run, calls, framesOf };
 };
 const VIDEO_AT = (start: string, duration = "1"): string =>
@@ -100,21 +100,17 @@ describe("probeRecording", () => {
 
   it("reads no packet times when the video starts where the stream said", async () => {
     const fake = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["0\n"] });
-    await probeRecording(fake.run, "talk.mp4");
+    const probe = await probeRecording(fake.run, "talk.mp4");
     expect(fake.calls.filter((args) => args.includes("packet=pts_time"))).toEqual([]);
+    expect(toRenderTimeline(probe).framesUntimed).toBeUndefined();
   });
 
-  it("keeps the reported start and length when the first frame has no presentation time, noting where filters put it", async () => {
+  it("keeps the reported start when the first decoded frame carries no time, and reaches no further", async () => {
     const fake = fakeFrames({ "v:0": ["N/A,0.040000\n0.080000\n", "0.5\n"], "a:0": ["N/A\n0.021333\n", "0.5\n"] }, VIDEO_AT("0", "6"));
     const probe = await probeRecording(fake.run, "talk.avi");
-    expect([probe.videoStart_s, probe.videoDuration_s, probe.audioStart_s, probe.filterFramesFrom_s]).toEqual([0, 6, 0, 0.04]);
+    expect([probe.videoStart_s, probe.videoDuration_s, probe.audioStart_s]).toEqual([0, 6, 0]);
     expect([fake.framesOf("v:0").length, fake.framesOf("a:0").length]).toEqual([1, 1]);
-    expect(fake.calls.filter((args) => args.includes("packet=pts_time"))).toEqual([]);
-  });
-
-  it("keeps the reported start when the first decoded frame carries no time at all", async () => {
-    const probe = await probeRecording(fakeFrames({ "v:0": ["N/A,N/A\n0.080000\n"], "a:0": ["0\n"] }, VIDEO_AT("0", "6")).run, "talk.avi");
-    expect([probe.videoStart_s, probe.videoDuration_s, probe.filterFramesFrom_s]).toEqual([0, 6, undefined]);
+    expect(toRenderTimeline(probe).framesUntimed).toBe(true);
   });
 
   it("reaches further for a video's first frame, but never decodes the whole video", async () => {
@@ -171,8 +167,8 @@ describe("probeRecording on MPEG-TS", () => {
       [(args) => args.includes("-frames:v"), "cadence", renderCadence],
       [(args) => args.includes("wrapped_avframe"), "decode", DECODED],
       [(args) => args.includes("copy"), "copy", COPY],
-      [(args) => args.includes("frame=pts_time,best_effort_timestamp_time") && args.includes("v:0"), "ffprobe", videoFrames],
-      [(args) => args.includes("frame=pts_time,best_effort_timestamp_time"), "ffprobe", audioFrames],
+      [(args) => args.includes("frame=pts_time") && args.includes("v:0"), "ffprobe", videoFrames],
+      [(args) => args.includes("frame=pts_time"), "ffprobe", audioFrames],
       [(args) => args.includes("packet=pts_time") && args.includes("v:0"), "ffprobe", "1.400000\n1.440000\n"],
       [(args) => args.includes("packet=pts_time"), "ffprobe", rawAudioPackets],
     ];

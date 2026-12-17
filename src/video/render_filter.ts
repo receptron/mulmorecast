@@ -24,11 +24,10 @@ export interface RenderTimeline {
   // times). Plans made before the audio's was read have none, and their video start is the stream's reported one.
   audioStart_s?: number;
   videoDuration_s: number;
-  // Where ffmpeg's filters put the first video frame when it has no presentation time (an AVI with B-frames): its
-  // best-effort time, a decoder delay past the video start. Absent when the first frame has a time of its own.
-  filterFramesFrom_s?: number;
   // The video stream's own clock, where ffprobe reported one.
   videoTimeBase?: TimeBase;
+  // The first decoded picture has no time: the segment render counts pictures by their index, from the file's start.
+  framesUntimed?: true;
 }
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a

@@ -3,7 +3,7 @@ import { type FrameRate, framesDuration_s } from "./frame_grid.js";
 import { buildAlignedAudioFilters, buildLoudnormFilter, fadeFilters, JOIN_FADE_S, OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
 import { atempoFactors, countOutputFrames, type PlannedSegment } from "./segment_plan.js";
 import { gridTimeBase } from "./grid_time_base.js";
-import { type MovieSource, movieFramesFrom_s, movieVideoSource } from "./segment_seek.js";
+import { type MovieSource, movieVideoSource } from "./segment_seek.js";
 
 const QUIET_ARGS = ["-hide_banner", "-nostats", "-loglevel", "error", "-y"];
 const FLOAT_WAV_ARGS = ["-c:a", "pcm_f32le", "-rf64", "auto"];
@@ -73,12 +73,17 @@ const DIVISION_TOLERANCE_TICKS = 0.001;
 // the clone's extension away. fps puts each frame in its nearest slot, holds the previous frame in a slot none reaches,
 // and keeps the latest of several; which side an exact tie takes is promised only where the arithmetic is exact. The
 // division is floored after a thousandth of a tick, which absorbs its floating-point error there.
+// An AVI with B-frames leaves pictures untimed, and ffmpeg's guesses for them are neither even nor in order; the AVI
+// itself plays picture k at k frames in, and the decoder gives the pictures in that order.
+const indexClock = (timeline: RenderTimeline): string =>
+  timeline.framesUntimed === true ? `,setpts=N*${String(timeline.frameRate.denominator)}/(${String(timeline.frameRate.numerator)}*TB)` : "";
+
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
-  const framesFrom_s = movieFramesFrom_s(timeline);
+  const framesFrom_s = timeline.framesUntimed === true ? 0 : timeline.videoStart_s;
   const start_s = framesFrom_s + segment.source.first * frame_s - frame_s / 2;
   const end_s = framesFrom_s + (segment.source.last + 1) * frame_s - frame_s / 2;
-  const source = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},settb=${gridTimeBase(timeline.frameRate, timeline.videoTimeBase)}`;
+  const source = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},settb=${gridTimeBase(timeline.frameRate, timeline.videoTimeBase)}${indexClock(timeline)}`;
   const opened = `${source},trim=start=${String(start_s)}:end=${String(end_s)},tpad=stop_mode=clone:stop=1`;
   const retime = segment.speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=floor((PTS-STARTPTS)/${String(segment.speed)}+${String(DIVISION_TOLERANCE_TICKS)})`;
   const grid = `fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}:eof_action=pass`;

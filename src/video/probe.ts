@@ -19,11 +19,10 @@ export interface ProbeResult {
   containerStart_s?: number;
   // ffprobe's names for the container's format ("mpegts", "mov,mp4,m4a,3gp,3g2,mj2", …); absent when it reports none.
   formatName?: string;
-  // Where ffmpeg's filters put the first video frame when it has no presentation time (an AVI with B-frames): its
-  // best-effort time, a decoder delay past the video start. Absent when the first frame has a time of its own.
-  filterFramesFrom_s?: number;
   // The video stream's own clock ("1/90000"); absent when ffprobe reports none.
   videoTimeBase?: TimeBase;
+  // The first decoded picture has no time (an AVI with B-frames): the container's clock is the picture's index.
+  framesUntimed?: true;
 }
 
 const readPositive = (value: unknown): number | undefined => {
@@ -120,33 +119,29 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   videoStart_s: probe.videoStart_s,
   ...(probe.audioStart_s === undefined ? {} : { audioStart_s: probe.audioStart_s }),
   videoDuration_s: probe.videoDuration_s,
-  ...(probe.filterFramesFrom_s === undefined ? {} : { filterFramesFrom_s: probe.filterFramesFrom_s }),
   ...(probe.videoTimeBase === undefined ? {} : { videoTimeBase: probe.videoTimeBase }),
+  ...(probe.framesUntimed === true ? { framesUntimed: true } : {}),
 });
 
-// A first decoded frame can carry no presentation time (B-frames in AVI). ffmpeg's filters then place it at its
-// best-effort time, guessed from the decode order; absent where ffprobe was not asked for it or guessed none.
-export type FirstFrame = { decoded: false } | { decoded: true; time_s: number | undefined; bestEffort_s?: number };
+// A first decoded frame can carry no time (B-frames in AVI): the stream's reported start then stands, as it did before.
+export type FirstFrame = { decoded: false } | { decoded: true; time_s: number | undefined };
 
 export const NO_FRAME: FirstFrame = { decoded: false };
 
-const finiteTime_s = (field: string | undefined): number | undefined => {
-  const time_s = Number(field);
-  return field === undefined || field.trim() === "" || !Number.isFinite(time_s) ? undefined : time_s;
-};
+export const withFirstVideoFrame = (probe: ProbeResult, frame: FirstFrame): ProbeResult =>
+  frame.decoded && frame.time_s === undefined ? { ...probe, framesUntimed: true } : probe;
 
-// The first row of `ffprobe -show_entries frame=pts_time[,best_effort_timestamp_time] -of csv=p=0`: each row is one
-// decoded frame.
+// The first row of `ffprobe -show_entries frame=pts_time -of csv=p=0`: each row is one decoded frame.
 export const parseFirstFrame = (text: string): FirstFrame => {
   const first = text
     .split(/\r?\n/u)
-    .map((line) => line.split(","))
-    .find((fields) => (fields[0]?.trim() ?? "") !== "");
+    .map((line) => line.split(",")[0]?.trim() ?? "")
+    .find((field) => field !== "");
   if (first === undefined) {
     return NO_FRAME;
   }
-  const bestEffort_s = finiteTime_s(first[1]);
-  return bestEffort_s === undefined ? { decoded: true, time_s: finiteTime_s(first[0]) } : { decoded: true, time_s: finiteTime_s(first[0]), bestEffort_s };
+  const time_s = Number(first);
+  return { decoded: true, time_s: Number.isFinite(time_s) ? time_s : undefined };
 };
 
 // The times in `ffprobe -show_entries packet=pts_time -of csv=p=0`; packets without one are skipped.

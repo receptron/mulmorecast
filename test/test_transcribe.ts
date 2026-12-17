@@ -41,7 +41,7 @@ const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOut
     if (command === failOn) {
       return Promise.reject(new Error(`${command} failed`));
     }
-    if (command === "ffprobe" && args.includes("frame=pts_time,best_effort_timestamp_time")) {
+    if (command === "ffprobe" && args.includes("frame=pts_time")) {
       return Promise.resolve("0.000000\n");
     }
     if (command === "ffprobe") {
