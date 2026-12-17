@@ -63,6 +63,11 @@ export const buildFfmpegDecodeArgs = (inputPath: string, analyzeWindow_us: numbe
   ...["-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:v", "wrapped_avframe", "-c:a", "pcm_s16le", "-f", "framecrc", "-"],
 ];
 
+// The presentation time of the video's packets from from_s (a seek, so a long file is not read whole) to the end.
+export const buildTailPacketTimesArgs = (inputPath: string, from_s: number): string[] => [
+  ...["-v", "error", "-select_streams", "v:0", "-read_intervals", `${String(from_s)}%`, "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
+];
+
 // The video's packet count, for a stream whose packets carry no times; read without decoding.
 export const buildVideoPacketCountArgs = (inputPath: string): string[] => [
   ...["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", inputPath],

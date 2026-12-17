@@ -16,6 +16,26 @@ gap (an mpdecimate MP4 of 60 pictures over 4 s edited to 2.4 s of video with 4.0
   millisecond times put some pictures just past half a frame and some before.
 - A timeline whose pictures carry no times (an untimed AVI, `framesUntimed`) is counted in picture order as before.
 
+## The length the grid runs to
+
+The grid fills slots only up to the planned length, so a variable-rate video measured short loses its resumed tail
+(Codex round 2). Two measurements are fixed with it, in this PR:
+
+- A video with no stream duration (Matroska, WebM) runs to its last timed picture
+  (`plans/fix-vfr-mkv-length.md`, from #158).
+- An MP4 or MOV can report its video as long as its pictures at one frame each (an mpdecimate export), ending before
+  its last picture. `measureVideo` reads the packet times near the end (`-read_intervals <from>%`, a seek, so a long
+  file is not read whole) and runs to the last picture plus one frame when that is later than the reported length.
+  The reported length stays when it is longer (a picture held to the end) and for a stream-copy `-t` cut, whose last
+  picture plus one frame is within it.
+
+## Known limitation: `renderSegments`
+
+A segment of a variable-rate recording that starts during a held picture starts at the next picture instead, and one
+wholly inside a hold renders no video (on main too, for MP4 and MOV). Putting the pictures on the grid before the
+segment trim fixes the picture but broke the existing last-frame and exact-tie e2e cases, so it is not done here.
+`docs/library.md` and `docs/ja/library.md` name the limitation and the conversion that avoids it.
+
 ## Behaviour preserved for constant-rate input
 
 Proved by running the code before and after side by side, not by reading: each generated recording was edited with
@@ -33,6 +53,10 @@ Not covered by that run: MPEG-TS with timestamp jumps or damaged tails (covered 
 
 - Unit (`test/test_render_filter.ts`): the grid in the script, and none for untimed pictures.
 - `test/test_render_passes.ts`: the script it checks now starts with the grid.
+- Unit (`test/test_probe.ts`, `test/test_probe_video.ts`): which formats check their reported length, the later last
+  picture, the held picture and no times keeping it; the tail read seeks.
+- e2e (`test/test_edit_video_e2e.ts`): an mpdecimate Matroska and an mpdecimate MP4 whose reported length ends early
+  edit to all 100 frames, every frame matching the constant-rate source.
 - e2e (`test/test_edit_video_e2e.ts`): a numbered 29.97 fps Matroska remuxed 17 ms after its audio edits to its
   pictures in order (fails without `setpts=PTS-STARTPTS`); an mpdecimate MP4 edits to 100 frames with matching audio, every frame matching
   the constant-rate source. Without the grid it fails.

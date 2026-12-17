@@ -212,6 +212,17 @@ export const withTimedVideoDuration = (probe: ProbeResult, packetTimes_s: readon
   return slots > 0 ? withCountedVideoDuration(probe, slots) : undefined;
 };
 
+const isQuickTime = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").some((name) => name === "mov" || name === "mp4");
+
+// An MP4 that dropped repeated pictures can report its video as long as its pictures at one frame each, ending before
+// its last picture. There the video runs to its last picture (from packet times near its end) when that is later.
+export const reportedLengthNeedsCheck = (probe: ProbeResult): boolean => probe.videoDurationFromStream && isQuickTime(probe);
+
+export const withLatestPicture = (probe: ProbeResult, packetTimes_s: readonly number[]): ProbeResult => {
+  const timed = withTimedVideoDuration(probe, packetTimes_s);
+  return timed !== undefined && timed.videoDuration_s > probe.videoDuration_s ? timed : probe;
+};
+
 // A longer audio track sets the container's duration, so where the stream gave none the video's own frames measure it.
 export const withCountedVideoDuration = (probe: ProbeResult, packetCount: number): ProbeResult => ({
   ...probe,

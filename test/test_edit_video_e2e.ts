@@ -211,6 +211,27 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
     E2E_TIMEOUT_MS,
   );
 
+  it.each([
+    ["a Matroska, which reports no video length", "mkv", "3.6"],
+    ["an MP4 whose reported video length ends at its picture count", "mp4", "3.88"],
+  ])(
+    "edits a variable-rate %s through its last picture",
+    async (_name, extension, holdEnd_s) => {
+      const steadyPath = path.join(workDir, `steady-${extension}.mp4`);
+      const inputPath = path.join(workDir, `thinned-late.${extension}`);
+      const outputPath = path.join(workDir, `thinned-late-${extension}.out.mp4`);
+      await encode(["testsrc2=s=160x90:r=25:d=4", "sine=f=440:r=48000:d=4"], steadyPath, ["-vf", `drawbox=t=fill:enable='between(t,2,${holdEnd_s})'`]);
+      await ffmpeg(["-i", steadyPath, "-vf", "mpdecimate", "-fps_mode", "vfr", "-c:v", "libx264", "-c:a", "copy", inputPath]);
+      const result = await editVideo(inputPath, outputPath);
+      expect(keptFrameCount(result)).toBe(100);
+      await expectRenderMatchesPlan(outputPath, result);
+      const [steady, rendered] = [await pictureBrightness(steadyPath), await pictureBrightness(outputPath)];
+      const largestGap = steady.reduce((largest, luma, index) => Math.max(largest, Math.abs(luma - (rendered.at(index) ?? Number.NaN))), 0);
+      expect(largestGap).toBeLessThan(SAME_PICTURE_LUMA);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
   it(
     "puts a variable-rate video on the frame grid, holding each picture until the next",
     async () => {

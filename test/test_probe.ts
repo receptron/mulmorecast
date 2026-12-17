@@ -9,6 +9,8 @@ import {
   toRenderTimeline,
   withCountedVideoDuration,
   withTimedVideoDuration,
+  reportedLengthNeedsCheck,
+  withLatestPicture,
   withVideoSpan,
 } from "../src/video/probe.js";
 
@@ -200,6 +202,29 @@ describe("withTimedVideoDuration", () => {
   it("leaves a stream whose packets carry no times, or none from its start, to the packet count", () => {
     expect(withTimedVideoDuration(matroska("25/1"), [])).toBeUndefined();
     expect(withTimedVideoDuration(matroska("25/1", "1.5"), [1.4, 1.42])).toBeUndefined();
+  });
+});
+
+describe("withLatestPicture", () => {
+  const reported = (format: string, duration: string) =>
+    parseProbe(
+      probeJson(`{"codec_type":"video","r_frame_rate":"25/1","start_time":"0.000000","duration":"${duration}"}`, `{"duration":"4","format_name":"${format}"}`),
+    );
+
+  it("checks a reported length only in MP4 and MOV", () => {
+    expect(reportedLengthNeedsCheck(reported("mov,mp4,m4a,3gp,3g2,mj2", "2.12"))).toBe(true);
+    expect(reportedLengthNeedsCheck(reported("mpegts", "2.12"))).toBe(false);
+    expect(reportedLengthNeedsCheck(reported("avi", "2.12"))).toBe(false);
+  });
+
+  it("runs the video to its last picture when that is later than the reported length", () => {
+    expect(withLatestPicture(reported("mov,mp4,m4a,3gp,3g2,mj2", "2.12"), [1.92, 3.92, 3.96]).videoDuration_s).toBeCloseTo(4, 12);
+  });
+
+  it("keeps the reported length when the last picture is within it, as a picture held to the end", () => {
+    const held = reported("mov,mp4,m4a,3gp,3g2,mj2", "4");
+    expect(withLatestPicture(held, [1.96, 2])).toBe(held);
+    expect(withLatestPicture(held, [])).toBe(held);
   });
 });
 

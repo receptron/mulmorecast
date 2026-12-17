@@ -1,5 +1,7 @@
 # fix: measure a durationless video to its last timed picture (#150)
 
+Folded into #160 with the frame grid (`plans/fix-vfr-edit-grid.md`): the two are right or wrong together.
+
 ## Problem
 
 When the video stream reports no duration (Matroska, WebM), the probe measured the video as packet count × frame time.
@@ -14,8 +16,9 @@ video was measured short: the tail looked missing, and `renderSegments` refused 
   millisecond times round to the nearest frame, so an unbroken stream measures exactly as its count did.
 - `measureVideo` (`src/video/probe_video.ts`) reads the packet times (the listing `probeRecording` already shares with
   the anchor and the clock passes) and falls back to the packet count when no packet carries a time (a raw elementary
-  stream) or none lies after the start.
-- The cost is unchanged: one demux of the video packets either way, and the count only runs as the fallback.
+  stream) or when the latest time gives no slot after the start (`round(latest × rate) + 1` is not positive).
+- Where timed, it is one demux of the video packets, as the count was; the listing it reads holds a line per packet
+  where the count was one number. An untimed stream reads the listing and then counts.
 
 ## Not changed
 

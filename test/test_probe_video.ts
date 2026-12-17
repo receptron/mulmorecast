@@ -40,6 +40,17 @@ describe("probeVideo", () => {
     expect(fake.calls[1]).toEqual(expect.arrayContaining(["-select_streams", "v:0", "packet=pts_time", "talk.mkv"]));
   });
 
+  it("reads the packet times near the end of an MP4, from a seek, and runs to a later last picture", async () => {
+    const mp4 = JSON.stringify({
+      streams: [{ codec_type: "video", r_frame_rate: "25/1", start_time: "0", duration: "2.12" }, { codec_type: "audio" }],
+      format: { duration: "4", format_name: "mov,mp4,m4a,3gp,3g2,mj2" },
+    });
+    const fake = fakeProbe(mp4, "unused", "1.960000\n3.960000\n");
+    expect((await probeVideo(fake.run, "talk.mp4")).videoDuration_s).toBeCloseTo(4, 12);
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[1]).toEqual(expect.arrayContaining(["-read_intervals", "0%", "packet=pts_time", "talk.mp4"]));
+  });
+
   it("counts the video's packets when they carry no times", async () => {
     const fake = fakeProbe(MATROSKA, "30\n");
     const probe = await probeVideo(fake.run, "talk.mkv");

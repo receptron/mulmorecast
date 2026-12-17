@@ -8,6 +8,7 @@ import {
   buildPacketTimesArgs,
   buildFilterCadenceArgs,
   buildProbeArgs,
+  buildTailPacketTimesArgs,
   buildVideoPacketCountArgs,
   buildVideoPacketTimesArgs,
 } from "./ffmpeg_args.js";
@@ -33,6 +34,8 @@ import {
   requireMeasuredVideo,
   withCountedVideoDuration,
   withTimedVideoDuration,
+  reportedLengthNeedsCheck,
+  withLatestPicture,
   withFirstAudioFrame,
   withFirstVideoFrame,
   withVideoSpan,
@@ -71,8 +74,16 @@ const videoPacketLister = (run: CommandRunner, inputPath: string): (() => Promis
   };
 };
 
+// How far before the end the last picture is looked for: past any hold a recording ends on.
+const TAIL_WINDOW_S = 60;
+const tailFrom_s = (probe: ProbeResult): number =>
+  Math.max(0, probe.videoStart_s + Math.max(probe.videoDuration_s, probe.audioDuration_s ?? 0) - TAIL_WINDOW_S);
+
 // A longer audio track sets the container's duration; where the video stream reports none (Matroska), its packets measure it.
 const measureVideo = async (run: CommandRunner, inputPath: string, probe: ProbeResult, listVideoPackets: () => Promise<string>): Promise<ProbeResult> => {
+  if (reportedLengthNeedsCheck(probe)) {
+    return withLatestPicture(probe, parsePacketTimes_s(await run("ffprobe", buildTailPacketTimesArgs(inputPath, tailFrom_s(probe)))));
+  }
   if (probe.videoDurationFromStream) {
     return probe;
   }
