@@ -255,6 +255,22 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
   );
 
   it(
+    "keeps a slide export's last slide where its own slot ends the edit",
+    async () => {
+      const [inputPath, outputPath] = [path.join(workDir, "slides.mp4"), path.join(workDir, "slides.last.mp4")];
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "color=black:s=160x90:r=25:d=20,drawbox=t=fill:color=white:enable='gte(mod(t,10),5)'"],
+        ...["-f", "lavfi", "-i", "sine=r=48000:d=20", "-vf", "mpdecimate", "-fps_mode", "vfr", "-c:v", "libx264", "-c:a", "aac", inputPath],
+      ]);
+      await editVideo(inputPath, outputPath, DEFAULT_CUT_OPTIONS, undefined, [{ start_s: 0, end_s: 15 }]);
+      const lumas = await pictureBrightness(outputPath);
+      expect(lumas.length).toBeGreaterThan(0);
+      expect(lumas.filter((luma) => luma <= WHITE_LUMA)).toEqual([]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
     "renders the planned slot of a last picture shorter than half a frame, with the audio as long",
     async () => {
       const inputPath = path.join(workDir, "fast-end.mp4");
