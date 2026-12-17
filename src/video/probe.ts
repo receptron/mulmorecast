@@ -1,6 +1,7 @@
 import { isRecord } from "../is_record.js";
 import type { RenderTimeline } from "./render_filter.js";
 import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
+import type { TimeBase } from "./grid_time_base.js";
 import { unwrappedFrom_s } from "./timestamp_gap.js";
 
 export interface ProbeResult {
@@ -12,7 +13,7 @@ export interface ProbeResult {
   audioDuration_s: number | undefined;
   frameRate: FrameRate;
   videoStart_s: number;
-  // When the first audio sample plays; undefined when there is no audio track.
+  // When the first audio sample plays, on the video's clock (see RenderTimeline); undefined when there is no audio track.
   audioStart_s: number | undefined;
   // Where the container's earliest stream starts, any track; absent when it reports none.
   containerStart_s?: number;
@@ -21,6 +22,8 @@ export interface ProbeResult {
   // Where ffmpeg's filters put the first video frame when it has no presentation time (an AVI with B-frames): its
   // best-effort time, a decoder delay past the video start. Absent when the first frame has a time of its own.
   filterFramesFrom_s?: number;
+  // The video stream's own clock ("1/90000"); absent when ffprobe reports none.
+  videoTimeBase?: TimeBase;
 }
 
 const readPositive = (value: unknown): number | undefined => {
@@ -67,6 +70,18 @@ const readStart_s = (stream: Record<string, unknown>): number => {
   return Number.isFinite(start_s) ? start_s : 0;
 };
 
+const TIME_BASE_PATTERN = /^(\d+)\/(\d+)$/u;
+
+const readTimeBase = (stream: Record<string, unknown>): { videoTimeBase?: TimeBase } => {
+  const text = stream["time_base"];
+  const match = typeof text === "string" ? TIME_BASE_PATTERN.exec(text) : null;
+  const numerator = Number(match?.[1]);
+  const denominator = Number(match?.[2]);
+  return Number.isSafeInteger(numerator) && Number.isSafeInteger(denominator) && numerator > 0 && denominator > 0
+    ? { videoTimeBase: { numerator, denominator } }
+    : {};
+};
+
 const readFormatName = (format: unknown): { formatName?: string } => {
   const name = isRecord(format) ? format["format_name"] : undefined;
   return typeof name === "string" && name !== "" ? { formatName: name } : {};
@@ -77,7 +92,7 @@ const readContainerStart = (format: unknown): { containerStart_s?: number } => {
   return Number.isFinite(start_s) ? { containerStart_s: start_s } : {};
 };
 
-// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time,format_name -of json`.
+// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,time_base,start_time,duration:format=duration,start_time,format_name -of json`.
 export const parseProbe = (json: string): ProbeResult => {
   const parsed: unknown = JSON.parse(json);
   if (!isRecord(parsed)) {
@@ -95,6 +110,7 @@ export const parseProbe = (json: string): ProbeResult => {
     videoStart_s: readStart_s(videoStream),
     audioStart_s: audioStream === undefined ? undefined : readStart_s(audioStream),
     ...readContainerStart(parsed["format"]),
+    ...readTimeBase(videoStream),
     ...readFormatName(parsed["format"]),
   };
 };
@@ -105,6 +121,7 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   ...(probe.audioStart_s === undefined ? {} : { audioStart_s: probe.audioStart_s }),
   videoDuration_s: probe.videoDuration_s,
   ...(probe.filterFramesFrom_s === undefined ? {} : { filterFramesFrom_s: probe.filterFramesFrom_s }),
+  ...(probe.videoTimeBase === undefined ? {} : { videoTimeBase: probe.videoTimeBase }),
 });
 
 // A first decoded frame can carry no presentation time (B-frames in AVI). ffmpeg's filters then place it at its

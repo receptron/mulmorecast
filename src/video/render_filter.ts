@@ -1,5 +1,6 @@
 import { buildLoudnormFilters } from "../loudnorm_filter.js";
 import { countFrames, type FrameRange, type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
+import type { TimeBase } from "./grid_time_base.js";
 import { timestampGap_s } from "./timestamp_gap.js";
 
 export interface LoudnessTarget {
@@ -18,13 +19,16 @@ export const buildSelectExpression = (ranges: readonly FrameRange[]): string => 
 export interface RenderTimeline {
   frameRate: FrameRate;
   videoStart_s: number;
-  // When the first decoded video frame and the first decoded audio sample play, in the file's timestamps; plans made
-  // before the audio's was read have none, and their video start is the stream's reported one.
+  // The first decoded video frame's time in the file, and when the first audio sample plays on that same clock (when the
+  // probe applies ffmpeg's decoded clock, the video's time less the lead ffmpeg decodes; raw-clock probes keep raw
+  // times). Plans made before the audio's was read have none, and their video start is the stream's reported one.
   audioStart_s?: number;
   videoDuration_s: number;
   // Where ffmpeg's filters put the first video frame when it has no presentation time (an AVI with B-frames): its
   // best-effort time, a decoder delay past the video start. Absent when the first frame has a time of its own.
   filterFramesFrom_s?: number;
+  // The video stream's own clock, where ffprobe reported one.
+  videoTimeBase?: TimeBase;
 }
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a

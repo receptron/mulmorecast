@@ -24,6 +24,30 @@ const BEEP_AT_S = 0.6;
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-segments-e2e-"));
 const sourcePath = path.join(workDir, "numbered.mp4");
 const silentPath = path.join(workDir, "silent.mp4");
+// Timestamps counted in whole frames (1/25 s): a frame's worth of time divided by a speed rounds to nothing.
+const coarsePath = path.join(workDir, "coarse.mp4");
+// The same numbered frames at 30 fps: in MP4's default time base, and timed in whole frames.
+const thirtyPath = path.join(workDir, "thirty.mp4");
+const coarseThirtyPath = path.join(workDir, "coarse-thirty.mp4");
+const THIRTY_FPS = 30;
+// 30 fps on a 90 kHz clock, where a decimal speed's exact ties are exact ticks.
+const ninetyKhzPath = path.join(workDir, "thirty-90khz.mp4");
+// A rate whose numerator leaves little room in a 32-bit time base.
+const ODD_RATE = { numerator: 299_999, denominator: 10_000 };
+const oddRatePath = path.join(workDir, "odd-rate.mp4");
+// Microsecond timestamps with frame 201 moved to a microsecond before its window's end.
+const microsecondPath = path.join(workDir, "microsecond.mp4");
+const NUDGED_FRAME = 201;
+const NUDGE_US = 19_999;
+// 90 kHz timestamps with frame 202 four milliseconds late, which lands it on an exact tie at 0.6x.
+const late90kHzPath = path.join(workDir, "late-90khz.mp4");
+const LATE_FRAME = 202;
+const LATE_TICKS = 360;
+// A rate of 1000000007/33333554 on its own clock: the quarter frame only fits 32 bits once reduced.
+const primeClockPath = path.join(workDir, "prime-clock.mp4");
+const PRIME_CLOCK = 1_000_000_007;
+const PRIME_FRAME_TICKS = 33_333_554;
+const ninetyKhz25Path = path.join(workDir, "ninety-khz-25.mp4");
 const mutePath = path.join(workDir, "mute.mp4");
 const lateVideoPath = path.join(workDir, "late-video.mp4");
 const LATE_VIDEO_S = 0.3;
@@ -83,6 +107,42 @@ beforeAll(async () => {
   const encode = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12"];
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", sourcePath]);
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, silentPath]);
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, ...encode, "-c:a", "aac", "-video_track_timescale", "25", coarsePath]);
+  const numberedThirty = [
+    "-f",
+    "lavfi",
+    "-i",
+    NUMBERED_VIDEO.replace("r=25:d=2.4", "r=30:d=2"),
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=r=48000:d=2",
+    ...encode,
+    "-c:a",
+    "aac",
+  ];
+  await ffmpeg([...numberedThirty, thirtyPath]);
+  await ffmpeg([...numberedThirty, "-video_track_timescale", "30", coarseThirtyPath]);
+  await ffmpeg([...numberedThirty, "-video_track_timescale", "90000", ninetyKhzPath]);
+  const oddRate = `${String(ODD_RATE.numerator)}/${String(ODD_RATE.denominator)}`;
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO.replace("r=25:d=2.4", `r=${oddRate}:d=2`), ...encode, oddRatePath]);
+  const nudged = `settb=1/1000000,setpts='PTS+if(eq(N\\,${String(NUDGED_FRAME)})\\,${String(NUDGE_US)}\\,0)'`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `${NUMBERED_VIDEO.replace("r=25:d=2.4", "r=25:d=16").replace("lum='N*", "lum='mod(N\\,60)*")},${nudged}`],
+    ...["-f", "lavfi", "-i", "sine=r=48000:d=16", ...encode, "-c:a", "aac", "-enc_time_base", "1/1000000", "-fps_mode", "passthrough", microsecondPath],
+  ]);
+  const late = `settb=1/90000,setpts='PTS+if(eq(N\\,${String(LATE_FRAME)})\\,${String(LATE_TICKS)}\\,0)'`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `${NUMBERED_VIDEO.replace("r=25:d=2.4", "r=25:d=16").replace("lum='N*", "lum='mod(N\\,60)*")},${late}`],
+    ...["-f", "lavfi", "-i", "sine=r=48000:d=16", ...encode, "-c:a", "aac", "-enc_time_base", "1/90000", "-fps_mode", "passthrough"],
+    ...["-video_track_timescale", "90000", late90kHzPath],
+  ]);
+  const primeClock = `settb=1/${String(PRIME_CLOCK)},setpts=${String(PRIME_FRAME_TICKS)}*N`;
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", `${NUMBERED_VIDEO.replace("r=25:d=2.4", "r=30:d=2")},${primeClock}`, ...encode],
+    ...["-enc_time_base", `1/${String(PRIME_CLOCK)}`, "-fps_mode", "passthrough", primeClockPath],
+  ]);
+  await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, ...encode, "-video_track_timescale", "90000", ninetyKhz25Path]);
   // An audio track that is digital silence throughout.
   await ffmpeg(["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", ...encode, "-c:a", "aac", "-shortest", mutePath]);
   // The video stream starts after the audio and the container, so frame times are offset from the file's start.
@@ -225,6 +285,17 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
     E2E_TIMEOUT_MS,
   );
 
+  // Segments are cut on the recording's raw timestamps, which its seek and trim use: past the 12 s jump at 0.5 s, raw
+  // time 12.6 s is source frame 15. On ffmpeg's clock, which removes the jump, there is nothing that late.
+  it(
+    "renders a segment past an MPEG-TS's timestamp jump on its raw timestamps",
+    async () => {
+      await render("jump-ts", [{ start_s: JUMP_S + 0.6, end_s: JUMP_S + 1, speed: 1 }], jumpTsPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "jump-ts.mp4"))).toEqual(range(15, 24));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
   it(
     "renders a B-frame AVI's segments on the clock ffmpeg gives its frames, to its last frame",
     async () => {
@@ -255,6 +326,189 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
       // The beep at 0.6s of the source is 0.2s into the segment.
       expect(Math.abs((await beepStart_s(outputPath)) - 0.2)).toBeLessThan(FRAME_S + AAC_FRAME_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["an MP4", "tail-mp4", () => sourcePath],
+    ["an MPEG-TS", "tail-ts", () => numberedTsPath],
+    ["an MPEG-TS starting under the wrap", "tail-wrap", () => wrapTsPath],
+  ])(
+    "keeps the last frame of %s in segments that run to its end",
+    async (_name, name, fixture) => {
+      await render(
+        name,
+        [
+          { start_s: 1.96, end_s: SOURCE_S, speed: 1 },
+          { start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed: 1 },
+          { start_s: SOURCE_S - 2 * FRAME_S, end_s: SOURCE_S, speed: 0.5 },
+        ],
+        fixture(),
+      );
+      expect(await sourceFrameNumbers(path.join(workDir, `${name}.mp4`))).toEqual([...range(49, 59), 59, 58, 58, 59, 59]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["an MP4", 2.5, () => sourcePath],
+    ["an MP4", 4, () => sourcePath],
+    ["an MP4 timed in whole frames", 2, () => coarsePath],
+    ["an MP4 timed in whole frames", 4, () => coarsePath],
+  ])(
+    "keeps the last frame of %s alone at %fx, joined to other segments with the audio as long",
+    async (_name, speed, fixture) => {
+      const name = `tail-fast-${path.basename(fixture(), ".mp4")}-${String(speed)}`;
+      const result = await render(
+        name,
+        [
+          { start_s: 1.96, end_s: SOURCE_S, speed: 1 },
+          { start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed },
+          { start_s: 0, end_s: 0.4, speed: 1 },
+        ],
+        fixture(),
+      );
+      const outputPath = path.join(workDir, `${name}.mp4`);
+      expect(await sourceFrameNumbers(outputPath)).toEqual([...range(49, 59), 59, ...range(0, 9)]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  const thirtyFrames = (first: number, last: number, speed: number): PlayedSegment => ({ start_s: first / THIRTY_FPS, end_s: (last + 1) / THIRTY_FPS, speed });
+
+  it.each([
+    ["in MP4's default time base", () => thirtyPath],
+    ["timed in whole frames", () => coarseThirtyPath],
+  ])(
+    "keeps every second frame at 2x of a 30 fps source %s, mid-file and to its end",
+    async (_name, fixture) => {
+      const name = `thirty-${path.basename(fixture(), ".mp4")}`;
+      await render(name, [thirtyFrames(0, 11, 2), thirtyFrames(48, 59, 2)], fixture());
+      expect(await sourceFrameNumbers(path.join(workDir, `${name}.mp4`))).toEqual([0, 2, 4, 6, 8, 10, 48, 50, 52, 54, 56, 58]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps every second frame at 2x of a source whose rate leaves little room in a 32-bit time base",
+    async () => {
+      const frames = (first: number, end: number): PlayedSegment => ({
+        start_s: (first * ODD_RATE.denominator) / ODD_RATE.numerator,
+        end_s: (end * ODD_RATE.denominator) / ODD_RATE.numerator,
+        speed: 2,
+      });
+      await render("odd-rate", [frames(0, 24), frames(48, 60)], oddRatePath);
+      expect(await sourceFrameNumbers(path.join(workDir, "odd-rate.mp4"))).toEqual([...range(0, 11).map((slot) => slot * 2), 48, 50, 52, 54, 56, 58]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  // Frame k plays at k / 1.12 slots: frame 14 falls exactly on 12.5 and, like frame 1 at 2x, does not take slot 13.
+  it(
+    "resolves a decimal speed's exact ties as it does 2x's",
+    async () => {
+      await render("decimal-tie", [{ start_s: 0, end_s: 0.8, speed: 1.12 }], ninetyKhzPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "decimal-tie.mp4"))).toEqual([
+        0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22,
+      ]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "resolves an exact tie at 0.6x on the source's own 90 kHz ticks",
+    async () => {
+      await render("late-90khz", [{ start_s: 8, end_s: 8.24, speed: 0.6 }], late90kHzPath);
+      expect((await sourceFrameNumbers(path.join(workDir, "late-90khz.mp4"))).slice(0, 5)).toEqual([20, 20, 21, 21, 22]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps every second frame at 2x of a rate whose quarter frame fits only once reduced",
+    async () => {
+      await render("prime-clock", [{ start_s: 0, end_s: (60 * PRIME_FRAME_TICKS) / PRIME_CLOCK, speed: 2 }], primeClockPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "prime-clock.mp4"))).toEqual(range(0, 29).map((slot) => slot * 2));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  // Frame 1 at 2.00000001x lies a fraction of a tick before its slot's half, so like frame 3 it is not moved onto it.
+  it(
+    "keeps a time just before a slot's half on its side",
+    async () => {
+      await render("near-tie", [{ start_s: 0, end_s: 0.4, speed: 2.000_000_01 }], ninetyKhz25Path);
+      expect(await sourceFrameNumbers(path.join(workDir, "near-tie.mp4"))).toEqual([1, 3, 5, 7, 9]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps a frame timed a microsecond inside its window, joined with the audio as long",
+    async () => {
+      const nudgedAt_s = (NUDGED_FRAME + 1) * FRAME_S;
+      const result = await render(
+        "microsecond",
+        [
+          { start_s: 0, end_s: 0.4, speed: 1 },
+          { start_s: nudgedAt_s - FRAME_S, end_s: nudgedAt_s, speed: 1 },
+          { start_s: 0.4, end_s: 0.8, speed: 1 },
+        ],
+        microsecondPath,
+      );
+      const outputPath = path.join(workDir, "microsecond.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual([...range(0, 9), NUDGED_FRAME % 60, ...range(10, 19)]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["a 25 fps", () => coarsePath, 25, 59],
+    ["a 30 fps", () => coarseThirtyPath, THIRTY_FPS, 59],
+  ])(
+    "keeps every frame of %s source timed in whole frames, a fast repeated last frame between cuts",
+    async (_name, fixture, rate, last) => {
+      const frames = (first: number, end: number, speed: number): PlayedSegment => ({ start_s: first / rate, end_s: end / rate, speed });
+      const name = `coarse-joins-${String(rate)}`;
+      const result = await render(
+        name,
+        [frames(0, 3, 1), frames(2, 5, 1), ...Array.from({ length: 4 }, () => frames(last, last + 1, 4)), frames(8, 11, 1)],
+        fixture(),
+      );
+      const outputPath = path.join(workDir, `${name}.mp4`);
+      expect(await sourceFrameNumbers(outputPath)).toEqual([0, 1, 2, 2, 3, 4, last, last, last, last, 8, 9, 10]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  // Each one-frame segment starts at time zero, so the joined frames would share times and the output rate drop them.
+  it(
+    "keeps every copy of a one-frame segment repeated back to back",
+    async () => {
+      const lastFrame = { start_s: SOURCE_S - FRAME_S, end_s: SOURCE_S, speed: 4 };
+      const result = await render("tail-repeated", [
+        { start_s: 1.96, end_s: SOURCE_S, speed: 1 },
+        lastFrame,
+        lastFrame,
+        lastFrame,
+        lastFrame,
+        { start_s: 0, end_s: 0.4, speed: 1 },
+      ]);
+      const outputPath = path.join(workDir, "tail-repeated.mp4");
+      expect(await sourceFrameNumbers(outputPath)).toEqual([...range(49, 59), 59, 59, 59, 59, ...range(0, 9)]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(outputPath);
+      expect(Math.abs(video_s - result.duration_s)).toBeLessThanOrEqual(DURATION_EPSILON_S);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
     },
     E2E_TIMEOUT_MS,
   );
