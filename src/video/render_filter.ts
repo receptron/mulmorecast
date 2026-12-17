@@ -26,6 +26,8 @@ export interface RenderTimeline {
   videoDuration_s: number;
   // The video stream's own clock, where ffprobe reported one.
   videoTimeBase?: TimeBase;
+  // The first decoded picture has no time: the segment render counts pictures by their index, from the file's start.
+  framesUntimed?: true;
 }
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a

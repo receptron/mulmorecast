@@ -68,6 +68,11 @@ export const buildVideoPacketCountArgs = (inputPath: string): string[] => [
   ...["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", inputPath],
 ];
 
+// The video's packet times and how many of its pictures decode, in one read.
+export const buildPictureEvidenceArgs = (inputPath: string): string[] => [
+  ...["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries", "packet=dts:stream=nb_read_frames", "-of", "json", inputPath],
+];
+
 export const buildLoudnessArgs = (inputPath: string, window_s: number, timeline: RenderTimeline): string[] => {
   const samplesPerWindow = Math.max(1, Math.round(ANALYSIS_SAMPLE_RATE_HZ * window_s));
   const filters = [

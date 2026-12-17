@@ -10,13 +10,27 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-const probeJson = (hasAudio: boolean, videoStart_s = "0"): string =>
+const probeJson = (hasAudio: boolean, videoStart_s = "0", formatName = "mov,mp4,m4a,3gp,3g2,mj2"): string =>
   JSON.stringify({
     streams: [
-      { codec_type: "video", r_frame_rate: "25/1", start_time: videoStart_s, duration: "6" },
+      { codec_type: "video", r_frame_rate: "25/1", time_base: "1/25", start_time: videoStart_s, duration: "6" },
       ...(hasAudio ? [{ codec_type: "audio", start_time: "0", duration: "6" }] : []),
     ],
-    format: { duration: "6" },
+    format: { duration: "6", format_name: formatName },
+  });
+
+// An AVI whose first picture has no time: its 6 s hold 150 frames, and its packets are at these frames.
+interface UntimedAvi {
+  decodedPictures: number | undefined;
+  packetFrames: readonly number[];
+}
+
+const FRAMES_IN_6_S = Array.from({ length: 150 }, (_unused, index) => index);
+
+const pictureEvidenceJson = (avi: UntimedAvi): string =>
+  JSON.stringify({
+    packets: avi.packetFrames.map((frame) => ({ dts: frame })),
+    streams: [avi.decodedPictures === undefined ? {} : { nb_read_frames: String(avi.decodedPictures) }],
   });
 
 interface FakeRun {
@@ -42,6 +56,8 @@ const fakeRun = (
   onFfmpeg: (args: readonly string[]) => Promise<void> = () => Promise.resolve(),
   videoStart_s = "0",
   landing: Landing = landsAtTarget,
+  firstPicture_s = videoStart_s,
+  untimedAvi?: UntimedAvi,
 ): FakeRun => {
   const commands: string[][] = [];
   const run: CommandRunner = async (command, args) => {
@@ -50,8 +66,15 @@ const fakeRun = (
     if (seek_s !== undefined) {
       return landing(seek_s, Number(videoStart_s));
     }
+    // The first decoded picture plays at the video's start; the audio's first frame is left to the probe's own start.
+    if (args.includes("frame=pts_time") && args.includes("v:0")) {
+      return untimedAvi === undefined ? `${firstPicture_s}\n` : "N/A\n";
+    }
+    if (args.includes("-count_frames")) {
+      return untimedAvi === undefined ? "" : pictureEvidenceJson(untimedAvi);
+    }
     if (command === "ffprobe") {
-      return probeJson(hasAudio, videoStart_s);
+      return probeJson(hasAudio, videoStart_s, untimedAvi === undefined ? undefined : "avi");
     }
     if (args.includes("-/filter_complex")) {
       commands.push(["script", scriptOf(args)]);
@@ -77,6 +100,37 @@ const ffmpegOutputs = (commands: readonly string[][]): string[] =>
   commands.filter((command) => command[0] === "ffmpeg").map((command) => path.basename(command.at(-1) ?? ""));
 
 describe("renderSegments", () => {
+  it("counts the pictures of an AVI whose first picture has no time by their index, from the file's start", async () => {
+    const untimed = fakeRun(true, undefined, "0.3", landsAtTarget, undefined, { decodedPictures: 150, packetFrames: FRAMES_IN_6_S });
+    await renderSegments(request("untimed"), untimed.run);
+    expect(untimed.commands.filter((command) => checkedSeek_s(command) !== undefined)).toEqual([]);
+    const script = untimed.commands.filter((command) => command[0] === "script").at(-1)?.[1] ?? "";
+    expect(script).toContain(":seek_point=0:streams=v,settb=1/2147483600,setpts=round(N*1/(25*TB)),trim=start=1.98:end=2.98,");
+    expect(script).toContain(":seek_point=0:streams=v,settb=1/2147483600,setpts=round(N*1/(25*TB)),trim=start=-0.02:end=0.98,");
+  });
+
+  it("refuses such an AVI before rendering anything when its packets are not one picture per frame from zero", async () => {
+    const refusals: [UntimedAvi, string][] = [
+      [{ decodedPictures: 145, packetFrames: FRAMES_IN_6_S }, "(145 decodable pictures for 150 frames)"],
+      [{ decodedPictures: undefined, packetFrames: FRAMES_IN_6_S }, "(an unknown number of decodable pictures for 150 frames)"],
+      [{ decodedPictures: 150, packetFrames: FRAMES_IN_6_S.map((frame) => (frame < 100 ? frame : frame + 1)) }, "(packet 100 is not at frame 100)"],
+    ];
+    await Promise.all(
+      refusals.map(async ([avi, reason], index) => {
+        const refused = fakeRun(true, undefined, "0", landsAtTarget, undefined, avi);
+        await expect(renderSegments(request(`refused-${String(index)}`), refused.run)).rejects.toThrow(reason);
+        expect(ffmpegOutputs(refused.commands)).toEqual([]);
+      }),
+    );
+  });
+
+  it("keeps timestamps for any other video whose first picture has no time", async () => {
+    const untimedMp4 = fakeRun(true, undefined, "0", landsAtTarget, "N/A");
+    await renderSegments(request("untimed-mp4"), untimedMp4.run);
+    expect(untimedMp4.commands.some((command) => command.includes("-count_frames"))).toBe(false);
+    expect(untimedMp4.commands.filter((command) => command[0] === "script").at(-1)?.[1] ?? "").not.toContain("setpts=round(N");
+  });
+
   it("probes, renders the audio in three passes, then the video, and reports each step", async () => {
     const fake = fakeRun(true);
     const progress: SegmentRenderProgress[] = [];

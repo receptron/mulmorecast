@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runWithAbortSignal } from "../src/command_signal.js";
 import type { CommandRunner } from "../src/run_command.js";
+import { toRenderTimeline } from "../src/video/probe.js";
 import { probeRecording, probeVideo } from "../src/video/probe_video.js";
 
 const WITH_STREAM_DURATION = JSON.stringify({
@@ -65,16 +66,17 @@ const fakeFrames = (replies: { "v:0": string[]; "a:0": string[] }, probeJson = W
   const framesOf = (stream: string): (readonly string[])[] => calls.filter((args) => args.includes("frame=pts_time") && args.includes(stream));
   return { run, calls, framesOf };
 };
-const VIDEO_AT = (start: string, duration = "1"): string =>
+const VIDEO_AT = (start: string, duration = "1", formatName?: string): string =>
   JSON.stringify({
     streams: [{ codec_type: "video", r_frame_rate: "25/1", start_time: start, duration }, { codec_type: "audio" }],
-    format: { duration: "2" },
+    format: { duration: "2", ...(formatName === undefined ? {} : { format_name: formatName }) },
   });
 const VIDEO_IN = (formatName: string, start: string, duration: string): string =>
   JSON.stringify({
     streams: [{ codec_type: "video", r_frame_rate: "25/1", start_time: start, duration }, { codec_type: "audio" }],
     format: { duration, format_name: formatName },
   });
+const AVI_AT = (start: string, duration: string): string => VIDEO_AT(start, duration, "avi");
 
 describe("probeRecording", () => {
   it("starts the audio at its first decoded frame, read from the track's first packets", async () => {
@@ -109,8 +111,9 @@ describe("probeRecording", () => {
 
   it("reads no packet times when the video starts where the stream said", async () => {
     const fake = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["0\n"] });
-    await probeRecording(fake.run, "talk.mp4");
+    const probe = await probeRecording(fake.run, "talk.mp4");
     expect(fake.calls.filter((args) => args.includes("packet=pts_time"))).toEqual([]);
+    expect(toRenderTimeline(probe).framesUntimed).toBeUndefined();
   });
 
   it("keeps the reported start when the first decoded frame carries no time, and reaches no further", async () => {
@@ -118,6 +121,16 @@ describe("probeRecording", () => {
     const probe = await probeRecording(fake.run, "talk.avi");
     expect([probe.videoStart_s, probe.videoDuration_s, probe.audioStart_s]).toEqual([0, 6, 0]);
     expect([fake.framesOf("v:0").length, fake.framesOf("a:0").length]).toEqual([1, 1]);
+    // Only AVI's pictures are counted by index; another container keeps its timestamps.
+    expect(toRenderTimeline(probe).framesUntimed).toBeUndefined();
+    const avi = fakeFrames({ "v:0": ["N/A,0.040000\n0.080000\n", "0.5\n"], "a:0": ["N/A\n0.021333\n", "0.5\n"] }, AVI_AT("0", "6"));
+    expect(toRenderTimeline(await probeRecording(avi.run, "talk.avi")).framesUntimed).toBe(true);
+    const undecoded = fakeFrames({ "v:0": ["", ""], "a:0": ["0\n"] }, AVI_AT("0", "6"));
+    expect(toRenderTimeline(await probeRecording(undecoded.run, "talk.avi")).framesUntimed).toBeUndefined();
+    const timedAvi = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["0\n"] }, AVI_AT("0", "6"));
+    expect(toRenderTimeline(await probeRecording(timedAvi.run, "talk.avi")).framesUntimed).toBeUndefined();
+    const listed = fakeFrames({ "v:0": ["N/A\n"], "a:0": ["0\n"] }, VIDEO_AT("0", "6", "other,avi"));
+    expect(toRenderTimeline(await probeRecording(listed.run, "talk.avi")).framesUntimed).toBe(true);
   });
 
   it("reaches further for a video's first frame, but never decodes the whole video", async () => {

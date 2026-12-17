@@ -44,8 +44,12 @@ const firstInTime = async (
   return firstInTime(run, source, seek, later, firstFrames);
 };
 
-// Each segment's seek point, checked in order, so segments sharing a seek point share its check.
+// Each segment's seek point, checked in order, so segments sharing a seek point share its check. Pictures counted by
+// their index are counted from the file's start, so those segments do not seek.
 export const checkSeeks = async (run: CommandRunner, source: MovieSource, planned: readonly PlannedSegment[], timeline: RenderTimeline): Promise<number[]> => {
+  if (timeline.framesUntimed === true) {
+    return planned.map(() => 0);
+  }
   const firstFrames: FirstFrames = new Map();
   const seeks_s: number[] = [];
   await planned.reduce(async (prior, segment) => {
