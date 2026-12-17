@@ -4,10 +4,16 @@ import { buildAlignedAudioFilters, type RenderTimeline } from "./render_filter.j
 
 const ANALYSIS_SAMPLE_RATE_HZ = 16_000;
 
-// The times of a stream's decoded frames, from at most maxPackets of its packets, or from all of them.
-export const buildFirstFramesArgs = (inputPath: string, stream: "a:0" | "v:0", maxPackets?: number): string[] => [
+// How far a first-frame read goes: every packet, at most this many packets, or this many decoding keyframes only.
+export type FrameReach = "whole" | { packets: number; keyframesOnly?: true };
+
+const reachArgs = (reach: FrameReach): string[] =>
+  reach === "whole" ? [] : [...(reach.keyframesOnly === true ? ["-skip_frame", "nokey"] : []), "-read_intervals", `%+#${String(reach.packets)}`];
+
+// The times of a stream's decoded frames, as far as the reach goes.
+export const buildFirstFramesArgs = (inputPath: string, stream: "a:0" | "v:0", reach: FrameReach = "whole"): string[] => [
   ...["-v", "error", "-select_streams", stream],
-  ...(maxPackets === undefined ? [] : ["-read_intervals", `%+#${String(maxPackets)}`]),
+  ...reachArgs(reach),
   ...["-show_entries", "frame=pts_time", "-of", "csv=p=0", inputPath],
 ];
 

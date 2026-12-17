@@ -3,6 +3,7 @@ import type { CommandRunner } from "../run_command.js";
 import {
   buildFfmpegClockArgs,
   buildFirstFramesArgs,
+  type FrameReach,
   buildFfmpegDecodeArgs,
   buildPacketTimesArgs,
   buildFilterCadenceArgs,
@@ -38,10 +39,21 @@ import {
 
 // A first frame decodes within this many packets unless the track starts damaged or, for video, far from a keyframe.
 // Then audio is read whole, and video (too costly to decode whole) through a reach that spans any usual keyframe gap.
+// An MPEG-TS capture cut mid-GOP is then read by its keyframes alone over a much longer reach (counted in video packets,
+// from the start): its first decodable picture is usually a keyframe, though a leading B-picture of an open GOP (HEVC by
+// default) decodes a frame before it. Other containers keep the reported start: an MP4 edit list can hide its preroll
+// packets while showing a picture before the next keyframe.
 const FIRST_FRAME_PACKETS = 64;
 const FIRST_VIDEO_FRAME_REACH_PACKETS = 2048;
+const KEYFRAMES_REACH: FrameReach = { packets: 65_536, keyframesOnly: true };
 
-const readFirstFrame = async (run: CommandRunner, inputPath: string, stream: "a:0" | "v:0", reaches: readonly (number | undefined)[]): Promise<FirstFrame> =>
+const videoReaches = (probe: ProbeResult): FrameReach[] => [
+  { packets: FIRST_FRAME_PACKETS },
+  { packets: FIRST_VIDEO_FRAME_REACH_PACKETS },
+  ...(readsOnOwnClock(probe) ? [KEYFRAMES_REACH] : []),
+];
+
+const readFirstFrame = async (run: CommandRunner, inputPath: string, stream: "a:0" | "v:0", reaches: readonly FrameReach[]): Promise<FirstFrame> =>
   reaches.reduce<Promise<FirstFrame>>(async (prior, reach) => {
     const found = await prior;
     return found.decoded ? found : parseFirstFrame(await run("ffprobe", buildFirstFramesArgs(inputPath, stream, reach)));
@@ -119,9 +131,9 @@ export type RecordingClock = "ffmpeg" | "raw";
 export const probeRecording = async (run: CommandRunner, inputPath: string, clock: RecordingClock = "ffmpeg"): Promise<ProbeResult> => {
   const probed = parseRecordingProbe(await run("ffprobe", buildProbeArgs(inputPath)));
   const listVideoPackets = videoPacketLister(run, inputPath);
-  const video = await readFirstFrame(run, inputPath, "v:0", [FIRST_FRAME_PACKETS, FIRST_VIDEO_FRAME_REACH_PACKETS]);
+  const video = await readFirstFrame(run, inputPath, "v:0", videoReaches(probed));
   const anchored = withFirstVideoFrame(await anchorVideo(run, inputPath, probed, frameTime_s(video), listVideoPackets), video);
-  const audio = anchored.hasAudio ? await readFirstFrame(run, inputPath, "a:0", [FIRST_FRAME_PACKETS, undefined]) : NO_FRAME;
+  const audio = anchored.hasAudio ? await readFirstFrame(run, inputPath, "a:0", [{ packets: FIRST_FRAME_PACKETS }, "whole"]) : NO_FRAME;
   const recorded = withFirstAudioFrame(anchored, frameTime_s(audio));
   // Without a decoded frame of each stream it maps, ffmpeg cannot open the input; a frame with no time still decodes.
   const streamsDecode = video.decoded && (!anchored.hasAudio || audio.decoded);
