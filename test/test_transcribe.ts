@@ -34,7 +34,7 @@ interface FakeRun {
 }
 
 // Stands in for ffmpeg and Whisper: Whisper "writes" its JSON where the real CLI would.
-const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOutput = PROBE_JSON, packetCount = ""): FakeRun => {
+const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOutput = PROBE_JSON, packetTimes = ""): FakeRun => {
   const calls: FakeRun["calls"] = [];
   const run: CommandRunner = (command, args) => {
     calls.push({ command, args });
@@ -45,7 +45,7 @@ const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOut
       return Promise.resolve("0.000000\n");
     }
     if (command === "ffprobe") {
-      return Promise.resolve(args.includes("-count_packets") ? packetCount : probeOutput);
+      return Promise.resolve(args.includes("packet=pts_time") ? packetTimes : probeOutput);
     }
     if (command === "whisper" && whisperOutput !== undefined) {
       writeFileSync(path.join(valueAfter(args, "--output_dir"), `${path.parse(args[0] ?? "").name}.json`), whisperOutput);
@@ -59,11 +59,12 @@ const fakeRunner = (whisperOutput: string | undefined, failOn?: string, probeOut
 const workDirOf = (fake: FakeRun): string => path.dirname(fake.calls.find((call) => call.command === "ffmpeg")?.args.at(-1) ?? "");
 
 // Matroska with audio running past the video: the container's 2 s is the audio's, the 25 packets are 1 s of video.
+const ONE_SECOND_OF_PACKETS = Array.from({ length: 25 }, (_unused, index) => (index * 0.04).toFixed(6)).join("\n");
 const MATROSKA_PROBE_JSON = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "25/1" }, { codec_type: "audio" }], format: { duration: "2" } });
 
 describe("transcribe", () => {
   it("works on the video's length, not a longer audio track's, when the stream reports none", async () => {
-    const fake = fakeRunner(WHISPER_JSON, undefined, MATROSKA_PROBE_JSON, "25");
+    const fake = fakeRunner(WHISPER_JSON, undefined, MATROSKA_PROBE_JSON, ONE_SECOND_OF_PACKETS);
     await transcribe("talk.mkv", path.join(testDir, "mkv.transcript.json"), builtinToolkit(fake.run, {}, WHISPER_CLI));
     expect(fake.calls.map((call) => call.command)).toEqual(["ffprobe", "ffprobe", "ffprobe", "ffprobe", "ffmpeg", "ffmpeg", "whisper"]);
     expect(fake.calls[4]?.args.join(" ")).toContain("apad=whole_dur=1,");

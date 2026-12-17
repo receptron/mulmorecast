@@ -27,7 +27,6 @@ export const buildProbeArgs = (inputPath: string): string[] => [
   inputPath,
 ];
 
-// Matroska reports no per-stream duration; counting the video's packets measures it without decoding.
 // The presentation time of every packet of the first video track, read without decoding.
 export const buildPacketTimesArgs = (inputPath: string, stream: "a:0" | "v:0"): string[] => [
   ...["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "csv=p=0", inputPath],
@@ -64,6 +63,7 @@ export const buildFfmpegDecodeArgs = (inputPath: string, analyzeWindow_us: numbe
   ...["-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:v", "wrapped_avframe", "-c:a", "pcm_s16le", "-f", "framecrc", "-"],
 ];
 
+// The video's packet count, for a stream whose packets carry no times; read without decoding.
 export const buildVideoPacketCountArgs = (inputPath: string): string[] => [
   ...["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", inputPath],
 ];

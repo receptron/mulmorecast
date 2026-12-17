@@ -8,6 +8,7 @@ import {
   requireMeasuredVideo,
   toRenderTimeline,
   withCountedVideoDuration,
+  withTimedVideoDuration,
   withVideoSpan,
 } from "../src/video/probe.js";
 
@@ -170,6 +171,35 @@ describe("withCountedVideoDuration", () => {
     expect(counted.videoDuration_s).toBeCloseTo(1.001, 12);
     expect(counted.videoDurationFromStream).toBe(true);
     expect({ ...counted, videoDuration_s: 0, videoDurationFromStream: false }).toEqual({ ...probe, videoDuration_s: 0 });
+  });
+});
+
+describe("withTimedVideoDuration", () => {
+  const matroska = (rate: string, start = "0.000000") =>
+    parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"${rate}","start_time":"${start}"},{"codec_type":"audio"}`, '{"duration":"12"}'));
+  const timesOf = (frames: readonly number[], frame_s: number, start_s = 0): number[] => frames.map((frame) => start_s + frame * frame_s);
+  const range = (count: number): number[] => Array.from({ length: count }, (_unused, index) => index);
+
+  it("keeps the slots of dropped pictures, running to the last picture plus one frame", () => {
+    const pictures = range(60).filter((frame) => frame !== 20 && frame !== 21);
+    const timed = withTimedVideoDuration(matroska("25/1"), timesOf(pictures, 0.04));
+    expect(timed?.videoDuration_s).toBeCloseTo(2.4, 12);
+    expect(timed?.videoDurationFromStream).toBe(true);
+  });
+
+  it("rounds millisecond times to whole frames, so an unbroken stream measures as its count", () => {
+    const pictures = range(300).map((frame) => Math.round((frame * 1001) / 30) / 1000);
+    expect(withTimedVideoDuration(matroska("30000/1001"), pictures)?.videoDuration_s).toBeCloseTo(10.01, 12);
+  });
+
+  it("counts from the video's start and takes the latest time whatever the packet order", () => {
+    const reordered = [3, 1, 2, 0].map((frame) => 1.5 + frame * 0.04);
+    expect(withTimedVideoDuration(matroska("25/1", "1.5"), reordered)?.videoDuration_s).toBeCloseTo(0.16, 12);
+  });
+
+  it("leaves a stream whose packets carry no times, or none from its start, to the packet count", () => {
+    expect(withTimedVideoDuration(matroska("25/1"), [])).toBeUndefined();
+    expect(withTimedVideoDuration(matroska("25/1", "1.5"), [1.4, 1.42])).toBeUndefined();
   });
 });
 

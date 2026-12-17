@@ -84,6 +84,9 @@ const numberedAviPath = path.join(workDir, "numbered.avi");
 const numberedH264AviPath = path.join(workDir, "numbered-h264.avi");
 // At 24 fps a frame is no whole number of ticks in a power of ten, so a time truncated to a tick can fall a tick short.
 const numbered24AviPath = path.join(workDir, "numbered-24.avi");
+// A Matroska that dropped pictures 20 and 21, as a capture does: its stream reports no duration, and its pictures keep
+// their times.
+const droppedMkvPath = path.join(workDir, "dropped.mkv");
 // Five pictures dropped mid-file: the AVI keeps 60 frames' length but holds 55 pictures.
 const droppedAviPath = path.join(workDir, "dropped.avi");
 // Numbered video starting past the probe's window, which the movie source must still find and seek in.
@@ -240,6 +243,7 @@ beforeAll(async () => {
     ...[...encode, "-c:a", "aac", twoAudioMkvPath],
   ]);
   await ffmpeg([...numberedWithBeep, "-vf", `setpts=${jump}`, "-af", `asetpts=${jump}`, "-fps_mode", "passthrough", "-mpegts_copyts", "1", jumpTsPath]);
+  await ffmpeg([...numberedWithBeep, "-vf", "select='not(eq(n,20)+eq(n,21))'", "-fps_mode", "vfr", "-c:v", "ffv1", "-c:a", "aac", droppedMkvPath]);
 }, E2E_TIMEOUT_MS);
 
 const sourceFrameNumbers = async (filePath: string): Promise<number[]> => {
@@ -718,6 +722,17 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       expect(result.hasAudio).toBe(true);
       expect(await sourceFrameNumbers(path.join(workDir, "mute.mp4"))).toEqual(range(10, 24));
       expect(await streamDurations_s(path.join(workDir, "mute.mp4"))).toHaveLength(2);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "renders a Matroska with dropped pictures through its last picture, holding the one before each gap",
+    async () => {
+      await render("dropped-tail", [{ start_s: 2.36, end_s: 2.4, speed: 1 }], droppedMkvPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "dropped-tail.mp4"))).toEqual([59]);
+      await render("dropped-gap", [{ start_s: 0.72, end_s: 0.96, speed: 1 }], droppedMkvPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "dropped-gap.mp4"))).toEqual([18, 19, 19, 19, 22, 23]);
     },
     E2E_TIMEOUT_MS,
   );

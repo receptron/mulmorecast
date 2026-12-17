@@ -175,7 +175,7 @@ describe("face detector loading", () => {
     const run: CommandRunner = (command, args) => {
       calls.push(command);
       if (command === "ffprobe") {
-        return Promise.resolve(args.includes("-count_packets") ? "50" : MATROSKA_PROBE);
+        return Promise.resolve(args.includes("packet=pts_time") ? "0.000000\n1.960000\n" : MATROSKA_PROBE);
       }
       return Promise.resolve(JSON.stringify({ catch: "仕様書は要らない", moments: [4.5] }));
     };
