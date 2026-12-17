@@ -6,7 +6,8 @@ import { unwrappedFrom_s } from "./timestamp_gap.js";
 
 export interface ProbeResult {
   videoDuration_s: number;
-  // false when the video stream reported none and the container's duration stands in (Matroska).
+  // false when the video stream reported none: the container's duration stands in (Matroska), or, from
+  // parseRecordingProbe, zero when nothing reported one, for the recording probe to measure.
   videoDurationFromStream: boolean;
   hasAudio: boolean;
   // undefined when there is no audio track; the container's duration stands in where streams report none.
@@ -32,13 +33,8 @@ const readPositive = (value: unknown): number | undefined => {
 
 // The output can only be as long as its video, and a longer audio track sets the container's duration.
 // Matroska reports no per-stream duration, so the container's is the fallback there.
-const readVideoDuration_s = (videoStream: Record<string, unknown>, format: unknown): number => {
-  const duration_s = readPositive(videoStream["duration"]) ?? readPositive(isRecord(format) ? format["duration"] : undefined);
-  if (duration_s === undefined) {
-    throw new Error("ffprobe reported no usable duration");
-  }
-  return duration_s;
-};
+const readVideoDuration_s = (videoStream: Record<string, unknown>, format: unknown): number | undefined =>
+  readPositive(videoStream["duration"]) ?? readPositive(isRecord(format) ? format["duration"] : undefined);
 
 const readFormatDuration_s = (format: unknown): number | undefined => readPositive(isRecord(format) ? format["duration"] : undefined);
 
@@ -91,8 +87,11 @@ const readContainerStart = (format: unknown): { containerStart_s?: number } => {
   return Number.isFinite(start_s) ? { containerStart_s: start_s } : {};
 };
 
-// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,time_base,start_time,duration:format=duration,start_time,format_name -of json`.
-export const parseProbe = (json: string): ProbeResult => {
+// A video with no duration reported anywhere (an MPEG-TS joined over a timestamp reset) is left unmeasured: zero, not
+// from its stream, for the recording probe to count its packets.
+const UNMEASURED_S = 0;
+
+const readProbe = (json: string, onNoDuration: () => number): ProbeResult => {
   const parsed: unknown = JSON.parse(json);
   if (!isRecord(parsed)) {
     throw new Error("ffprobe output is not a JSON object");
@@ -101,7 +100,7 @@ export const parseProbe = (json: string): ProbeResult => {
   const videoStream = findVideoStream(streams);
   const audioStream = streams.find((stream) => stream["codec_type"] === "audio");
   return {
-    videoDuration_s: readVideoDuration_s(videoStream, parsed["format"]),
+    videoDuration_s: readVideoDuration_s(videoStream, parsed["format"]) ?? onNoDuration(),
     videoDurationFromStream: readPositive(videoStream["duration"]) !== undefined,
     hasAudio: audioStream !== undefined,
     audioDuration_s: readAudioDuration_s(audioStream, parsed["format"]),
@@ -113,6 +112,16 @@ export const parseProbe = (json: string): ProbeResult => {
     ...readFormatName(parsed["format"]),
   };
 };
+
+const noUsableDuration = (): number => {
+  throw new Error("ffprobe reported no usable duration");
+};
+
+// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,time_base,start_time,duration:format=duration,start_time,format_name -of json`.
+export const parseProbe = (json: string): ProbeResult => readProbe(json, noUsableDuration);
+
+// parseProbe for a recording, which the probe measures further: a video with no reported duration is left to its packets.
+export const parseRecordingProbe = (json: string): ProbeResult => readProbe(json, () => UNMEASURED_S);
 
 export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   frameRate: probe.frameRate,
@@ -168,13 +177,26 @@ export const withVideoSpan = (probe: ProbeResult, firstFrame_s: number, packetTi
 export const withFirstAudioFrame = (probe: ProbeResult, audio_s: number | undefined): ProbeResult =>
   audio_s === undefined || probe.audioStart_s === undefined ? probe : { ...probe, audioStart_s: audio_s };
 
-// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream.
+// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream. An MPEG-TS prints the
+// stream once under its program and once on its own, so every row must give the same count.
 export const parsePacketCount = (text: string, inputPath: string): number => {
-  const count = Number(text.trim());
-  if (!Number.isInteger(count) || count <= 0) {
+  const rows = text
+    .split(/\r?\n/u)
+    .map((row) => row.trim())
+    .filter((row) => row !== "");
+  const count = Number(rows[0]);
+  if (rows.length === 0 || rows.some((row) => row !== rows[0]) || !Number.isInteger(count) || count <= 0) {
     throw new Error(`ffprobe counted no video packets in ${inputPath}: "${text.trim()}"`);
   }
   return count;
+};
+
+// A recording left unmeasured, whose span could not be measured from its packets either, has no length to cut on.
+export const requireMeasuredVideo = (probe: ProbeResult, inputPath: string): ProbeResult => {
+  if (!Number.isFinite(probe.videoDuration_s) || probe.videoDuration_s <= 0) {
+    throw new Error(`could not measure the video's length in ${inputPath}`);
+  }
+  return probe;
 };
 
 // A longer audio track sets the container's duration, so where the stream gave none the video's own frames measure it.
