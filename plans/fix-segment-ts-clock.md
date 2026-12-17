@@ -50,7 +50,8 @@ comes before the first video frame.
 - The segment render on ffmpeg's clock: this change.
 
 Left as limitations, shared with `video`: a hold or a video-only gap inside a moved MPEG-TS is shortened to one
-frame while the sound is not; a packet without a timestamp in an otherwise unmoved MPEG-TS makes it read as moved;
+frame while the sound is not; pictures are timed at the rate ffmpeg's filters read, which for a video starting long
+after its audio can be twice its own (`late50.ts`), so they drift from the sound; a packet without a timestamp in an otherwise unmoved MPEG-TS makes it read as moved;
 the clock comparison's listing is capped at 512 MiB (about 31 hours of recording, #142).
 
 What stays out: a tail whose packets are present but do not decode (payload overwritten in place). A truncated file
