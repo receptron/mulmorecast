@@ -11,11 +11,14 @@ const WITH_STREAM_DURATION = JSON.stringify({
 // Matroska: no per-stream duration, and a longer audio track sets the container's.
 const MATROSKA = JSON.stringify({ streams: [{ codec_type: "video", r_frame_rate: "30000/1001" }, { codec_type: "audio" }], format: { duration: "2.023" } });
 
-const fakeProbe = (probeJson: string, packetCount: string): { run: CommandRunner; calls: (readonly string[])[] } => {
+const fakeProbe = (probeJson: string, packetCount: string, packetTimes = "N/A\n"): { run: CommandRunner; calls: (readonly string[])[] } => {
   const calls: (readonly string[])[] = [];
   const run: CommandRunner = (_command, args) => {
     calls.push(args);
-    return Promise.resolve(args.includes("-count_packets") ? packetCount : probeJson);
+    if (args.includes("-count_packets")) {
+      return Promise.resolve(packetCount);
+    }
+    return Promise.resolve(args.includes("packet=pts_time") ? packetTimes : probeJson);
   };
   return { run, calls };
 };
@@ -28,13 +31,21 @@ describe("probeVideo", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
-  it("counts the video's packets when the stream reports no duration", async () => {
+  it("measures the video to its last timed picture when the stream reports no duration", async () => {
+    const fake = fakeProbe(MATROSKA, "unused", "0.000000\n0.033000\n0.300000\n");
+    const probe = await probeVideo(fake.run, "talk.mkv");
+    expect(probe.videoDuration_s).toBeCloseTo(0.3337, 4);
+    expect(probe.audioDuration_s).toBeCloseTo(2.023, 12);
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[1]).toEqual(expect.arrayContaining(["-select_streams", "v:0", "packet=pts_time", "talk.mkv"]));
+  });
+
+  it("counts the video's packets when they carry no times", async () => {
     const fake = fakeProbe(MATROSKA, "30\n");
     const probe = await probeVideo(fake.run, "talk.mkv");
     expect(probe.videoDuration_s).toBeCloseTo(1.001, 12);
-    expect(probe.audioDuration_s).toBeCloseTo(2.023, 12);
-    expect(fake.calls).toHaveLength(2);
-    expect(fake.calls[1]).toEqual(expect.arrayContaining(["-select_streams", "v:0", "-count_packets", "talk.mkv"]));
+    expect(fake.calls).toHaveLength(3);
+    expect(fake.calls[2]).toEqual(expect.arrayContaining(["-select_streams", "v:0", "-count_packets", "talk.mkv"]));
   });
 
   it("names the input when the count is unusable", async () => {
@@ -181,8 +192,8 @@ describe("probeRecording with no reported duration", () => {
     await expect(probeRecording(fake.run, "talk.mkv", clock)).rejects.toThrow(/could not measure the video's length in talk\.mkv/);
   });
 
-  it("measures an unmoved video by its packet count", async () => {
-    const fake = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["0.000000\n"] }, DURATIONLESS, "50\n");
+  it("measures an unmoved video to its last timed packet", async () => {
+    const fake = fakeFrames({ "v:0": ["0.000000\n"], "a:0": ["0.000000\n"] }, DURATIONLESS, "0.000000\n1.960000\n");
     expect((await probeRecording(fake.run, "talk.mkv")).videoDuration_s).toBe(2);
   });
 });

@@ -203,6 +203,15 @@ export const requireMeasuredVideo = (probe: ProbeResult, inputPath: string): Pro
   return probe;
 };
 
+// Where the stream gives no duration, the video runs to its last timed picture plus one frame, counted in whole frames
+// from its start: a dropped picture keeps its slot, and Matroska's millisecond times round to the nearest frame.
+// Undefined when no packet carries a time (a raw elementary stream), so the caller counts packets instead.
+export const withTimedVideoDuration = (probe: ProbeResult, packetTimes_s: readonly number[]): ProbeResult | undefined => {
+  const latest_s = unwrappedFrom_s(probe.videoStart_s, packetTimes_s).reduce((latest, time_s) => Math.max(latest, time_s), Number.NEGATIVE_INFINITY);
+  const slots = Math.round((latest_s * probe.frameRate.numerator) / probe.frameRate.denominator) + 1;
+  return slots > 0 ? withCountedVideoDuration(probe, slots) : undefined;
+};
+
 // A longer audio track sets the container's duration, so where the stream gave none the video's own frames measure it.
 export const withCountedVideoDuration = (probe: ProbeResult, packetCount: number): ProbeResult => ({
   ...probe,
