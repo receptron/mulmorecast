@@ -22,7 +22,7 @@ export interface ProbeResult {
   formatName?: string;
   // The video stream's own clock ("1/90000"); absent when ffprobe reports none.
   videoTimeBase?: TimeBase;
-  // The first decoded picture has no time (an AVI with B-frames): the container's clock is the picture's index.
+  // An AVI whose first decoded picture has no time (B-frames): its clock is the picture's index.
   framesUntimed?: true;
 }
 
@@ -137,8 +137,11 @@ export type FirstFrame = { decoded: false } | { decoded: true; time_s: number | 
 
 export const NO_FRAME: FirstFrame = { decoded: false };
 
+const isAvi = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").includes("avi");
+
+// AVI plays its pictures one per frame slot in order, so where its first picture has no time, that order is its clock.
 export const withFirstVideoFrame = (probe: ProbeResult, frame: FirstFrame): ProbeResult =>
-  frame.decoded && frame.time_s === undefined ? { ...probe, framesUntimed: true } : probe;
+  frame.decoded && frame.time_s === undefined && isAvi(probe) ? { ...probe, framesUntimed: true } : probe;
 
 // The first row of `ffprobe -show_entries frame=pts_time -of csv=p=0`: each row is one decoded frame.
 export const parseFirstFrame = (text: string): FirstFrame => {
@@ -177,15 +180,21 @@ export const withVideoSpan = (probe: ProbeResult, firstFrame_s: number, packetTi
 export const withFirstAudioFrame = (probe: ProbeResult, audio_s: number | undefined): ProbeResult =>
   audio_s === undefined || probe.audioStart_s === undefined ? probe : { ...probe, audioStart_s: audio_s };
 
-// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream. An MPEG-TS prints the
-// stream once under its program and once on its own, so every row must give the same count.
-export const parsePacketCount = (text: string, inputPath: string): number => {
+// One stream's count as ffprobe prints it, on every row it prints the stream on; none when the rows disagree.
+export const readStreamCount = (text: string): number | undefined => {
   const rows = text
     .split(/\r?\n/u)
     .map((row) => row.trim())
     .filter((row) => row !== "");
   const count = Number(rows[0]);
-  if (rows.length === 0 || rows.some((row) => row !== rows[0]) || !Number.isInteger(count) || count <= 0) {
+  return rows.length > 0 && rows.every((row) => row === rows[0]) && Number.isInteger(count) && count >= 0 ? count : undefined;
+};
+
+// Parses `ffprobe -count_packets -show_entries stream=nb_read_packets -of csv=p=0` for one stream. An MPEG-TS prints the
+// stream once under its program and once on its own, so every row must give the same count.
+export const parsePacketCount = (text: string, inputPath: string): number => {
+  const count = readStreamCount(text);
+  if (count === undefined || count <= 0) {
     throw new Error(`ffprobe counted no video packets in ${inputPath}: "${text.trim()}"`);
   }
   return count;

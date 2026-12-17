@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -82,6 +82,10 @@ const numberedTsPath = path.join(workDir, "numbered.ts");
 // for the H.264 one its guesses are uneven and, at the end, out of order.
 const numberedAviPath = path.join(workDir, "numbered.avi");
 const numberedH264AviPath = path.join(workDir, "numbered-h264.avi");
+// At 24 fps a frame is no whole number of ticks in a power of ten, so a time truncated to a tick can fall a tick short.
+const numbered24AviPath = path.join(workDir, "numbered-24.avi");
+// Five pictures dropped mid-file: the AVI keeps 60 frames' length but holds 55 pictures.
+const droppedAviPath = path.join(workDir, "dropped.avi");
 // Numbered video starting past the probe's window, which the movie source must still find and seek in.
 const lateNumberedMkvPath = path.join(workDir, "late-numbered.mkv");
 // The same behind several megabytes of PCM, past the probe's byte limit as well as its time.
@@ -213,6 +217,14 @@ beforeAll(async () => {
     ...["-c:v", "libx264", "-g", "12", "-bf", "2", "-q:v", "2", "-c:a", "pcm_s16le", numberedH264AviPath],
   ]);
   await ffmpeg([
+    ...["-f", "lavfi", "-i", NUMBERED_VIDEO.replace("r=25", "r=24"), "-f", "lavfi", "-i", BEEPING_SOUND],
+    ...["-c:v", "mpeg4", "-bf", "2", "-q:v", "2", "-c:a", "pcm_s16le", numbered24AviPath],
+  ]);
+  await ffmpeg([
+    ...["-f", "lavfi", "-i", NUMBERED_VIDEO, "-f", "lavfi", "-i", BEEPING_SOUND, "-vf", "select=not(between(n\\,12\\,16))"],
+    ...["-fps_mode", "passthrough", "-c:v", "mpeg4", "-bf", "2", "-q:v", "2", "-c:a", "pcm_s16le", droppedAviPath],
+  ]);
+  await ffmpeg([
     ...["-itsoffset", String(LATE_MKV_VIDEO_S), "-f", "lavfi", "-i", NUMBERED_VIDEO],
     ...["-f", "lavfi", "-i", `sine=r=48000:d=${String(LATE_MKV_VIDEO_S + SOURCE_S + 1)}`, ...encode, "-c:a", "aac", lateNumberedMkvPath],
   ]);
@@ -322,6 +334,24 @@ describe.skipIf(!ffmpegReady)("renderSegments end to end (needs ffmpeg 7+)", () 
       expect(await sourceFrameNumbers(path.join(workDir, `${name}-last.mp4`))).toEqual([59]);
       await render(`${name}-slow`, [{ start_s: 0.48, end_s: 0.88, speed: 0.5 }], inputPath());
       expect(await sourceFrameNumbers(path.join(workDir, `${name}-slow.mp4`))).toEqual(range(12, 21).flatMap((frame) => [frame, frame]));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "places a 24 fps B-frame AVI's pictures on whole ticks, so a speed just short of 2x keeps every second picture",
+    async () => {
+      await render("numbered-24-avi", [{ start_s: 0, end_s: 1, speed: 1.999_999_999 }], numbered24AviPath);
+      expect(await sourceFrameNumbers(path.join(workDir, "numbered-24-avi.mp4"))).toEqual(range(0, 11).map((index) => index * 2));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "refuses a B-frame AVI whose pictures do not fill its frames, and writes nothing",
+    async () => {
+      await expect(render("dropped-avi", [{ start_s: 1, end_s: 1.2, speed: 1 }], droppedAviPath)).rejects.toThrow("has 55 decodable pictures for 60 frames");
+      expect(existsSync(path.join(workDir, "dropped-avi.mp4"))).toBe(false);
     },
     E2E_TIMEOUT_MS,
   );

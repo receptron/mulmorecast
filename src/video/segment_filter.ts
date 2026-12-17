@@ -74,9 +74,10 @@ const DIVISION_TOLERANCE_TICKS = 0.001;
 // and keeps the latest of several; which side an exact tie takes is promised only where the arithmetic is exact. The
 // division is floored after a thousandth of a tick, which absorbs its floating-point error there.
 // An AVI with B-frames leaves pictures untimed, and ffmpeg's guesses for them are neither even nor in order; the AVI
-// itself plays picture k at k frames in, and the decoder gives the pictures in that order.
+// itself plays picture k at k frames in (the render checks every slot holds one), and the decoder gives them in order.
+// Rounded to the nearest tick, since a truncated time can fall a tick short and move a picture's slot.
 const indexClock = (timeline: RenderTimeline): string =>
-  timeline.framesUntimed === true ? `,setpts=N*${String(timeline.frameRate.denominator)}/(${String(timeline.frameRate.numerator)}*TB)` : "";
+  timeline.framesUntimed === true ? `,setpts=round(N*${String(timeline.frameRate.denominator)}/(${String(timeline.frameRate.numerator)}*TB))` : "";
 
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);

@@ -55,6 +55,11 @@ with no frame, and a speed that is not a number above zero are refused, naming t
   refused, it seeks 1, 2, 4, … seconds earlier, and at worst reads the recording from the start. A video stream that
   starts after another track (the audio, or any track the file starts with) is looked for that much further into the
   file than ffmpeg's default.
+- An AVI whose first picture has no time (B-frames) is the exception: an AVI plays its pictures one per frame, in order,
+  so its segments count pictures by that order instead of by timestamps. Each such segment reads the recording from the
+  start, with no seek, so the render takes longer the later its segments are. The probe first counts the decodable
+  pictures (one more read of the whole video), and when that is not one per frame (a dropped or undecodable picture),
+  the render is refused with an error suggesting the recording be converted first.
 - The edited transcript is not written. `remapTranscriptToSegments(transcript, result.segments, result.frameRate)`
   moves the recording's transcript onto the render's clock, so the steps that take the edited video (captions first)
   can read it: the segments in play order, a part played twice said twice, and each word timed by the frames the render

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MPEG_TS_WRAP_S } from "../src/video/timestamp_gap.js";
 import {
   parsePacketCount,
+  readStreamCount,
   parsePacketTimes_s,
   parseProbe,
   parseRecordingProbe,
@@ -144,6 +145,22 @@ describe("requireMeasuredVideo", () => {
 
   it.each([0, -1, Number.NaN])("rejects a length of %s, naming the input", (videoDuration_s) => {
     expect(() => requireMeasuredVideo({ ...probe, videoDuration_s }, "talk.ts")).toThrow(/could not measure the video's length in talk\.ts/);
+  });
+});
+
+describe("readStreamCount", () => {
+  it("reads one count, the same on every row it is printed on, zero included", () => {
+    expect(readStreamCount("60\n")).toBe(60);
+    expect(readStreamCount("60\r\n60\n")).toBe(60);
+    expect(readStreamCount("0\n")).toBe(0);
+  });
+
+  it("gives none for no rows, rows that disagree, or a value that is no count", () => {
+    expect(readStreamCount("")).toBeUndefined();
+    expect(readStreamCount("60\n59\n")).toBeUndefined();
+    expect(readStreamCount("N/A\n")).toBeUndefined();
+    expect(readStreamCount("-1\n")).toBeUndefined();
+    expect(readStreamCount("2.5\n")).toBeUndefined();
   });
 });
 
