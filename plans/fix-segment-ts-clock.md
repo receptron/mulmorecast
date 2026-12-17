@@ -27,6 +27,9 @@ comes before the first video frame.
   count pictures in the order they decode, as the edit does and as an untimed AVI's segments already do: the movie
   source's frames are retimed by their index (`setpts=N`), the trim counts from zero, and no segment seeks. One rule,
   `countsPicturesInOrder`, decides it for the edit's grid, the seek check and the segment chain.
+- Segment times are read on ffmpeg's clock, the transcript's, so for such a recording a time past the jump is the
+  jump-removed time (#147's test, which pinned the raw time, now pins this). For every other recording the two clocks
+  are the same.
 - The audio is aligned on ffmpeg's clock by the existing pass, which reads the file through the ffmpeg command line.
 - Rejected: a stream copy of the recording on ffmpeg's clock, cut by timestamps. It fixes a capture without B-frames,
   but with B-frames ffmpeg's packet times keep part of the jump in any container (half the pictures repeated), and
