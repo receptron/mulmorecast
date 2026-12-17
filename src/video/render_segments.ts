@@ -140,7 +140,7 @@ const requirePicturePerSlot = async (run: CommandRunner, inputPath: string, time
 };
 
 const probeTimeline = async (run: CommandRunner, inputPath: string): Promise<{ probe: ProbeResult; timeline: RenderTimeline }> => {
-  const probe = await probeRecording(run, inputPath, "raw");
+  const probe = await probeRecording(run, inputPath);
   const timeline = toRenderTimeline(probe);
   await requirePicturePerSlot(run, inputPath, timeline);
   return { probe, timeline };

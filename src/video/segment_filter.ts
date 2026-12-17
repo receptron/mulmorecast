@@ -1,6 +1,14 @@
 import { hostPathStyle, type PathStyle, quoteFilterPath } from "../captions/burn_args.js";
 import { type FrameRate, framesDuration_s } from "./frame_grid.js";
-import { buildAlignedAudioFilters, buildLoudnormFilter, fadeFilters, JOIN_FADE_S, OUTPUT_SAMPLE_RATE_HZ, type RenderTimeline } from "./render_filter.js";
+import {
+  buildAlignedAudioFilters,
+  buildLoudnormFilter,
+  countsPicturesInOrder,
+  fadeFilters,
+  JOIN_FADE_S,
+  OUTPUT_SAMPLE_RATE_HZ,
+  type RenderTimeline,
+} from "./render_filter.js";
 import { atempoFactors, countOutputFrames, type PlannedSegment } from "./segment_plan.js";
 import { gridTimeBase } from "./grid_time_base.js";
 import { type MovieSource, movieVideoSource } from "./segment_seek.js";
@@ -75,13 +83,14 @@ const DIVISION_TOLERANCE_TICKS = 0.001;
 // division is floored after a thousandth of a tick, which absorbs its floating-point error there.
 // An AVI with B-frames leaves pictures untimed, and ffmpeg's guesses for them are neither even nor in order; the AVI
 // itself plays picture k at k frames in (the render checks every slot holds one), and the decoder gives them in order.
+// An MPEG-TS measured by its decoded frames (its timestamps jump or reset) is counted the same way, as the edit is.
 // Rounded to the nearest tick, since a truncated time can fall a tick short and move a picture's slot.
 const indexClock = (timeline: RenderTimeline): string =>
-  timeline.framesUntimed === true ? `,setpts=round(N*${String(timeline.frameRate.denominator)}/(${String(timeline.frameRate.numerator)}*TB))` : "";
+  countsPicturesInOrder(timeline) ? `,setpts=round(N*${String(timeline.frameRate.denominator)}/(${String(timeline.frameRate.numerator)}*TB))` : "";
 
 const segmentVideoChain = (segment: PlannedSegment, index: number, opening: SegmentOpening, timeline: RenderTimeline): string => {
   const frame_s = framesDuration_s(1, timeline.frameRate);
-  const framesFrom_s = timeline.framesUntimed === true ? 0 : timeline.videoStart_s;
+  const framesFrom_s = countsPicturesInOrder(timeline) ? 0 : timeline.videoStart_s;
   const start_s = framesFrom_s + segment.source.first * frame_s - frame_s / 2;
   const end_s = framesFrom_s + (segment.source.last + 1) * frame_s - frame_s / 2;
   const source = `${movieVideoSource(opening.source, opening.seeks_s.at(index) ?? 0)},settb=${gridTimeBase(timeline.frameRate, timeline.videoTimeBase)}${indexClock(timeline)}`;

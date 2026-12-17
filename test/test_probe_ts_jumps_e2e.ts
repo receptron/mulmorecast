@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCommand } from "../src/run_command.js";
 import { buildExtractAudioArgs } from "../src/transcript/whisper_args.js";
 import { editVideo } from "../src/video/edit_video.js";
+import { renderSegments } from "../src/video/render_segments.js";
 import { parseFfmpegClock } from "../src/video/ffmpeg_clock.js";
 import { DEFAULT_CUT_OPTIONS } from "../src/video/plan_cuts.js";
 import { toRenderTimeline } from "../src/video/probe.js";
@@ -30,6 +31,9 @@ const LONG_GOP_SOURCE_S = 92;
 const TRIM_SOURCE_S = 100;
 const TRIM_AT_S = 90;
 const TRIM_GOP_FRAMES = 2300;
+// A segment from inside a capture, across its jumps.
+const MIDDLE_START_S = 1.6;
+const MIDDLE_END_S = 4.4;
 
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-ts-jumps-"));
 afterAll(() => {
@@ -325,6 +329,12 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     E2E_TIMEOUT_MS,
   );
 
+  const pictureHashes = async (videoPath: string): Promise<(string | undefined)[]> =>
+    (await runCommand("ffmpeg", ["-v", "error", "-i", videoPath, "-an", "-f", "framemd5", "-"]))
+      .split(/\r?\n/u)
+      .filter((line) => line !== "" && !line.startsWith("#"))
+      .map((line) => line.split(",").at(-1));
+
   const countVideoFrames = async (videoPath: string): Promise<number> =>
     Number(
       (
@@ -339,11 +349,35 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     async (name) => {
       const outputPath = path.join(workDir, `${name}.whole.mp4`);
       await editVideo(files.get(name) ?? "", outputPath);
-      const pictures = (await runCommand("ffmpeg", ["-v", "error", "-i", outputPath, "-an", "-f", "framemd5", "-"]))
-        .split(/\r?\n/u)
-        .filter((line) => line !== "" && !line.startsWith("#"))
-        .map((line) => line.split(",").at(-1));
+      const pictures = await pictureHashes(outputPath);
       expect(new Set(pictures).size).toBe(SOURCE_S * FRAMES_PER_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["jump3.ts", 150],
+    ["cut3.ts", 125],
+    ["cut0.6.ts", 125],
+    ["jumpB3.ts", 150],
+    ["untimed.ts", 150],
+    ["reset.ts", 150],
+  ])(
+    "cuts %s into segments on ffmpeg's clock: its %i pictures each distinct, past its jumps, with its sound",
+    async (name, frames) => {
+      const outputPath = path.join(workDir, `${name}.segments.mp4`);
+      const segments = [{ start_s: 0, end_s: frames * FRAME_S, speed: 1 }];
+      expect((await renderSegments({ inputPath: files.get(name) ?? "", outputPath, segments })).frameCount).toBe(frames);
+      const pictures = await pictureHashes(outputPath);
+      expect([pictures.length, new Set(pictures).size]).toEqual([frames, frames]);
+      // A segment from inside the recording, across the jump, keeps its own pictures too.
+      const middlePath = path.join(workDir, `${name}.middle.mp4`);
+      const middle = [{ start_s: MIDDLE_START_S, end_s: MIDDLE_END_S, speed: 1 }];
+      await renderSegments({ inputPath: files.get(name) ?? "", outputPath: middlePath, segments: middle });
+      expect(new Set(await pictureHashes(middlePath)).size).toBe(Math.round((MIDDLE_END_S - MIDDLE_START_S) * FRAMES_PER_S));
+      const wavPath = path.join(workDir, `${name}.segments.wav`);
+      await runCommand("ffmpeg", ["-v", "error", "-y", "-i", outputPath, "-ac", "1", "-ar", String(WAV_RATE_HZ), "-c:a", "pcm_s16le", wavPath]);
+      expect(secondsRms(wavPath).filter((level) => level < AUDIBLE_RMS)).toEqual([]);
     },
     E2E_TIMEOUT_MS,
   );
