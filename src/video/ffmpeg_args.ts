@@ -15,7 +15,7 @@ export const buildProbeArgs = (inputPath: string): string[] => [
   "-v",
   "error",
   "-show_entries",
-  "stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time,format_name",
+  "stream=codec_type,r_frame_rate,time_base,start_time,duration:format=duration,start_time,format_name",
   "-of",
   "json",
   inputPath,

@@ -1,5 +1,6 @@
 import { buildLoudnormFilters } from "../loudnorm_filter.js";
 import { countFrames, type FrameRange, type FrameRate, framesDuration_s, samplesPerFrame, selectionSampleRate } from "./frame_grid.js";
+import type { TimeBase } from "./grid_time_base.js";
 import { timestampGap_s } from "./timestamp_gap.js";
 
 export interface LoudnessTarget {
@@ -23,6 +24,8 @@ export interface RenderTimeline {
   // times). Plans made before the audio's was read have none, and their video start is the stream's reported one.
   audioStart_s?: number;
   videoDuration_s: number;
+  // The video stream's own clock, where ffprobe reported one.
+  videoTimeBase?: TimeBase;
 }
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a

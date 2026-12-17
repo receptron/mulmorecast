@@ -161,8 +161,10 @@ describe("renderSegments", () => {
     await renderSegments(request("order", { segments }), fake.run);
     const scripts = fake.commands.filter((command) => command[0] === "script").map((command) => command[1] ?? "");
     const videoScript = scripts.at(-1) ?? "";
-    expect(videoScript).toContain(":seek_point=1.98:streams=v,trim=start=1.98:end=2.98,setpts=PTS-STARTPTS,");
-    expect(videoScript).toContain(":seek_point=0:streams=v,trim=start=-0.02:end=0.98,setpts=(PTS-STARTPTS)/2,");
+    expect(videoScript).toContain(":seek_point=1.98:streams=v,settb=1/2147483600,trim=start=1.98:end=2.98,tpad=stop_mode=clone:stop=1,setpts=PTS-STARTPTS,");
+    expect(videoScript).toContain(
+      ":seek_point=0:streams=v,settb=1/2147483600,trim=start=-0.02:end=0.98,tpad=stop_mode=clone:stop=1,setpts=floor((PTS-STARTPTS)/2+0.001),",
+    );
     expect(videoScript.indexOf("trim=start=1.98")).toBeLessThan(videoScript.indexOf("trim=start=-0.02"));
     expect(scripts[0]).toContain("amovie=filename=");
     const longest = Math.max(...fake.commands.filter((command) => command[0] === "ffmpeg").map((command) => command.join(" ").length));
@@ -174,16 +176,16 @@ describe("renderSegments", () => {
     // No file at the input path: the video starts after the audio, so the render would read its size, and goes on without.
     const late = fakeRun(true, undefined, "0.3");
     await renderSegments(request("late"), late.run);
-    expect(lastScript(late)).toContain(":seek_point=1.98:streams=v,trim=start=2.28:end=3.28,");
+    expect(lastScript(late)).toContain(":seek_point=1.98:streams=v,settb=1/2147483600,trim=start=2.28:end=3.28,");
     // The check opens the same source the render does, the wider probe included.
     const checked = late.commands.find((command) => checkedSeek_s(command) !== undefined) ?? [];
     const checkedSource = checked.at(checked.indexOf("-i") + 1) ?? "";
     expect(checkedSource).toContain(":format_opts=analyzeduration=");
-    expect(lastScript(late)).toContain(`${checkedSource},trim=start=2.28`);
+    expect(lastScript(late)).toContain(`${checkedSource},settb=1/2147483600,trim=start=2.28`);
     const early = fakeRun(true, undefined, "-0.5");
     await renderSegments(request("early-start"), early.run);
-    expect(lastScript(early)).toContain(":seek_point=1.98:streams=v,trim=start=1.48:end=2.48,");
-    expect(lastScript(early)).toContain(":seek_point=0:streams=v,trim=start=-0.52:end=0.48,");
+    expect(lastScript(early)).toContain(":seek_point=1.98:streams=v,settb=1/2147483600,trim=start=1.48:end=2.48,");
+    expect(lastScript(early)).toContain(":seek_point=0:streams=v,settb=1/2147483600,trim=start=-0.52:end=0.48,");
   });
 
   it("steps a seek back until its first frame comes in time, checking each seek point once", async () => {

@@ -1,6 +1,7 @@
 import { isRecord } from "../is_record.js";
 import type { RenderTimeline } from "./render_filter.js";
 import { type FrameRate, framesDuration_s, parseFrameRate } from "./frame_grid.js";
+import type { TimeBase } from "./grid_time_base.js";
 import { unwrappedFrom_s } from "./timestamp_gap.js";
 
 export interface ProbeResult {
@@ -19,6 +20,8 @@ export interface ProbeResult {
   containerStart_s?: number;
   // ffprobe's names for the container's format ("mpegts", "mov,mp4,m4a,3gp,3g2,mj2", …); absent when it reports none.
   formatName?: string;
+  // The video stream's own clock ("1/90000"); absent when ffprobe reports none.
+  videoTimeBase?: TimeBase;
 }
 
 const readPositive = (value: unknown): number | undefined => {
@@ -60,6 +63,18 @@ const readStart_s = (stream: Record<string, unknown>): number => {
   return Number.isFinite(start_s) ? start_s : 0;
 };
 
+const TIME_BASE_PATTERN = /^(\d+)\/(\d+)$/u;
+
+const readTimeBase = (stream: Record<string, unknown>): { videoTimeBase?: TimeBase } => {
+  const text = stream["time_base"];
+  const match = typeof text === "string" ? TIME_BASE_PATTERN.exec(text) : null;
+  const numerator = Number(match?.[1]);
+  const denominator = Number(match?.[2]);
+  return Number.isSafeInteger(numerator) && Number.isSafeInteger(denominator) && numerator > 0 && denominator > 0
+    ? { videoTimeBase: { numerator, denominator } }
+    : {};
+};
+
 const readFormatName = (format: unknown): { formatName?: string } => {
   const name = isRecord(format) ? format["format_name"] : undefined;
   return typeof name === "string" && name !== "" ? { formatName: name } : {};
@@ -91,6 +106,7 @@ const readProbe = (json: string, onNoDuration: () => number): ProbeResult => {
     videoStart_s: readStart_s(videoStream),
     audioStart_s: audioStream === undefined ? undefined : readStart_s(audioStream),
     ...readContainerStart(parsed["format"]),
+    ...readTimeBase(videoStream),
     ...readFormatName(parsed["format"]),
   };
 };
@@ -99,7 +115,7 @@ const noUsableDuration = (): number => {
   throw new Error("ffprobe reported no usable duration");
 };
 
-// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,start_time,duration:format=duration,start_time,format_name -of json`.
+// Parses `ffprobe -show_entries stream=codec_type,r_frame_rate,time_base,start_time,duration:format=duration,start_time,format_name -of json`.
 export const parseProbe = (json: string): ProbeResult => readProbe(json, noUsableDuration);
 
 // parseProbe for a recording, which the probe measures further: a video with no reported duration is left to its packets.
@@ -110,6 +126,7 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   videoStart_s: probe.videoStart_s,
   ...(probe.audioStart_s === undefined ? {} : { audioStart_s: probe.audioStart_s }),
   videoDuration_s: probe.videoDuration_s,
+  ...(probe.videoTimeBase === undefined ? {} : { videoTimeBase: probe.videoTimeBase }),
 });
 
 // A first decoded frame can carry no time (B-frames in AVI): the stream's reported start then stands, as it did before.
