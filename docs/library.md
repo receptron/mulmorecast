@@ -62,6 +62,11 @@ with no frame, and a speed that is not a number above zero are refused, naming t
   irregular timing, or a length that does not match), the render is refused with an error suggesting the recording be
   converted first. Each segment of such an AVI reads the recording from the start, with no seek, so the render takes
   longer the later its segments are.
+- A limitation with a variable-frame-rate recording (a screen recording, or one that dropped repeated pictures): a
+  segment that starts while the video holds a picture loses that picture. It starts at the next picture instead, and
+  a segment lying wholly inside a hold renders no video. `renderPlan` (the `video` command) holds each picture as
+  shown; convert such a recording to a constant frame rate first when cutting it with `renderSegments`
+  (`ffmpeg -i <input> -fps_mode cfr -c:v libx264 -c:a copy <output>.mp4`).
 - The edited transcript is not written. `remapTranscriptToSegments(transcript, result.segments, result.frameRate)`
   moves the recording's transcript onto the render's clock, so the steps that take the edited video (captions first)
   can read it: the segments in play order, a part played twice said twice, and each word timed by the frames the render

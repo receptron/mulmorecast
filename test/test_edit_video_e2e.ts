@@ -41,6 +41,16 @@ const firstMetadataValue = async (filePath: string, streamArgs: readonly string[
 const encode = (inputs: readonly string[], outputPath: string, extraArgs: readonly string[] = []): Promise<string> =>
   ffmpeg([...inputs.flatMap((input) => ["-f", "lavfi", "-i", input]), ...extraArgs, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", outputPath]);
 
+const pictureBrightness = async (filePath: string): Promise<number[]> =>
+  (await ffmpeg(["-nostats", "-i", filePath, "-an", "-vf", "signalstats,metadata=mode=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-"]))
+    .split(/\r?\n/u)
+    .filter((line) => line.startsWith("lavfi.signalstats.YAVG="))
+    .map((line) => Number(line.split("=")[1]));
+
+// Encoding noise between two renders of the same picture, in mean luma.
+const SAME_PICTURE_LUMA = 1;
+const WHITE_LUMA = 200;
+
 const keptFrameCount = (result: EditVideoResult): number =>
   toFrameRanges(result.plan.keep, result.timeline.frameRate).reduce((count, range) => count + range.last - range.first + 1, 0);
 
@@ -198,6 +208,150 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
       const outputPath = path.join(workDir, "partial-frame.out.mp4");
       await encode(["testsrc2=s=160x90:r=25:d=1.03", "sine=f=440:r=48000:d=1.03"], inputPath);
       await expectRenderMatchesPlan(outputPath, await editVideo(inputPath, outputPath));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it.each([
+    ["a Matroska, which reports no video length", "mkv", "3.6"],
+    ["an MP4 whose reported video length ends at its picture count", "mp4", "3.88"],
+  ])(
+    "edits a variable-rate %s through its last picture",
+    async (_name, extension, holdEnd_s) => {
+      const steadyPath = path.join(workDir, `steady-${extension}.mp4`);
+      const inputPath = path.join(workDir, `thinned-late.${extension}`);
+      const outputPath = path.join(workDir, `thinned-late-${extension}.out.mp4`);
+      await encode(["testsrc2=s=160x90:r=25:d=4", "sine=f=440:r=48000:d=4"], steadyPath, ["-vf", `drawbox=t=fill:enable='between(t,2,${holdEnd_s})'`]);
+      await ffmpeg(["-i", steadyPath, "-vf", "mpdecimate", "-fps_mode", "vfr", "-c:v", "libx264", "-c:a", "copy", inputPath]);
+      const result = await editVideo(inputPath, outputPath);
+      expect(keptFrameCount(result)).toBe(100);
+      await expectRenderMatchesPlan(outputPath, result);
+      const [steady, rendered] = [await pictureBrightness(steadyPath), await pictureBrightness(outputPath)];
+      const largestGap = steady.reduce((largest, luma, index) => Math.max(largest, Math.abs(luma - (rendered.at(index) ?? Number.NaN))), 0);
+      expect(largestGap).toBeLessThan(SAME_PICTURE_LUMA);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "edits joined MPEG-TS recordings, the first thinned of repeated pictures, by the frames ffmpeg reads, through the last",
+    async () => {
+      const [thinnedPath, endingPath] = [path.join(workDir, "thinned.ts"), path.join(workDir, "ending.ts")];
+      const [joinedPath, outputPath] = [path.join(workDir, "joined.ts"), path.join(workDir, "joined.out.mp4")];
+      await encode(["testsrc2=s=160x90:r=25:d=15", "sine=f=440:r=48000:d=15"], thinnedPath, [
+        "-vf",
+        "drawbox=t=fill:enable='between(t,6,8)',mpdecimate",
+        "-fps_mode",
+        "vfr",
+      ]);
+      await encode(["testsrc2=s=160x90:r=25:d=4", "sine=f=440:r=48000:d=4"], endingPath, ["-vf", "drawbox=t=fill:color=white:enable='gte(t,3)'"]);
+      writeFileSync(joinedPath, Buffer.concat([readFileSync(thinnedPath), readFileSync(endingPath)]));
+      const result = await editVideo(joinedPath, outputPath);
+      expect(keptFrameCount(result)).toBe(425);
+      await expectRenderMatchesPlan(outputPath, result);
+      expect((await pictureBrightness(outputPath)).at(-1)).toBeGreaterThan(WHITE_LUMA);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps a slide export's last slide where its own slot ends the edit",
+    async () => {
+      const [inputPath, outputPath] = [path.join(workDir, "slides.mp4"), path.join(workDir, "slides.last.mp4")];
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "color=black:s=160x90:r=25:d=20,drawbox=t=fill:color=white:enable='gte(mod(t,10),5)'"],
+        ...["-f", "lavfi", "-i", "sine=r=48000:d=20", "-vf", "mpdecimate", "-fps_mode", "vfr", "-c:v", "libx264", "-c:a", "aac", inputPath],
+      ]);
+      await editVideo(inputPath, outputPath, DEFAULT_CUT_OPTIONS, undefined, [{ start_s: 0, end_s: 15 }]);
+      const lumas = await pictureBrightness(outputPath);
+      expect(lumas.length).toBeGreaterThan(0);
+      expect(lumas.filter((luma) => luma <= WHITE_LUMA)).toEqual([]);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "renders the planned slot of a last picture shorter than half a frame, with the audio as long",
+    async () => {
+      const inputPath = path.join(workDir, "fast-end.mp4");
+      const [outputPath, lastPath] = [path.join(workDir, "fast-end.out.mp4"), path.join(workDir, "fast-end.last.mp4")];
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=3", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=60:d=3", "-f", "lavfi", "-i", "sine=r=48000:d=6"],
+        ...[
+          "-filter_complex",
+          "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+          "-map",
+          "[v]",
+          "-map",
+          "2:a",
+          "-fps_mode",
+          "vfr",
+          "-c:v",
+          "libx264",
+          "-c:a",
+          "aac",
+          inputPath,
+        ],
+      ]);
+      await expectRenderMatchesPlan(outputPath, await editVideo(inputPath, outputPath));
+      await editVideo(inputPath, lastPath, DEFAULT_CUT_OPTIONS, undefined, [{ start_s: 0, end_s: 6 }]);
+      const [video_s = Number.NaN, audio_s = Number.NaN] = await streamDurations_s(lastPath);
+      expect(video_s).toBeCloseTo(FRAME_S, 3);
+      expect(Math.abs(audio_s - video_s)).toBeLessThanOrEqual(AAC_FRAME_S + DURATION_EPSILON_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "puts a variable-rate video on the frame grid, holding each picture until the next",
+    async () => {
+      const steadyPath = path.join(workDir, "steady.mp4");
+      const inputPath = path.join(workDir, "thinned.mp4");
+      const outputPath = path.join(workDir, "thinned.out.mp4");
+      await encode(["testsrc2=s=160x90:r=25:d=4", "sine=f=440:r=48000:d=4"], steadyPath, ["-vf", "drawbox=t=fill:enable='between(t,2,3.6)'"]);
+      // A screen recording thinned of its repeated pictures: 60 pictures over 4 s.
+      await ffmpeg(["-i", steadyPath, "-vf", "mpdecimate", "-fps_mode", "vfr", "-c:v", "libx264", "-c:a", "copy", inputPath]);
+      const result = await editVideo(inputPath, outputPath);
+      expect(keptFrameCount(result)).toBe(100);
+      await expectRenderMatchesPlan(outputPath, result);
+      const [steady, rendered] = [await pictureBrightness(steadyPath), await pictureBrightness(outputPath)];
+      expect(rendered).toHaveLength(steady.length);
+      const largestGap = steady.reduce((largest, luma, index) => Math.max(largest, Math.abs(luma - (rendered.at(index) ?? Number.NaN))), 0);
+      expect(largestGap).toBeLessThan(SAME_PICTURE_LUMA);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps a constant-rate video's pictures in order when it starts half a frame after its audio, on a millisecond clock",
+    async () => {
+      const basePath = path.join(workDir, "numbered-ntsc.mkv");
+      const inputPath = path.join(workDir, "half-frame-late.mkv");
+      const outputPath = path.join(workDir, "half-frame-late.out.mp4");
+      const numbered = "color=c=black:s=64x64:r=30000/1001:d=4,geq=lum='N*2':cb=128:cr=128";
+      // PCM has no encoder delay, so the video starts exactly 17 ms after the audio.
+      await ffmpeg([
+        "-f",
+        "lavfi",
+        "-i",
+        numbered,
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=5",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "pcm_s16le",
+        basePath,
+      ]);
+      // Matroska rounds each picture's time to the millisecond, so 17 ms puts some just past half a frame and some before.
+      await ffmpeg(["-itsoffset", "0.017", "-i", basePath, "-i", basePath, "-map", "0:v", "-map", "1:a", "-c", "copy", inputPath]);
+      await editVideo(inputPath, outputPath);
+      const pictures = (await pictureBrightness(outputPath)).map((luma) => Math.round(luma / 2));
+      expect(pictures).toEqual(Array.from({ length: 120 }, (_unused, index) => index));
     },
     E2E_TIMEOUT_MS,
   );

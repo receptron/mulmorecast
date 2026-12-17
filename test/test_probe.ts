@@ -8,6 +8,9 @@ import {
   requireMeasuredVideo,
   toRenderTimeline,
   withCountedVideoDuration,
+  withTimedVideoDuration,
+  reportedLengthNeedsCheck,
+  withLatestPicture,
   withVideoSpan,
 } from "../src/video/probe.js";
 
@@ -170,6 +173,62 @@ describe("withCountedVideoDuration", () => {
     expect(counted.videoDuration_s).toBeCloseTo(1.001, 12);
     expect(counted.videoDurationFromStream).toBe(true);
     expect({ ...counted, videoDuration_s: 0, videoDurationFromStream: false }).toEqual({ ...probe, videoDuration_s: 0 });
+  });
+});
+
+describe("withTimedVideoDuration", () => {
+  const matroska = (rate: string, start = "0.000000") =>
+    parseProbe(probeJson(`{"codec_type":"video","r_frame_rate":"${rate}","start_time":"${start}"},{"codec_type":"audio"}`, '{"duration":"12"}'));
+  const timesOf = (frames: readonly number[], frame_s: number, start_s = 0): number[] => frames.map((frame) => start_s + frame * frame_s);
+  const range = (count: number): number[] => Array.from({ length: count }, (_unused, index) => index);
+
+  it("keeps the slots of dropped pictures, running to the last picture plus one frame", () => {
+    const pictures = range(60).filter((frame) => frame !== 20 && frame !== 21);
+    const timed = withTimedVideoDuration(matroska("25/1"), timesOf(pictures, 0.04));
+    expect(timed?.videoDuration_s).toBeCloseTo(2.4, 12);
+    expect(timed?.videoDurationFromStream).toBe(true);
+  });
+
+  it("rounds millisecond times to whole frames, so an unbroken stream measures as its count", () => {
+    const pictures = range(300).map((frame) => Math.round((frame * 1001) / 30) / 1000);
+    expect(withTimedVideoDuration(matroska("30000/1001"), pictures)?.videoDuration_s).toBeCloseTo(10.01, 12);
+  });
+
+  it("counts from the video's start and takes the latest time whatever the packet order", () => {
+    const reordered = [3, 1, 2, 0].map((frame) => 1.5 + frame * 0.04);
+    expect(withTimedVideoDuration(matroska("25/1", "1.5"), reordered)?.videoDuration_s).toBeCloseTo(0.16, 12);
+  });
+
+  it("leaves a stream whose packets carry no times, or none from its start, to the packet count", () => {
+    expect(withTimedVideoDuration(matroska("25/1"), [])).toBeUndefined();
+    expect(withTimedVideoDuration(matroska("25/1", "1.5"), [1.4, 1.42])).toBeUndefined();
+  });
+});
+
+describe("withLatestPicture", () => {
+  const reported = (format: string, duration: string) =>
+    parseProbe(
+      probeJson(`{"codec_type":"video","r_frame_rate":"25/1","start_time":"0.000000","duration":"${duration}"}`, `{"duration":"4","format_name":"${format}"}`),
+    );
+
+  it("checks a reported length only in MP4 and MOV", () => {
+    expect(reportedLengthNeedsCheck(reported("mov,mp4,m4a,3gp,3g2,mj2", "2.12"))).toBe(true);
+    expect(reportedLengthNeedsCheck(reported("mpegts", "2.12"))).toBe(false);
+    expect(reportedLengthNeedsCheck(reported("avi", "2.12"))).toBe(false);
+  });
+
+  it("runs the video to its last picture when that is later than the reported length", () => {
+    expect(withLatestPicture(reported("mov,mp4,m4a,3gp,3g2,mj2", "2.12"), [1.92, 3.92, 3.96]).videoDuration_s).toBeCloseTo(4, 12);
+  });
+
+  it("takes a tail past an MPEG-TS wrap as it is, since an MP4's times never wrap", () => {
+    expect(withLatestPicture(reported("mov,mp4,m4a,3gp,3g2,mj2", "50303"), [50243, 50398, 50399]).videoDuration_s).toBeCloseTo(50399.04, 6);
+  });
+
+  it("keeps the reported length when the last picture is within it, as a picture held to the end", () => {
+    const held = reported("mov,mp4,m4a,3gp,3g2,mj2", "4");
+    expect(withLatestPicture(held, [1.96, 2])).toBe(held);
+    expect(withLatestPicture(held, [])).toBe(held);
   });
 });
 

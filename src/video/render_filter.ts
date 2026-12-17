@@ -28,6 +28,8 @@ export interface RenderTimeline {
   videoTimeBase?: TimeBase;
   // The first decoded picture has no time: the segment render counts pictures by their index, from the file's start.
   framesUntimed?: true;
+  // The recording is the frames ffmpeg decodes, one per slot (their times keep a jump the plan does not count).
+  framesCounted?: true;
 }
 
 // ffmpeg moves the timestamps it reads (by the input's start, which it recomputes from the selected streams, across a
@@ -121,12 +123,25 @@ const requireRanges = (ranges: readonly FrameRange[]): void => {
   }
 };
 
+// The plan counts frame slots of time from the first picture, so a variable-rate video is first put on that grid (a
+// picture held across the slots it covers) and index n is slot n. The grid counts from the first picture: rounding the
+// input clock instead would, with a start offset near half a frame, repeat and drop pictures of a constant-rate video.
+// fps ends at the last picture's own end (eof_action=pass keeps a last picture rounding would drop there), and one
+// clone of the last emitted slot fills the slot the plan gives a picture shorter than half a slot; a plan that ends
+// earlier never selects it.
+// Pictures that carry no times, and frames ffmpeg's clock measured by their count, are already counted in order.
+const onFrameGrid = (timeline: RenderTimeline): string =>
+  timeline.framesUntimed === true || timeline.framesCounted === true
+    ? ""
+    : `setpts=PTS-STARTPTS,fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}:eof_action=pass,tpad=stop_mode=clone:stop=1,`;
+
 // The rendered audio (input 1) is made exactly as long as the kept frames: at 30000/1001 the kept samples end a
 // fraction of a sample before the last frame, and a fixed end lets the render stop without -shortest's race.
-export const buildVideoFilterScript = (ranges: readonly FrameRange[], frameRate: FrameRate): string => {
+export const buildVideoFilterScript = (ranges: readonly FrameRange[], timeline: RenderTimeline): string => {
   requireRanges(ranges);
-  const duration_s = framesDuration_s(countFrames(ranges), frameRate);
-  return `[0:v:0]select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v];\n[1:a:0]apad=whole_dur=${String(duration_s)},atrim=duration=${String(duration_s)}[a]`;
+  const duration_s = framesDuration_s(countFrames(ranges), timeline.frameRate);
+  const video = `[0:v:0]${onFrameGrid(timeline)}select='${buildSelectExpression(ranges)}',setpts=N/FRAME_RATE/TB[v]`;
+  return `${video};\n[1:a:0]apad=whole_dur=${String(duration_s)},atrim=duration=${String(duration_s)}[a]`;
 };
 
 export const buildLoudnormFilter = (target: LoudnessTarget = DEFAULT_LOUDNESS_TARGET): string =>

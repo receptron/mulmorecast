@@ -334,6 +334,20 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
       ).trim(),
     );
 
+  it.each(["jump3.ts", "jumpB3.ts", "untimed.ts"])(
+    "edits %s to all its pictures, each distinct, none held across its jumps",
+    async (name) => {
+      const outputPath = path.join(workDir, `${name}.whole.mp4`);
+      await editVideo(files.get(name) ?? "", outputPath);
+      const pictures = (await runCommand("ffmpeg", ["-v", "error", "-i", outputPath, "-an", "-f", "framemd5", "-"]))
+        .split(/\r?\n/u)
+        .filter((line) => line !== "" && !line.startsWith("#"))
+        .map((line) => line.split(",").at(-1));
+      expect(new Set(pictures).size).toBe(SOURCE_S * FRAMES_PER_S);
+    },
+    E2E_TIMEOUT_MS,
+  );
+
   // The video starts 8 s into the audio and jumps at once; the render reads it at 50 fps, so the edit's grid is 50 fps.
   it(
     "measures a late video on the cadence the render reads it at, and edits on it",

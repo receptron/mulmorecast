@@ -8,6 +8,7 @@ import {
   buildPacketTimesArgs,
   buildFilterCadenceArgs,
   buildProbeArgs,
+  buildTailPacketTimesArgs,
   buildVideoPacketCountArgs,
   buildVideoPacketTimesArgs,
 } from "./ffmpeg_args.js";
@@ -32,6 +33,9 @@ import {
   parseProbe,
   requireMeasuredVideo,
   withCountedVideoDuration,
+  withTimedVideoDuration,
+  reportedLengthNeedsCheck,
+  withLatestPicture,
   withFirstAudioFrame,
   withFirstVideoFrame,
   withVideoSpan,
@@ -61,11 +65,31 @@ const readFirstFrame = async (run: CommandRunner, inputPath: string, stream: "a:
 
 const frameTime_s = (frame: FirstFrame): number | undefined => (frame.decoded ? frame.time_s : undefined);
 
+// One listing serves both the anchor and the clock.
+const videoPacketLister = (run: CommandRunner, inputPath: string): (() => Promise<string>) => {
+  let listing: Promise<string> | undefined;
+  return () => {
+    listing ??= run("ffprobe", buildVideoPacketTimesArgs(inputPath));
+    return listing;
+  };
+};
+
+// How far before the end the last picture is looked for: past any hold a recording ends on.
+const TAIL_WINDOW_S = 60;
+const tailFrom_s = (probe: ProbeResult): number =>
+  Math.max(0, probe.videoStart_s + Math.max(probe.videoDuration_s, probe.audioDuration_s ?? 0) - TAIL_WINDOW_S);
+
 // A longer audio track sets the container's duration; where the video stream reports none (Matroska), its packets measure it.
-const measureVideo = async (run: CommandRunner, inputPath: string, probe: ProbeResult): Promise<ProbeResult> =>
-  probe.videoDurationFromStream
-    ? probe
-    : withCountedVideoDuration(probe, parsePacketCount(await run("ffprobe", buildVideoPacketCountArgs(inputPath)), inputPath));
+const measureVideo = async (run: CommandRunner, inputPath: string, probe: ProbeResult, listVideoPackets: () => Promise<string>): Promise<ProbeResult> => {
+  if (reportedLengthNeedsCheck(probe)) {
+    return withLatestPicture(probe, parsePacketTimes_s(await run("ffprobe", buildTailPacketTimesArgs(inputPath, tailFrom_s(probe)))));
+  }
+  if (probe.videoDurationFromStream) {
+    return probe;
+  }
+  const timed = withTimedVideoDuration(probe, parsePacketTimes_s(await listVideoPackets()));
+  return timed ?? withCountedVideoDuration(probe, parsePacketCount(await run("ffprobe", buildVideoPacketCountArgs(inputPath)), inputPath));
+};
 
 // Starts the video at its first decoded frame; where that is not the reported start, measures it from there.
 const anchorVideo = async (
@@ -76,11 +100,11 @@ const anchorVideo = async (
   listVideoPackets: () => Promise<string>,
 ): Promise<ProbeResult> =>
   firstFrame_s === undefined || firstFrame_s === probe.videoStart_s
-    ? measureVideo(run, inputPath, probe)
+    ? measureVideo(run, inputPath, probe, listVideoPackets)
     : withVideoSpan(probe, firstFrame_s, parsePacketTimes_s(await listVideoPackets()));
 
 export const probeVideo = async (run: CommandRunner, inputPath: string): Promise<ProbeResult> =>
-  measureVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))));
+  measureVideo(run, inputPath, parseProbe(await run("ffprobe", buildProbeArgs(inputPath))), videoPacketLister(run, inputPath));
 
 // Runs the pass with each window in turn until one finds the streams; a cancelled run, or the last window's failure, is
 // thrown.
@@ -112,15 +136,6 @@ const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: Probe
   }
   const cadence = parseFilterCadence(await run("ffmpeg", buildFilterCadenceArgs(inputPath)));
   return cadence === undefined ? probe : withDecodedClock(probe, parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath, window_us))), cadence);
-};
-
-// One listing serves both the anchor and the clock.
-const videoPacketLister = (run: CommandRunner, inputPath: string): (() => Promise<string>) => {
-  let listing: Promise<string> | undefined;
-  return () => {
-    listing ??= run("ffprobe", buildVideoPacketTimesArgs(inputPath));
-    return listing;
-  };
 };
 
 // Which clock the caller counts the recording's times on: ffmpeg's (it reads the file through the ffmpeg command line),

@@ -24,6 +24,8 @@ export interface ProbeResult {
   videoTimeBase?: TimeBase;
   // An AVI whose first decoded picture has no time (with B-frames, for example): its clock may be the picture's index.
   framesUntimed?: true;
+  // Measured by the frames ffmpeg decodes (an MPEG-TS over a timestamp jump or reset): one frame per slot, in order.
+  framesCounted?: true;
 }
 
 const readPositive = (value: unknown): number | undefined => {
@@ -130,6 +132,7 @@ export const toRenderTimeline = (probe: ProbeResult): RenderTimeline => ({
   videoDuration_s: probe.videoDuration_s,
   ...(probe.videoTimeBase === undefined ? {} : { videoTimeBase: probe.videoTimeBase }),
   ...(probe.framesUntimed === true ? { framesUntimed: true } : {}),
+  ...(probe.framesCounted === true ? { framesCounted: true } : {}),
 });
 
 // A first decoded frame can carry no time (B-frames in AVI): the stream's reported start then stands, as it did before.
@@ -201,6 +204,31 @@ export const requireMeasuredVideo = (probe: ProbeResult, inputPath: string): Pro
     throw new Error(`could not measure the video's length in ${inputPath}`);
   }
   return probe;
+};
+
+// Where the stream gives no duration, the video runs to its last timed picture plus one frame, counted in whole frames
+// from its start: a dropped picture keeps its slot, and Matroska's millisecond times round to the nearest frame.
+// Undefined when no packet carries a time (a raw elementary stream), so the caller counts packets instead.
+const latestOf_s = (times_s: readonly number[]): number => times_s.reduce((latest, time_s) => Math.max(latest, time_s), Number.NEGATIVE_INFINITY);
+
+const throughSlot = (probe: ProbeResult, latestFromStart_s: number): ProbeResult | undefined => {
+  const slots = Math.round((latestFromStart_s * probe.frameRate.numerator) / probe.frameRate.denominator) + 1;
+  return slots > 0 ? withCountedVideoDuration(probe, slots) : undefined;
+};
+
+export const withTimedVideoDuration = (probe: ProbeResult, packetTimes_s: readonly number[]): ProbeResult | undefined =>
+  throughSlot(probe, latestOf_s(unwrappedFrom_s(probe.videoStart_s, packetTimes_s)));
+
+const isQuickTime = (probe: ProbeResult): boolean => (probe.formatName ?? "").split(",").some((name) => name === "mov" || name === "mp4");
+
+// An MP4 that dropped repeated pictures can report its video as long as its pictures at one frame each, ending before
+// its last picture. There the video runs to its last picture (from packet times near its end) when that is later.
+export const reportedLengthNeedsCheck = (probe: ProbeResult): boolean => probe.videoDurationFromStream && isQuickTime(probe);
+
+// The tail is read from a seek, and MP4 times never wrap, so its latest time is taken as it is.
+export const withLatestPicture = (probe: ProbeResult, tailPacketTimes_s: readonly number[]): ProbeResult => {
+  const timed = throughSlot(probe, latestOf_s(tailPacketTimes_s) - probe.videoStart_s);
+  return timed !== undefined && timed.videoDuration_s > probe.videoDuration_s ? timed : probe;
 };
 
 // A longer audio track sets the container's duration, so where the stream gave none the video's own frames measure it.
