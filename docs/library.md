@@ -69,7 +69,8 @@ with no frame, and a speed that is not a number above zero are refused, naming t
   at n frames of the rate ffmpeg's filters read, which for a video starting long after its audio can be twice its
   own, so its pictures drift from the sound), and its
   segments, too, read the recording from the start. The exception is a video that starts long after its audio, for
-  which ffmpeg reads no frame rate: it keeps its raw timestamps, as in `transcribe` and `video`.
+  which ffmpeg reads no frame rate: it keeps its raw timestamps, as in `transcribe` and `video`. Joined captures must
+  share one picture size: past a change of size the segment render crops the later pictures to the first size.
 - A limitation with a variable-frame-rate recording (a screen recording, or one that dropped repeated pictures): a
   segment that starts while the video holds a picture loses that picture. It starts at the next picture instead, and
   a segment lying wholly inside a hold renders no video. `renderPlan` (the `video` command) holds each picture as
