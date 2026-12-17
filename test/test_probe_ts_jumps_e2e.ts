@@ -22,6 +22,9 @@ const WAV_RATE_HZ = 16_000;
 // A 440 Hz sine at full level has an RMS near 23000; silence is 0.
 const AUDIBLE_RMS = 1000;
 const WAV_HEADER_BYTES = 44;
+// A cut capture whose first keyframe lies past the packets the probe reads frame by frame.
+const LONG_GOP_FRAMES = 2160;
+const LONG_GOP_SOURCE_S = 92;
 
 const workDir = mkdtempSync(path.join(tmpdir(), "mulmorecast-ts-jumps-"));
 afterAll(() => {
@@ -196,6 +199,8 @@ beforeAll(async () => {
   files.set("durationless.ts", durationless);
   const twoRows = { ...jumpingAt(3), audioDuration_s: 20, muxArgs: ["-muxrate", "5000000"] };
   files.set("tworows.ts", await encode("tworows.ts", twoRows));
+  const longGop = await encode("longgop.ts", { duration_s: LONG_GOP_SOURCE_S, gopFrames: LONG_GOP_FRAMES });
+  files.set("longgopcut.ts", cutHead(longGop, "longgopcut.ts"));
 }, E2E_TIMEOUT_MS);
 
 // The RMS of each whole second of a mono 16-bit WAV.
@@ -245,6 +250,8 @@ describe.skipIf(!ffmpegReady)("an MPEG-TS capture whose timestamps jump (needs f
     ["durationless.ts", 300, all],
     // The video reports no duration, and its packet count prints twice (under its program and on its own).
     ["tworows.ts", 150, all],
+    // The cut's first keyframe is 2160 frames in, further than a frame-by-frame read of the start reaches.
+    ["longgopcut.ts", LONG_GOP_SOURCE_S * FRAMES_PER_S - LONG_GOP_FRAMES, all],
   ])(
     "measures %s by the %i frames ffmpeg reads, and keeps its sound on them (%s seconds audible)",
     async (name, frames, audibleSeconds) => {

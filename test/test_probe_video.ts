@@ -119,7 +119,13 @@ describe("probeRecording", () => {
     const fake = fakeFrames({ "v:0": ["", "2.336000\n"], "a:0": ["1.04\n"] }, VIDEO_AT("1.296", "4"), "1.296\n2.336\n5.296\n");
     expect((await probeRecording(fake.run, "capture.ts")).videoStart_s).toBeCloseTo(2.336, 9);
     expect(fake.framesOf("v:0").map((args) => args.at(args.indexOf("-read_intervals") + 1))).toEqual(["%+#64", "%+#2048"]);
-    const none = fakeFrames({ "v:0": ["", ""], "a:0": ["", ""] }, VIDEO_AT("1.296"));
+    // Past that, a cut capture's first decodable picture is a keyframe, which a keyframes-only read finds much further on.
+    const farKey = fakeFrames({ "v:0": ["", "", "37.421333\n"], "a:0": ["1.4\n"] }, VIDEO_AT("1.296", "42"), "1.296\n37.421333\n43.4\n");
+    expect((await probeRecording(farKey.run, "capture.ts")).videoStart_s).toBeCloseTo(37.421333, 9);
+    const reads = farKey.framesOf("v:0");
+    expect(reads.map((args) => args.at(args.indexOf("-read_intervals") + 1))).toEqual(["%+#64", "%+#2048", "%+#65536"]);
+    expect(reads.map((args) => args.includes("nokey"))).toEqual([false, false, true]);
+    const none = fakeFrames({ "v:0": ["", "", ""], "a:0": ["", ""] }, VIDEO_AT("1.296"));
     const probe = await probeRecording(none.run, "capture.ts");
     expect([probe.videoStart_s, probe.audioStart_s]).toEqual([1.296, 0]);
     expect(none.framesOf("v:0").every((args) => args.includes("-read_intervals"))).toBe(true);
