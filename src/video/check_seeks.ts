@@ -1,7 +1,7 @@
 import { currentAbortSignal } from "../command_signal.js";
 import type { CommandRunner } from "../run_command.js";
 import { type FirstFrame, NO_FRAME, parseFirstFrame } from "./probe.js";
-import type { RenderTimeline } from "./render_filter.js";
+import { countsPicturesInOrder, type RenderTimeline } from "./render_filter.js";
 import type { PlannedSegment } from "./segment_plan.js";
 import { buildSeekCheckArgs, landsInTime, type MovieSource, movieVideoSource, type SegmentSeek, seekCandidates, segmentSeek } from "./segment_seek.js";
 
@@ -47,7 +47,7 @@ const firstInTime = async (
 // Each segment's seek point, checked in order, so segments sharing a seek point share its check. Pictures counted by
 // their index are counted from the file's start, so those segments do not seek.
 export const checkSeeks = async (run: CommandRunner, source: MovieSource, planned: readonly PlannedSegment[], timeline: RenderTimeline): Promise<number[]> => {
-  if (timeline.framesUntimed === true) {
+  if (countsPicturesInOrder(timeline)) {
     return planned.map(() => 0);
   }
   const firstFrames: FirstFrames = new Map();

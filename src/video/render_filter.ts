@@ -129,9 +129,11 @@ const requireRanges = (ranges: readonly FrameRange[]): void => {
 // fps ends at the last picture's own end (eof_action=pass keeps a last picture rounding would drop there), and one
 // clone of the last emitted slot fills the slot the plan gives a picture shorter than half a slot; a plan that ends
 // earlier never selects it.
-// Pictures that carry no times, and frames ffmpeg's clock measured by their count, are already counted in order.
+// Pictures that carry no times, and frames ffmpeg's clock measured by their count, are counted in the order decoded.
+export const countsPicturesInOrder = (timeline: RenderTimeline): boolean => timeline.framesUntimed === true || timeline.framesCounted === true;
+
 const onFrameGrid = (timeline: RenderTimeline): string =>
-  timeline.framesUntimed === true || timeline.framesCounted === true
+  countsPicturesInOrder(timeline)
     ? ""
     : `setpts=PTS-STARTPTS,fps=${String(timeline.frameRate.numerator)}/${String(timeline.frameRate.denominator)}:eof_action=pass,tpad=stop_mode=clone:stop=1,`;
 

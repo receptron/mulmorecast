@@ -62,6 +62,15 @@ with no frame, and a speed that is not a number above zero are refused, naming t
   irregular timing, or a length that does not match), the render is refused with an error suggesting the recording be
   converted first. Each segment of such an AVI reads the recording from the start, with no seek, so the render takes
   longer the later its segments are.
+- An MPEG-TS whose timestamps ffmpeg moves (a jump across a recorder's pause, or a reset) is counted the same way,
+  by the order its pictures decode, as `transcribe` and `video` measure it. As in the edit, a hold or a gap in its
+  video is shortened to one frame while the sound is not, so the pictures after it run ahead of the sound. Segment
+  times are then on that clock, the transcript's, with the jump removed, not on the file's raw timestamps (picture n
+  at n frames of the rate ffmpeg's filters read, which for a video starting long after its audio can be twice its
+  own, so its pictures drift from the sound), and its
+  segments, too, read the recording from the start. The exception is a video that starts long after its audio, for
+  which ffmpeg reads no frame rate: it keeps its raw timestamps, as in `transcribe` and `video`. Joined captures must
+  share one picture size: past a change of size the segment render crops the later pictures to the first size.
 - A limitation with a variable-frame-rate recording (a screen recording, or one that dropped repeated pictures): a
   segment that starts while the video holds a picture loses that picture. It starts at the next picture instead, and
   a segment lying wholly inside a hold renders no video. `renderPlan` (the `video` command) holds each picture as

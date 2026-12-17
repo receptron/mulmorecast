@@ -138,8 +138,8 @@ const onFfmpegClock = async (run: CommandRunner, inputPath: string, probe: Probe
   return cadence === undefined ? probe : withDecodedClock(probe, parseFfmpegClock(await run("ffmpeg", buildFfmpegDecodeArgs(inputPath, window_us))), cadence);
 };
 
-// Which clock the caller counts the recording's times on: ffmpeg's (it reads the file through the ffmpeg command line),
-// or the raw timestamps (the segment render's movie source seeks and trims on them).
+// Which clock the recording's times are counted on: ffmpeg's (every render reads the file through ffmpeg, which reads an
+// MPEG-TS jump out), or the raw timestamps as ffprobe lists them.
 export type RecordingClock = "ffmpeg" | "raw";
 
 // probeVideo, anchored on the first decoded frames, for the passes that put the audio on the video's clock.
