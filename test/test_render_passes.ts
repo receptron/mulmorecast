@@ -38,7 +38,7 @@ describe("renderInPasses", () => {
     const audioPath = audio?.args.at(-1) ?? "";
     expect([...(audio?.scripts.values() ?? [])].join("")).toMatch(/^\[0:a:0\].*\[a\]$/s);
     expect([...(video?.scripts.values() ?? [])].join("")).toMatch(
-      /^\[0:v:0\]fps=[\d/]+,select=.*\[v\];\n\[1:a:0\]apad=whole_dur=([\d.]+),atrim=duration=\1\[a\]$/,
+      /^\[0:v:0\]setpts=PTS-STARTPTS,fps=[\d/]+,select=.*\[v\];\n\[1:a:0\]apad=whole_dur=([\d.]+),atrim=duration=\1\[a\]$/,
     );
     const videoArgs = video?.args ?? [];
     expect(valueAfter(videoArgs, "-i", videoArgs.indexOf("-i") + 1)).toBe(audioPath);

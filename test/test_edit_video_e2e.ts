@@ -232,6 +232,40 @@ describe.skipIf(!ffmpegReady)("editVideo end to end (needs ffmpeg 7+)", () => {
   );
 
   it(
+    "keeps a constant-rate video's pictures in order when it starts half a frame after its audio, on a millisecond clock",
+    async () => {
+      const basePath = path.join(workDir, "numbered-ntsc.mkv");
+      const inputPath = path.join(workDir, "half-frame-late.mkv");
+      const outputPath = path.join(workDir, "half-frame-late.out.mp4");
+      const numbered = "color=c=black:s=64x64:r=30000/1001:d=4,geq=lum='N*2':cb=128:cr=128";
+      // PCM has no encoder delay, so the video starts exactly 17 ms after the audio.
+      await ffmpeg([
+        "-f",
+        "lavfi",
+        "-i",
+        numbered,
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=5",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "pcm_s16le",
+        basePath,
+      ]);
+      // Matroska rounds each picture's time to the millisecond, so 17 ms puts some just past half a frame and some before.
+      await ffmpeg(["-itsoffset", "0.017", "-i", basePath, "-i", basePath, "-map", "0:v", "-map", "1:a", "-c", "copy", inputPath]);
+      await editVideo(inputPath, outputPath);
+      const pictures = (await pictureBrightness(outputPath)).map((luma) => Math.round(luma / 2));
+      expect(pictures).toEqual(Array.from({ length: 120 }, (_unused, index) => index));
+    },
+    E2E_TIMEOUT_MS,
+  );
+
+  it(
     "measures speech only while there is video when loud audio follows it",
     async () => {
       const inputPath = path.join(workDir, "loud-after-video.mp4");
