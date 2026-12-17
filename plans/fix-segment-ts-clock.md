@@ -27,8 +27,9 @@ comes before the first video frame.
   count pictures in the order they decode, as the edit does and as an untimed AVI's segments already do: the movie
   source's frames are retimed by their index (`setpts=N`), the trim counts from zero, and no segment seeks. One rule,
   `countsPicturesInOrder`, decides it for the edit's grid, the seek check and the segment chain.
-- Segment times are read on ffmpeg's clock, the transcript's, so for such a recording a time past the jump is the
-  jump-removed time (#147's test, which pinned the raw time, now pins this). For every other recording the two clocks
+- Segment times are read on ffmpeg's clock, the transcript's, so for a recording measured by its decoded frames a
+  time past the jump is the jump-removed time. A late video whose rate ffmpeg reads as the 90 kHz clock keeps the raw
+  measurement, as in the edit (#147's test, which pinned the raw time, now pins this). For every other recording the two clocks
   are the same.
 - The audio is aligned on ffmpeg's clock by the existing pass, which reads the file through the ffmpeg command line.
 - Rejected: a stream copy of the recording on ffmpeg's clock, cut by timestamps. It fixes a capture without B-frames,
@@ -48,6 +49,10 @@ comes before the first video frame.
   silent over the same span (`freezedetect` and `silencedetect` agree to a frame), as the recording was.
 - The segment render on ffmpeg's clock: this change.
 
+Left as limitations, shared with `video`: a hold or a video-only gap inside a moved MPEG-TS is shortened to one
+frame while the sound is not; a packet without a timestamp in an otherwise unmoved MPEG-TS makes it read as moved;
+the clock comparison's listing is capped at 512 MiB (about 31 hours of recording, #142).
+
 What stays out: a tail whose packets are present but do not decode (payload overwritten in place). A truncated file
 does not produce it; finding it needs a full decode of every recording.
 
@@ -56,6 +61,6 @@ does not produce it; finding it needs a full decode of every recording.
 - e2e (`test/test_probe_ts_jumps_e2e.ts`): six jumping captures (after and between the starts, B-frames, an untimed
   first picture, a reset) cut as one segment: every picture distinct (none held past a jump), the frame count, and
   every second audible.
-- Old against new over the jump suite's captures and other containers, four segment lists each (`diff.mjs` in the
-  PR): identical output for every recording ffmpeg reads unmoved; the moved ones checked for distinct pictures,
+- Old against new over the jump suite's captures and other containers, four segment lists each (the harness is in
+  a PR comment): identical output for every recording ffmpeg reads unmoved; the moved ones checked for distinct pictures,
   freezes and silence.
